@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from ai_aquarium.domain import ActionStatus, ActionType, AgentState, EventType
+from ai_aquarium.employment import EmploymentService, SalaryPayment
 from ai_aquarium.needs import recover_energy, recover_hunger
 from ai_aquarium.resources import AgentResourceService, ResourceTransaction
 
@@ -19,6 +20,11 @@ class ActionSpec:
 
 
 ACTION_SPECS: dict[ActionType, ActionSpec] = {
+    ActionType.WORK: ActionSpec(
+        duration_minutes=8 * 60,
+        started_event=EventType.WORK_STARTED,
+        finished_events=(EventType.WORK_FINISHED,),
+    ),
     ActionType.BUY_FOOD: ActionSpec(
         duration_minutes=10,
         started_event=EventType.FOOD_PURCHASE_STARTED,
@@ -59,8 +65,11 @@ class ActionUpdate:
 class ActionExecutor:
     """Owns action lifecycle and effects; it does not select actions."""
 
-    def __init__(self, resources: AgentResourceService) -> None:
+    def __init__(
+        self, resources: AgentResourceService, employment: EmploymentService
+    ) -> None:
         self.resources = resources
+        self.employment = employment
 
     def is_available(self, agent: AgentState, action: ActionType) -> bool:
         if action == ActionType.EAT:
@@ -76,6 +85,7 @@ class ActionExecutor:
         world_minutes: float,
         *,
         requires_travel: bool = False,
+        duration_minutes: float | None = None,
     ) -> list[ActionEvent]:
         if agent.current_action != ActionType.WANDER:
             raise ActionConflictError(
@@ -98,7 +108,7 @@ class ActionExecutor:
         )
         agent.action_started_at = world_minutes
         agent.action_execution_started_at = None if requires_travel else world_minutes
-        agent.action_duration_minutes = spec.duration_minutes
+        agent.action_duration_minutes = duration_minutes or self._duration_for(agent, spec)
         agent.action_progress = 0.0
         agent.action_effect_applied = False
         if requires_travel:
@@ -106,18 +116,33 @@ class ActionExecutor:
         return self._started_events(agent, spec)
 
     def begin_execution(
-        self, agent: AgentState, world_minutes: float
+        self,
+        agent: AgentState,
+        world_minutes: float,
+        *,
+        duration_minutes: float | None = None,
     ) -> list[ActionEvent]:
         if agent.current_action not in ACTION_SPECS:
             raise ActionConflictError("only timed actions have an execution phase")
-        if agent.action_status != ActionStatus.MOVING_TO_TARGET:
+        if agent.action_status not in {
+            ActionStatus.MOVING_TO_TARGET,
+            ActionStatus.WAITING_TO_START,
+        }:
             raise ActionConflictError("action is not waiting for its target")
         spec = ACTION_SPECS[agent.current_action]
         agent.action_status = ActionStatus.IN_PROGRESS
         agent.action_execution_started_at = world_minutes
-        agent.action_duration_minutes = spec.duration_minutes
+        agent.action_duration_minutes = duration_minutes or self._duration_for(agent, spec)
         agent.action_progress = 0.0
         return self._started_events(agent, spec)
+
+    @staticmethod
+    def wait_for_start(agent: AgentState) -> None:
+        if agent.current_action != ActionType.WORK:
+            raise ActionConflictError("only WORK can wait for a scheduled start")
+        agent.action_status = ActionStatus.WAITING_TO_START
+        agent.action_execution_started_at = None
+        agent.action_progress = 0.0
 
     def advance(
         self,
@@ -134,7 +159,8 @@ class ActionExecutor:
             raise ActionConflictError("in-progress action has no execution timestamp")
 
         spec = ACTION_SPECS[agent.current_action]
-        action_end = execution_start + spec.duration_minutes
+        duration = agent.action_duration_minutes or self._duration_for(agent, spec)
+        action_end = execution_start + duration
         active_start = max(interval_start, execution_start)
         active_end = min(interval_end, action_end)
         active_minutes = max(0.0, active_end - active_start)
@@ -144,15 +170,15 @@ class ActionExecutor:
                 hunger_recovery = self.resources.policy.hunger_recovery_per_unit
             recover_hunger(
                 agent,
-                hunger_recovery * active_minutes / spec.duration_minutes,
+                hunger_recovery * active_minutes / duration,
             )
             recover_energy(
                 agent,
-                spec.energy_recovery * active_minutes / spec.duration_minutes,
+                spec.energy_recovery * active_minutes / duration,
             )
 
         elapsed = max(0.0, min(interval_end, action_end) - execution_start)
-        agent.action_progress = min(1.0, elapsed / spec.duration_minutes)
+        agent.action_progress = min(1.0, elapsed / duration)
         if interval_end < action_end:
             return ActionUpdate(events=[], completed=False)
 
@@ -161,7 +187,7 @@ class ActionExecutor:
 
         resource_events = self._apply_completion_effect(agent)
         agent.action_effect_applied = True
-        events = resource_events + [
+        finished_events = [
             ActionEvent(
                 event_type=event_type,
                 metadata={
@@ -169,12 +195,18 @@ class ActionExecutor:
                     "agent_name": agent.name,
                     "hunger": round(agent.hunger, 2),
                     "energy": round(agent.energy, 2),
-                    "duration_minutes": spec.duration_minutes,
+                    "duration_minutes": duration,
+                    "work_day": agent.current_work_day,
                 },
                 importance=40,
             )
             for event_type in spec.finished_events
         ]
+        events = (
+            finished_events + resource_events
+            if agent.current_action == ActionType.WORK
+            else resource_events + finished_events
+        )
         return ActionUpdate(events=events, completed=True)
 
     def begin_wander(self, agent: AgentState, world_minutes: float) -> None:
@@ -185,6 +217,7 @@ class ActionExecutor:
         agent.action_duration_minutes = None
         agent.action_progress = 0.0
         agent.action_effect_applied = False
+        agent.current_work_day = None
 
     def normalize_persisted_state(
         self, agent: AgentState, world_minutes: float
@@ -194,6 +227,12 @@ class ActionExecutor:
         if agent.current_action == ActionType.WANDER:
             self.begin_wander(agent, agent.action_started_at or world_minutes)
             return False
+        if agent.current_action == ActionType.WORK and (
+            agent.current_work_day is None
+            or agent.last_paid_work_day >= agent.current_work_day
+        ):
+            self.begin_wander(agent, world_minutes)
+            return True
         if (
             agent.current_action == ActionType.EAT
             and not agent.action_effect_applied
@@ -202,9 +241,19 @@ class ActionExecutor:
             self.begin_wander(agent, world_minutes)
             return True
         spec = ACTION_SPECS[agent.current_action]
-        agent.action_duration_minutes = spec.duration_minutes
-        if agent.action_status == ActionStatus.MOVING_TO_TARGET:
-            if agent.current_action in {ActionType.SLEEP, ActionType.BUY_FOOD}:
+        if agent.current_action != ActionType.WORK:
+            agent.action_duration_minutes = spec.duration_minutes
+        elif agent.action_duration_minutes is None:
+            agent.action_duration_minutes = self._duration_for(agent, spec)
+        if agent.action_status in {
+            ActionStatus.MOVING_TO_TARGET,
+            ActionStatus.WAITING_TO_START,
+        }:
+            if agent.current_action in {
+                ActionType.SLEEP,
+                ActionType.BUY_FOOD,
+                ActionType.WORK,
+            }:
                 agent.action_execution_started_at = None
                 agent.action_progress = 0.0
                 return False
@@ -212,9 +261,10 @@ class ActionExecutor:
             return True
         if agent.action_execution_started_at is None:
             agent.action_execution_started_at = agent.action_started_at
+        duration = agent.action_duration_minutes or self._duration_for(agent, spec)
         elapsed = max(0.0, world_minutes - agent.action_execution_started_at)
-        agent.action_progress = min(1.0, elapsed / spec.duration_minutes)
-        if agent.action_progress >= 1:
+        agent.action_progress = min(1.0, elapsed / duration)
+        if agent.action_progress >= 1 and agent.action_effect_applied:
             self.begin_wander(agent, world_minutes)
             return True
         return False
@@ -259,7 +309,29 @@ class ActionExecutor:
             if transaction.money_became_low:
                 events.append(ActionEvent(EventType.MONEY_LOW, metadata, importance=40))
             return events
+        if agent.current_action == ActionType.WORK:
+            payment = self.employment.pay_salary(agent)
+            if not payment.applied:
+                return []
+            return [self._salary_event(agent, payment)]
         return []
+
+    @staticmethod
+    def _salary_event(agent: AgentState, payment: SalaryPayment) -> ActionEvent:
+        return ActionEvent(
+            EventType.SALARY_RECEIVED,
+            {
+                "action": ActionType.WORK.value,
+                "agent_name": agent.name,
+                "profession": agent.profession,
+                "work_day": payment.work_day,
+                "money_before_cents": payment.money_before_cents,
+                "salary_cents": payment.salary_cents,
+                "money_after_cents": payment.money_after_cents,
+                "duration_minutes": agent.action_duration_minutes,
+            },
+            importance=52,
+        )
 
     def _purchase_failed_event(self, agent: AgentState) -> ActionEvent:
         price = self.resources.policy.package_price_cents
@@ -284,7 +356,9 @@ class ActionExecutor:
         metadata: dict[str, str | int | float | bool | None] = {
             "action": agent.current_action.value,
             "agent_name": agent.name,
-            "duration_minutes": spec.duration_minutes,
+            "duration_minutes": (
+                agent.action_duration_minutes or spec.duration_minutes
+            ),
             "hunger": round(agent.hunger, 2),
             "energy": round(agent.energy, 2),
         }
@@ -297,6 +371,15 @@ class ActionExecutor:
                     "food_before": agent.food_units,
                 }
             )
+        if agent.current_action == ActionType.WORK:
+            metadata.update(
+                {
+                    "profession": agent.profession,
+                    "workplace_id": agent.workplace_id,
+                    "work_day": agent.current_work_day,
+                    "salary_cents": agent.salary_cents,
+                }
+            )
         return [
             ActionEvent(
                 event_type=spec.started_event,
@@ -304,3 +387,9 @@ class ActionExecutor:
                 importance=35,
             )
         ]
+
+    @staticmethod
+    def _duration_for(agent: AgentState, spec: ActionSpec) -> float:
+        if agent.current_action == ActionType.WORK:
+            return float(agent.work_end_minute - agent.work_start_minute)
+        return spec.duration_minutes

@@ -44,20 +44,22 @@ The service returns threshold crossings instead of publishing events itself. `Si
 
 ### Decisions and actions
 
-Milestone 2.3 implements this flow:
+Milestone 2.4 implements this flow:
 
 ```text
 Agent state + world time + resource availability
                        → RuleBasedDecisionEngine → ActionType
-                       → ActionExecutor → AgentResourceService
+                       → ActionExecutor → AgentResourceService / EmploymentService
                        → SimulationEngine → structured events
 ```
 
-`RuleBasedDecisionEngine` contains ordered, centralized rules for critical energy, night sleep, high hunger, food availability, purchase affordability, moderate fatigue, and the default wander action. High hunger selects `EAT` when food exists, `BUY_FOOD` when the fixed package is affordable, and no impossible economic action otherwise. It does not execute actions. This is deliberately smaller than Utility AI and can later be replaced by scored candidates without changing action execution.
+`RuleBasedDecisionEngine` contains ordered, centralized rules for critical energy, night sleep, high hunger, food availability, purchase affordability, moderate fatigue, the daily work window, and the default wander action. Critical sleep remains first; eating, affordable buying, and needed rest precede work. When hunger is high but both food and money are absent and energy is safe, the work rule remains reachable, preventing an economic deadlock. It does not execute actions. This is deliberately smaller than Utility AI and can later be replaced by scored candidates without changing action execution.
 
-`ActionExecutor` owns mutually exclusive action lifecycle, simulated-time duration, progress, need recovery, and start/finish transitions. `WANDER` is movement-backed and indefinite. `BUY_FOOD` takes 10 simulated minutes after reaching the market, `EAT` lasts 20, `REST` 60, and `SLEEP` 420. Buying and sleeping first enter `MOVING_TO_TARGET` when away from their required locations; execution begins only after arrival.
+`ActionExecutor` owns mutually exclusive action lifecycle, simulated-time duration, progress, need recovery, and start/finish transitions. `WANDER` is movement-backed and indefinite. `BUY_FOOD` takes 10 simulated minutes after reaching the market, `EAT` lasts 20, `REST` 60, and `SLEEP` 420. `WORK` travels to the assigned workplace, can enter `WAITING_TO_START` after an early arrival, and then runs until that day's configured shift end. Late arrivals work only the remaining scheduled duration. No salary is paid for an abandoned or incomplete shift.
 
 `AgentResourceService` is the only component that mutates money and food. Money uses non-negative integer cents, food is an intentionally narrow `food_units` count, and `FoodMarketPolicy` configures a fixed unit price, package size, recovery per unit, and low-resource thresholds. The market supply is unlimited. A purchase atomically subtracts the package price and adds its units; a completed meal consumes exactly one unit. A persisted one-shot action-effect marker prevents repeated completion effects during a cycle, while repository transactions save resources, action state, and events together.
+
+`EmploymentService` owns work-window calculations and salary mutation. Each agent persists a deterministic profession, workplace, shift start/end, salary, current work day, and last paid work day. The default daily window permits departure from 07:00 for an 08:00–16:00 shift, with a two-hour late-start grace. Salary is 1,200 integer cents per completed shift. `last_paid_work_day` is checked and updated with the balance in the same state transaction, so restart or a repeated completion call cannot pay a day twice.
 
 Minimum durations plus separate entry thresholds provide initial hysteresis: timed actions cannot be interrupted by another need, and their recovery moves the triggering value away from its entry threshold before normal wandering resumes.
 
@@ -78,6 +80,7 @@ The simulation currently emits:
 - `SLEEP_STARTED`, `SLEEP_FINISHED`
 - `FOOD_PURCHASE_STARTED`, `FOOD_PURCHASED`, `FOOD_PURCHASE_FAILED`
 - `FOOD_CONSUMED`, `FOOD_LOW`, `MONEY_LOW`
+- `WORK_COMMUTE_STARTED`, `WORK_STARTED`, `WORK_FINISHED`, `SALARY_RECEIVED`
 
 Low-resource events are emitted only when a mutation crosses the configured threshold, not on every tick.
 
@@ -85,7 +88,7 @@ Low-resource events are emitted only when a mutation crosses the configured thre
 
 The repository maps domain snapshots to SQLAlchemy tables. World state, agents, needs, and events are persisted in one transaction. Static locations are regenerated from the seed/versioned map definition; mutable agent state and the event sequence are stored. Deterministic per-agent journey generation avoids requiring a serialized random-number-generator object.
 
-Milestone 2 uses additive startup migrations for existing SQLite worlds. In addition to needs and action lifecycle fields, each agent persists integer-cent money, food units, and the one-shot action-effect marker. Migration defaults are configurable so older worlds receive the configured initial resources. Fresh databases receive the complete SQLAlchemy schema. On load, `ActionExecutor.normalize_persisted_state` repairs legacy or impossible partial states before simulation resumes.
+Milestone 2 uses additive startup migrations for existing SQLite worlds. In addition to needs, resources, and action lifecycle fields, each agent persists its employment assignment, schedule, salary, current shift day, and last paid day. Migration defaults are configurable so older worlds receive a valid job without resetting their existing state. Fresh databases receive the complete SQLAlchemy schema. On load, `ActionExecutor.normalize_persisted_state` preserves valid commute, waiting, and in-progress work phases while repairing impossible partial states.
 
 ### API
 

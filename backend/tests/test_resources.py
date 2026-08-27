@@ -6,6 +6,7 @@ from ai_aquarium.actions import ActionExecutor
 from ai_aquarium.config import Settings
 from ai_aquarium.decision_engine import DecisionContext, RuleBasedDecisionEngine
 from ai_aquarium.domain import ActionStatus, ActionType, AgentState, EventType, WorldTime
+from ai_aquarium.employment import EmploymentService, WorkPolicy
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
 from ai_aquarium.simulation import SimulationEngine
@@ -18,6 +19,13 @@ def policy() -> FoodMarketPolicy:
         hunger_recovery_per_unit=70,
         low_money_threshold_cents=2_000,
         low_food_threshold_units=0,
+    )
+
+
+def executor() -> ActionExecutor:
+    return ActionExecutor(
+        AgentResourceService(policy()),
+        EmploymentService(WorkPolicy(60, 120)),
     )
 
 
@@ -110,6 +118,7 @@ def test_selection_distinguishes_food_and_affordability(
         world_time=noon(),
         food_available=resources.can_eat(resident),
         can_afford_food=resources.can_buy_food(resident),
+        work_available=False,
     )
 
     assert RuleBasedDecisionEngine().select(resident, context) == expected
@@ -117,11 +126,11 @@ def test_selection_distinguishes_food_and_affordability(
 
 def test_buy_effect_and_events_are_applied_only_once() -> None:
     resident = agent(money_cents=3_600)
-    executor = ActionExecutor(AgentResourceService(policy()))
-    started = executor.begin(resident, ActionType.BUY_FOOD, 100)
+    action_executor = executor()
+    started = action_executor.begin(resident, ActionType.BUY_FOOD, 100)
 
-    first = executor.advance(resident, 100, 110)
-    repeated = executor.advance(resident, 100, 120)
+    first = action_executor.advance(resident, 100, 110)
+    repeated = action_executor.advance(resident, 100, 120)
 
     assert [event.event_type for event in started] == [
         EventType.FOOD_PURCHASE_STARTED
@@ -134,9 +143,9 @@ def test_buy_effect_and_events_are_applied_only_once() -> None:
 
 def test_buy_action_rejects_insufficient_money_with_structured_event() -> None:
     resident = agent(money_cents=3_599)
-    executor = ActionExecutor(AgentResourceService(policy()))
+    action_executor = executor()
 
-    events = executor.begin(resident, ActionType.BUY_FOOD, 100)
+    events = action_executor.begin(resident, ActionType.BUY_FOOD, 100)
 
     assert resident.current_action == ActionType.WANDER
     assert resident.money_cents == 3_599
@@ -149,9 +158,9 @@ def test_buy_action_rejects_insufficient_money_with_structured_event() -> None:
 
 def test_eat_is_unavailable_without_food() -> None:
     resident = agent(food_units=0)
-    executor = ActionExecutor(AgentResourceService(policy()))
+    action_executor = executor()
 
-    events = executor.begin(resident, ActionType.EAT, 100)
+    events = action_executor.begin(resident, ActionType.EAT, 100)
 
     assert events == []
     assert resident.current_action == ActionType.WANDER
@@ -165,9 +174,9 @@ def test_legacy_in_progress_meal_without_food_is_safely_reset() -> None:
     resident.action_execution_started_at = 90
     resident.action_duration_minutes = 20
     resident.action_progress = 0.5
-    executor = ActionExecutor(AgentResourceService(policy()))
+    action_executor = executor()
 
-    was_reset = executor.normalize_persisted_state(resident, 100)
+    was_reset = action_executor.normalize_persisted_state(resident, 100)
 
     assert was_reset is True
     assert resident.current_action == ActionType.WANDER

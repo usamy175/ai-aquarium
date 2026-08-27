@@ -1,7 +1,7 @@
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class LocationKind(StrEnum):
@@ -14,6 +14,7 @@ class LocationKind(StrEnum):
 
 class ActionType(StrEnum):
     WANDER = "WANDER"
+    WORK = "WORK"
     BUY_FOOD = "BUY_FOOD"
     EAT = "EAT"
     REST = "REST"
@@ -22,6 +23,7 @@ class ActionType(StrEnum):
 
 class ActionStatus(StrEnum):
     MOVING_TO_TARGET = "MOVING_TO_TARGET"
+    WAITING_TO_START = "WAITING_TO_START"
     IN_PROGRESS = "IN_PROGRESS"
 
 
@@ -38,6 +40,10 @@ class EventType(StrEnum):
     FOOD_CONSUMED = "FOOD_CONSUMED"
     MONEY_LOW = "MONEY_LOW"
     FOOD_LOW = "FOOD_LOW"
+    WORK_COMMUTE_STARTED = "WORK_COMMUTE_STARTED"
+    WORK_STARTED = "WORK_STARTED"
+    WORK_FINISHED = "WORK_FINISHED"
+    SALARY_RECEIVED = "SALARY_RECEIVED"
     EATING_STARTED = "EATING_STARTED"
     AGENT_ATE = "AGENT_ATE"
     EATING_FINISHED = "EATING_FINISHED"
@@ -94,6 +100,13 @@ class AgentState(BaseModel):
     energy: float = Field(default=80.0, ge=0, le=100)
     money_cents: MoneyCents = 7_200
     food_units: int = Field(default=0, ge=0)
+    profession: str = "Funcionário"
+    workplace_id: str = "workplace"
+    work_start_minute: int = Field(default=8 * 60, ge=0, lt=24 * 60)
+    work_end_minute: int = Field(default=16 * 60, gt=0, le=24 * 60)
+    salary_cents: MoneyCents = 1_200
+    current_work_day: int | None = Field(default=None, ge=1)
+    last_paid_work_day: int = Field(default=0, ge=0)
     current_action: ActionType = ActionType.WANDER
     action_status: ActionStatus = ActionStatus.MOVING_TO_TARGET
     action_started_at: float = Field(default=0.0, ge=0)
@@ -101,6 +114,12 @@ class AgentState(BaseModel):
     action_duration_minutes: float | None = Field(default=None, gt=0)
     action_progress: float = Field(default=0.0, ge=0, le=1)
     action_effect_applied: bool = False
+
+    @model_validator(mode="after")
+    def validate_work_schedule(self) -> Self:
+        if self.work_end_minute <= self.work_start_minute:
+            raise ValueError("work_end_minute must be after work_start_minute")
+        return self
 
 
 class WorldEvent(BaseModel):

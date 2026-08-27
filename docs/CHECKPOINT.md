@@ -1,38 +1,42 @@
-# Checkpoint — Milestone 2.3: minimal food resources and market
+# Checkpoint — Milestone 2.4: employment and sustainable basic economy
 
 Date: 2026-08-27
 Scope status: complete and fully validated; commit is recorded in repository history.
 
 ## Completed
 
-- Added persistent `money_cents` and `food_units` to every agent, with configurable initial values and additive SQLite migration.
-- Added `FoodMarketPolicy` and `AgentResourceService` as the single boundary for fixed-price purchase and food-consumption mutations.
-- Added typed, mutually exclusive `BUY_FOOD`: a hungry agent without food travels to Mercado Coral, spends 10 simulated minutes buying a three-unit package, pays once, and receives the package once.
-- Replaced unlimited food access: `EAT` is unavailable without stock and consumes exactly one real unit when its timed action completes.
-- Extended the rule selector so sleep/rest retain priority, hunger chooses eat or buy according to resources, and unaffordable purchases are never selected.
-- Added structured purchase, failure, consumption, low-money, and low-food events with before/after metadata. Threshold events occur only on crossings.
-- Added money, food, buying activity, and economic feed descriptions to the selected-agent interface.
-- Added persistence and restart coverage before, during, and after market travel, purchase execution, and food consumption.
+- Added deterministic persistent employment fields: profession, workplace, shift start/end, integer-cent salary, current work day, and last paid work day.
+- Added `EmploymentService` for work-window calculations and idempotent salary payment, separate from decision selection and action orchestration.
+- Added typed `WORK` with physical travel to Ateliê Central, early-arrival waiting, late-arrival remaining duration, timed progress, and mutually exclusive execution.
+- Added rule-based work selection without introducing Utility AI. Critical sleep, food consumption, affordable purchases, and needed rest precede work, while unaffordable hunger with safe energy does not deadlock employment.
+- Added one payment only after a completed shift. `last_paid_work_day` and the existing one-shot action marker prevent duplicate salary after restart or repeated completion.
+- Added structured commute, work-start, work-finish, and salary events with work day, duration, salary, and balance metadata.
+- Added profession, workplace, schedule, salary, work state, and progress to the selected-agent interface and Portuguese event feed.
+- Added additive SQLite migration and restart coverage during commute, early waiting, active work, and after payment.
 
-## Economic policy
+## Default work policy
 
-- Initial balance: 7,200 cents (R$ 72.00) per agent by default.
-- Initial food: zero units by default.
-- Food price: 1,200 cents per unit; purchases use fixed packages of three units (3,600 cents).
-- One food unit recovers 70 hunger points over a 20-minute `EAT` action.
-- Market supply is unlimited and prices never change.
-- There is no income yet. After money and food are exhausted, hungry agents remain in a valid state and continue normal non-economic behavior.
+- Workplace: Ateliê Central.
+- Deterministic professions: Artesão, Assistente, Operador, and Organizador.
+- Departure window starts at 07:00; shift is 08:00–16:00.
+- A shift may be selected up to two simulated hours after its start. Late arrivals work the remaining scheduled time.
+- Salary: 1,200 cents (R$ 12.00) per completed daily shift.
+- No payment is made for an incomplete or missed shift.
 
-All values above are configurable through `AQUARIUM_*` settings.
+Schedule, grace window, commute lead, and salary use `AQUARIUM_*` settings.
 
 ## Validation snapshot
 
-- All 46 tests pass, preserving the previous 32 tests and adding resource, market, event, migration, transport, idempotency, and restart coverage.
+- All 60 tests pass, preserving the previous 46 and adding schedule, priority, commute, waiting, execution, payment, idempotency, persistence, restart, and deadlock coverage.
 - Ruff, mypy strict, ESLint, TypeScript checking, and the Vite production build pass.
-- Backend/frontend integration and HTTP/WebSocket resource synchronization pass.
-- SQLite reports integrity success after migration and restart, with no negative resources or impossible action states.
-- A deterministic 12-day simulation exercised all five actions. Ten agents made 20 purchases, bought and consumed exactly 60 food units, spent exactly the initial 72,000 aggregate cents, and ended consistently with zero money and zero food.
-- Hunger remained within 8.71–100 and energy within 38.25–100. No timed action exceeded 575 simulated minutes and no action was stuck.
+- Backend/frontend integration, HTTP, WebSocket, and live work fields pass.
+- SQLite reports integrity success after additive migration and restart, with no invalid work/resource states or duplicate event sequences.
+- A deterministic 30-day simulation exercised all six actions. All ten agents ate, slept, and worked.
+- 288 shifts completed and exactly 288 salaries were paid: 345,600 cents of income, with zero duplicate payments.
+- 70 purchases acquired 210 food units; exactly 210 units were consumed. Purchase spending was 252,000 cents.
+- Aggregate money reconciled exactly: 72,000 initial + 345,600 salary − 252,000 purchases = 165,600 final cents.
+- Per-agent observed balance stayed between 4,800 and 18,000 cents. No agent reached zero money; all reached zero food between purchases without becoming stuck.
+- Hunger stayed within 8.71–99.08 and energy within 38.25–100. The oldest timed action was 580 simulated minutes; no action was stuck and no invalid state was observed.
 
 Run the prolonged simulation with:
 
@@ -40,12 +44,16 @@ Run the prolonged simulation with:
 .\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py
 ```
 
+## Problem found and resolved
+
+The previous long-run money invariant assumed purchases were the only monetary mutation. Employment correctly broke that old assertion. The invariant was upgraded to conservation across all authorized flows: initial balance plus structured salary income minus structured purchase cost must equal the final aggregate balance. The 30-day run satisfies this exactly.
+
 ## Intentional boundaries
 
-There is no job, work action, salary, recurring income, profession, bank behavior, debt, transfer, limited market stock, dynamic pricing, production chain, personality, relationship, social memory, full Utility AI, LLM, or streaming integration.
+Jobs are fixed and assigned at world creation. There is no hiring, dismissal, unemployment transition, career, promotion, multiple companies, tax, rent, bank behavior, loan, debt, transfer, inflation, limited supply, dynamic pricing, personality, relationship, social memory, full Utility AI, LLM, or streaming integration.
 
 ## Resume point
 
 Start by reading `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Confirm a clean working tree and rerun all validation commands.
 
-The next explicitly requested Milestone 2 slice may add work and income generation. Do not add jobs, salaries, or later behavior without that explicit request.
+Do not add Utility AI, personality, relationships, or a later Milestone 2 slice without an explicit request.

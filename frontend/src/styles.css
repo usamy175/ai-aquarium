@@ -102,6 +102,9 @@ h1, h2, h3, p { margin: 0; }
 .resource-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .resource-row span { display: grid; gap: 4px; color: #6f9298; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
 .resource-row strong { color: #dbe9e8; font-family: 'DM Mono', monospace; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.employment-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; padding: 12px; border: 1px solid rgba(130,182,180,.14); border-radius: 8px; background: rgba(130,182,180,.04); }
+.employment-box span { display: grid; gap: 4px; color: #6f9298; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
+.employment-box strong { color: #c8dcda; font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .pulse-icon { width: 9px; height: 9px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 6px rgba(255,128,110,.08); }
 .event-feed { margin-top: 17px; max-height: 404px; overflow: auto; padding-right: 5px; scrollbar-width: thin; scrollbar-color: #244750 transparent; }
 .event-item { position: relative; display: grid; grid-template-columns: 38px 1fr; gap: 10px; padding: 11px 0; border-top: 1px solid rgba(204,234,231,.08); }

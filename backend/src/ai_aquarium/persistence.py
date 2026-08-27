@@ -50,6 +50,15 @@ class AgentRow(Base):
     energy: Mapped[float] = mapped_column(Float, nullable=False, default=80.0)
     money_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=7_200)
     food_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    profession: Mapped[str] = mapped_column(String(80), nullable=False, default="Funcionário")
+    workplace_id: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="workplace"
+    )
+    work_start_minute: Mapped[int] = mapped_column(Integer, nullable=False, default=480)
+    work_end_minute: Mapped[int] = mapped_column(Integer, nullable=False, default=960)
+    salary_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=1_200)
+    current_work_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_paid_work_day: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     current_action: Mapped[str] = mapped_column(
         String(32), nullable=False, default=ActionType.WANDER.value
     )
@@ -96,6 +105,9 @@ class WorldRepository:
         *,
         initial_money_cents: int = 7_200,
         initial_food_units: int = 0,
+        work_start_minute: int = 8 * 60,
+        work_end_minute: int = 16 * 60,
+        work_salary_cents: int = 1_200,
     ) -> None:
         connect_args: dict[str, Any] = {}
         if database_url.startswith("sqlite"):
@@ -105,8 +117,15 @@ class WorldRepository:
                 Path(database_path).parent.mkdir(parents=True, exist_ok=True)
         if initial_money_cents < 0 or initial_food_units < 0:
             raise ValueError("initial agent resources cannot be negative")
+        if not 0 <= work_start_minute < work_end_minute <= 24 * 60:
+            raise ValueError("work schedule must fit within one simulated day")
+        if work_salary_cents <= 0:
+            raise ValueError("work salary must be positive")
         self._initial_money_cents = initial_money_cents
         self._initial_food_units = initial_food_units
+        self._work_start_minute = work_start_minute
+        self._work_end_minute = work_end_minute
+        self._work_salary_cents = work_salary_cents
         self._engine = create_engine(database_url, connect_args=connect_args)
         Base.metadata.create_all(self._engine)
         self._migrate_agent_state()
@@ -124,6 +143,15 @@ class WorldRepository:
                 f"INTEGER NOT NULL DEFAULT {self._initial_money_cents}"
             ),
             "food_units": f"INTEGER NOT NULL DEFAULT {self._initial_food_units}",
+            "profession": "VARCHAR(80) NOT NULL DEFAULT 'Funcionário'",
+            "workplace_id": "VARCHAR(40) NOT NULL DEFAULT 'workplace'",
+            "work_start_minute": (
+                f"INTEGER NOT NULL DEFAULT {self._work_start_minute}"
+            ),
+            "work_end_minute": f"INTEGER NOT NULL DEFAULT {self._work_end_minute}",
+            "salary_cents": f"INTEGER NOT NULL DEFAULT {self._work_salary_cents}",
+            "current_work_day": "INTEGER",
+            "last_paid_work_day": "INTEGER NOT NULL DEFAULT 0",
             "current_action": "VARCHAR(32) NOT NULL DEFAULT 'WANDER'",
             "action_status": "VARCHAR(32) NOT NULL DEFAULT 'MOVING_TO_TARGET'",
             "action_started_at": "FLOAT NOT NULL DEFAULT 0.0",
@@ -213,6 +241,13 @@ class WorldRepository:
         row.energy = agent.energy
         row.money_cents = agent.money_cents
         row.food_units = agent.food_units
+        row.profession = agent.profession
+        row.workplace_id = agent.workplace_id
+        row.work_start_minute = agent.work_start_minute
+        row.work_end_minute = agent.work_end_minute
+        row.salary_cents = agent.salary_cents
+        row.current_work_day = agent.current_work_day
+        row.last_paid_work_day = agent.last_paid_work_day
         row.current_action = agent.current_action.value
         row.action_status = agent.action_status.value
         row.action_started_at = agent.action_started_at
@@ -241,6 +276,13 @@ class WorldRepository:
             energy=row.energy,
             money_cents=row.money_cents,
             food_units=row.food_units,
+            profession=row.profession,
+            workplace_id=row.workplace_id,
+            work_start_minute=row.work_start_minute,
+            work_end_minute=row.work_end_minute,
+            salary_cents=row.salary_cents,
+            current_work_day=row.current_work_day,
+            last_paid_work_day=row.last_paid_work_day,
             current_action=ActionType(row.current_action),
             action_status=ActionStatus(row.action_status),
             action_started_at=row.action_started_at,

@@ -19,6 +19,7 @@ from ai_aquarium.domain import (
     WorldEvent,
     WorldSnapshot,
 )
+from ai_aquarium.employment import EmploymentService, WorkPolicy
 from ai_aquarium.events import EventFactory
 from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
@@ -49,7 +50,15 @@ class SimulationEngine:
                 low_food_threshold_units=settings.low_food_threshold_units,
             )
         )
-        self.action_executor = ActionExecutor(self.resource_service)
+        self.employment_service = EmploymentService(
+            WorkPolicy(
+                commute_lead_minutes=settings.work_commute_lead_minutes,
+                latest_start_grace_minutes=settings.work_latest_start_grace_minutes,
+            )
+        )
+        self.action_executor = ActionExecutor(
+            self.resource_service, self.employment_service
+        )
         self.decision_engine = RuleBasedDecisionEngine()
         persisted = repository.load(settings.recent_event_limit)
         if persisted is None:
@@ -60,6 +69,9 @@ class SimulationEngine:
                 self.locations,
                 initial_money_cents=settings.initial_agent_money_cents,
                 initial_food_units=settings.initial_agent_food_units,
+                work_start_minute=settings.work_start_minute,
+                work_end_minute=settings.work_end_minute,
+                work_salary_cents=settings.work_salary_cents,
             )
             self.events: deque[WorldEvent] = deque(maxlen=settings.recent_event_limit)
             self.event_factory = EventFactory()
@@ -203,6 +215,12 @@ class SimulationEngine:
                 can_afford_food=self.action_executor.is_available(
                     agent, ActionType.BUY_FOOD
                 ),
+                work_available=(
+                    self.employment_service.available_work_day(
+                        agent, self.clock.snapshot()
+                    )
+                    is not None
+                ),
             )
             selected_action = self.decision_engine.select(agent, context)
             if selected_action != ActionType.WANDER:
@@ -212,20 +230,23 @@ class SimulationEngine:
             return
 
         if (
-            agent.current_action in {ActionType.SLEEP, ActionType.BUY_FOOD}
+            agent.current_action in {
+                ActionType.SLEEP,
+                ActionType.BUY_FOOD,
+                ActionType.WORK,
+            }
             and agent.action_status == ActionStatus.MOVING_TO_TARGET
         ):
             if self._move_toward_target(agent, real_seconds):
                 self._emit_arrival(agent)
-                agent.activity = (
-                    "Dormindo"
-                    if agent.current_action == ActionType.SLEEP
-                    else "Comprando comida"
-                )
-                self._emit_action_events(
-                    agent,
-                    self.action_executor.begin_execution(agent, interval_end),
-                )
+                self._begin_target_action_execution(agent, interval_end)
+            return
+
+        if (
+            agent.current_action == ActionType.WORK
+            and agent.action_status == ActionStatus.WAITING_TO_START
+        ):
+            self._advance_waiting_worker(agent, interval_end)
             return
 
         update = self.action_executor.advance(agent, interval_start, interval_end)
@@ -237,34 +258,59 @@ class SimulationEngine:
         self, agent: AgentState, action: ActionType, world_minutes: float
     ) -> None:
         current_location = self._location_at(agent)
-        if action in {ActionType.SLEEP, ActionType.BUY_FOOD}:
+        if action in {ActionType.SLEEP, ActionType.BUY_FOOD, ActionType.WORK}:
             target_location = (
                 self._location_by_id(agent.home_id)
                 if action == ActionType.SLEEP
-                else self._location_by_kind(LocationKind.MARKET)
+                else (
+                    self._location_by_kind(LocationKind.MARKET)
+                    if action == ActionType.BUY_FOOD
+                    else self._location_by_id(agent.workplace_id)
+                )
             )
             is_at_target = self._contains(target_location, agent.x, agent.y)
             agent.destination_id = target_location.id
             agent.target_x, agent.target_y = point_inside(
                 target_location, self.seed, agent.id, agent.journey_index + 1
             )
+            duration_minutes: float | None = None
+            if action == ActionType.WORK:
+                work_day = self.employment_service.start_work_day(
+                    agent, world_minutes
+                )
+                duration_minutes = (
+                    self.employment_service.shift_end_total(agent, work_day)
+                    - self.employment_service.shift_start_total(agent, work_day)
+                )
             events = self.action_executor.begin(
                 agent,
                 action,
                 world_minutes,
-                requires_travel=not is_at_target,
+                requires_travel=(not is_at_target or action == ActionType.WORK),
+                duration_minutes=duration_minutes,
             )
+            if action == ActionType.WORK and not is_at_target:
+                self._emit_work_commute(agent)
             if is_at_target:
                 agent.target_x = agent.x
                 agent.target_y = agent.y
-                agent.activity = (
-                    "Dormindo" if action == ActionType.SLEEP else "Comprando comida"
-                )
+                if action == ActionType.WORK:
+                    self._begin_target_action_execution(agent, world_minutes)
+                else:
+                    agent.activity = (
+                        "Dormindo"
+                        if action == ActionType.SLEEP
+                        else "Comprando comida"
+                    )
             else:
                 agent.activity = (
                     f"Indo dormir em {target_location.name}"
                     if action == ActionType.SLEEP
-                    else f"Indo comprar comida em {target_location.name}"
+                    else (
+                        f"Indo comprar comida em {target_location.name}"
+                        if action == ActionType.BUY_FOOD
+                        else f"Indo trabalhar em {target_location.name}"
+                    )
                 )
                 self._emit_destination(agent)
             self._emit_action_events(agent, events)
@@ -276,6 +322,78 @@ class SimulationEngine:
         events = self.action_executor.begin(agent, action, world_minutes)
         agent.activity = "Comendo" if action == ActionType.EAT else "Descansando"
         self._emit_action_events(agent, events)
+
+    def _begin_target_action_execution(
+        self, agent: AgentState, world_minutes: float
+    ) -> None:
+        if agent.current_action != ActionType.WORK:
+            agent.activity = (
+                "Dormindo"
+                if agent.current_action == ActionType.SLEEP
+                else "Comprando comida"
+            )
+            self._emit_action_events(
+                agent,
+                self.action_executor.begin_execution(agent, world_minutes),
+            )
+            return
+
+        work_day = agent.current_work_day
+        if work_day is None:
+            self._begin_wander(agent, world_minutes)
+            return
+        start = self.employment_service.shift_start_total(agent, work_day)
+        end = self.employment_service.shift_end_total(agent, work_day)
+        if world_minutes >= end:
+            self._begin_wander(agent, world_minutes)
+            return
+        if world_minutes < start:
+            self.action_executor.wait_for_start(agent)
+            agent.activity = "Aguardando o expediente"
+            return
+        duration = end - world_minutes
+        agent.activity = "Trabalhando"
+        self._emit_action_events(
+            agent,
+            self.action_executor.begin_execution(
+                agent, world_minutes, duration_minutes=duration
+            ),
+        )
+
+    def _advance_waiting_worker(
+        self, agent: AgentState, interval_end: float
+    ) -> None:
+        work_day = agent.current_work_day
+        if work_day is None:
+            self._begin_wander(agent, interval_end)
+            return
+        start = self.employment_service.shift_start_total(agent, work_day)
+        end = self.employment_service.shift_end_total(agent, work_day)
+        if interval_end >= end:
+            self._begin_wander(agent, interval_end)
+            return
+        if interval_end >= start:
+            agent.activity = "Trabalhando"
+            self._emit_action_events(
+                agent,
+                self.action_executor.begin_execution(
+                    agent, start, duration_minutes=end - start
+                ),
+            )
+
+    def _emit_work_commute(self, agent: AgentState) -> None:
+        self._emit(
+            EventType.WORK_COMMUTE_STARTED,
+            agent=agent,
+            location_id=agent.workplace_id,
+            metadata={
+                "agent_name": agent.name,
+                "profession": agent.profession,
+                "work_day": agent.current_work_day,
+                "workplace_id": agent.workplace_id,
+            },
+            importance=32,
+        )
 
     def _advance_wander(self, agent: AgentState, real_seconds: float) -> None:
         if not self._move_toward_target(agent, real_seconds):

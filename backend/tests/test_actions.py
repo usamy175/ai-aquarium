@@ -12,6 +12,7 @@ from ai_aquarium.domain import (
     EventType,
     WorldTime,
 )
+from ai_aquarium.employment import EmploymentService, WorkPolicy
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
 from ai_aquarium.simulation import SimulationEngine
@@ -50,7 +51,8 @@ def make_executor() -> ActionExecutor:
                 low_money_threshold_cents=2_000,
                 low_food_threshold_units=0,
             )
-        )
+        ),
+        EmploymentService(WorkPolicy(60, 120)),
     )
 
 
@@ -146,7 +148,10 @@ def test_rule_based_selection_uses_ordered_need_thresholds(
 ) -> None:
     agent = make_agent(hunger=hunger, energy=energy)
     context = DecisionContext(
-        world_time=world_time(hour), food_available=True, can_afford_food=True
+        world_time=world_time(hour),
+        food_available=True,
+        can_afford_food=True,
+        work_available=False,
     )
 
     assert RuleBasedDecisionEngine().select(agent, context) == expected

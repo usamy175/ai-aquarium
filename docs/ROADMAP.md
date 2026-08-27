@@ -19,7 +19,7 @@ Acceptance criteria:
 
 ## Milestone 2 — Necessidades e rotina
 
-Status: in progress. Needs, recovery actions, and the minimal food-resource cycle were completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
+Status: in progress. Needs, recovery actions, food resources, and deterministic employment were completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
 
 - [x] Add persistent hunger and energy with simulated-time progression and bounds.
 - [x] Emit structured high-hunger and low-energy threshold events.
@@ -31,10 +31,13 @@ Status: in progress. Needs, recovery actions, and the minimal food-resource cycl
 - [x] Add persistent integer-cent money and minimal `food_units` inventory.
 - [x] Add timed `BUY_FOOD`, physical market travel, fixed package pricing, and economic events.
 - [x] Make `EAT` require and consume one stored food unit without duplicate effects after restart.
+- [x] Add deterministic persistent jobs, schedules, workplace travel, and timed `WORK`.
+- [x] Add one idempotent integer-cent salary payment per completed daily shift.
+- [x] Close the sustainable food-money-work loop and validate it for 30 simulated days.
 - [ ] Add mood and sociability decay/recovery.
-- Add employment, salaries, income generation, and opening hours.
+- Add opening hours and richer routine constraints.
 - Introduce explicit action candidates and Utility AI scorers.
-- [ ] Add work and visit actions; replace initial balances with earned income.
+- [ ] Add visit actions and optionally reconsider initial balances after further balancing.
 - Add economic and need-related event types.
 - Add a development-only Reset World flow.
 - Expand the resident details panel and persistence tests.

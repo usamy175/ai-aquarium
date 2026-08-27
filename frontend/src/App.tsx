@@ -10,6 +10,7 @@ const statusLabels: Record<ConnectionStatus, string> = {
 
 const actionLabels = {
   WANDER: 'Passeando',
+  WORK: 'Trabalhando',
   BUY_FOOD: 'Comprando comida',
   EAT: 'Comendo',
   REST: 'Descansando',
@@ -18,6 +19,7 @@ const actionLabels = {
 
 const actionStatusLabels = {
   MOVING_TO_TARGET: 'A caminho',
+  WAITING_TO_START: 'Aguardando início',
   IN_PROGRESS: 'Em andamento',
 } as const;
 
@@ -27,6 +29,12 @@ function formatTime(time: WorldTime): string {
 
 function formatMoney(cents: number): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
+}
+
+function formatMinuteOfDay(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 }
 
 function describeEvent(event: WorldEvent): string {
@@ -54,6 +62,14 @@ function describeEvent(event: WorldEvent): string {
       return `${agentName} está com pouco dinheiro`;
     case 'FOOD_LOW':
       return `A comida de ${agentName} acabou`;
+    case 'WORK_COMMUTE_STARTED':
+      return `${agentName} saiu para trabalhar`;
+    case 'WORK_STARTED':
+      return `${agentName} começou a trabalhar`;
+    case 'WORK_FINISHED':
+      return `${agentName} terminou o expediente`;
+    case 'SALARY_RECEIVED':
+      return `${agentName} recebeu ${formatMoney(Number(event.metadata.salary_cents ?? 0))}`;
     case 'EATING_STARTED':
       return `${agentName} começou a comer`;
     case 'AGENT_ATE':
@@ -112,6 +128,10 @@ export default function App() {
     () => snapshot?.locations.find((location) => location.id === selectedAgent?.destination_id),
     [selectedAgent?.destination_id, snapshot?.locations],
   );
+  const selectedWorkplace = useMemo(
+    () => snapshot?.locations.find((location) => location.id === selectedAgent?.workplace_id),
+    [selectedAgent?.workplace_id, snapshot?.locations],
+  );
 
   useEffect(() => {
     if (!selectedAgentId && snapshot?.agents[0]) setSelectedAgentId(snapshot.agents[0].id);
@@ -160,7 +180,7 @@ export default function App() {
         <aside className="sidebar">
           <section className="resident-card">
             <div className="section-title">
-              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M2.3</span>
+              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M2.4</span>
             </div>
             {selectedAgent ? (
               <div className="resident-details">
@@ -205,6 +225,12 @@ export default function App() {
                 <div className="resource-row" aria-label="Recursos do morador">
                   <span>Dinheiro <strong>{formatMoney(selectedAgent.money_cents)}</strong></span>
                   <span>Comida <strong>{selectedAgent.food_units} {selectedAgent.food_units === 1 ? 'unidade' : 'unidades'}</strong></span>
+                </div>
+                <div className="employment-box" aria-label="Emprego do morador">
+                  <span>Profissão <strong>{selectedAgent.profession}</strong></span>
+                  <span>Trabalho <strong>{selectedWorkplace?.name ?? selectedAgent.workplace_id}</strong></span>
+                  <span>Horário <strong>{formatMinuteOfDay(selectedAgent.work_start_minute)}–{formatMinuteOfDay(selectedAgent.work_end_minute)}</strong></span>
+                  <span>Salário <strong>{formatMoney(selectedAgent.salary_cents)}/jornada</strong></span>
                 </div>
                 <div className="coordinate-row">
                   <span>posição x <strong>{Math.round(selectedAgent.x)}</strong></span>

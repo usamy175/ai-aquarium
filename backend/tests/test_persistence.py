@@ -14,6 +14,9 @@ def test_repository_round_trip(tmp_path: Path) -> None:
     agents = create_agents(42, locations)
     agents[0].money_cents = 4_321
     agents[0].food_units = 2
+    agents[0].profession = "Artesão"
+    agents[0].salary_cents = 1_500
+    agents[0].last_paid_work_day = 3
     event = EventFactory().create(
         EventType.WORLD_STARTED,
         WorldClock().snapshot(),
@@ -72,6 +75,13 @@ def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
         "energy",
         "money_cents",
         "food_units",
+        "profession",
+        "workplace_id",
+        "work_start_minute",
+        "work_end_minute",
+        "salary_cents",
+        "current_work_day",
+        "last_paid_work_day",
         "current_action",
         "action_status",
         "action_started_at",
@@ -119,12 +129,19 @@ def test_legacy_resource_defaults_are_configurable(tmp_path: Path) -> None:
         f"sqlite:///{database_path.as_posix()}",
         initial_money_cents=8_765,
         initial_food_units=2,
+        work_start_minute=9 * 60,
+        work_end_minute=17 * 60,
+        work_salary_cents=1_800,
     )
     repository.close()
 
     migrated = sqlite3.connect(database_path)
     resources = migrated.execute(
-        "SELECT money_cents, food_units FROM agents WHERE id = 'legacy'"
+        """
+        SELECT money_cents, food_units, work_start_minute, work_end_minute,
+               salary_cents, last_paid_work_day
+        FROM agents WHERE id = 'legacy'
+        """
     ).fetchone()
     migrated.close()
-    assert resources == (8_765, 2)
+    assert resources == (8_765, 2, 9 * 60, 17 * 60, 1_800, 0)

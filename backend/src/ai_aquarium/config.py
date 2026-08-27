@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -32,5 +33,16 @@ class Settings(BaseSettings):
     food_hunger_recovery_per_unit: float = Field(default=70.0, gt=0, le=100)
     low_money_threshold_cents: int = Field(default=2_000, ge=0)
     low_food_threshold_units: int = Field(default=0, ge=0)
+    work_start_minute: int = Field(default=8 * 60, ge=0, lt=24 * 60)
+    work_end_minute: int = Field(default=16 * 60, gt=0, le=24 * 60)
+    work_commute_lead_minutes: int = Field(default=60, ge=0, le=4 * 60)
+    work_latest_start_grace_minutes: int = Field(default=2 * 60, ge=0, le=8 * 60)
+    work_salary_cents: int = Field(default=1_200, gt=0)
     recent_event_limit: int = Field(default=80, ge=10, le=500)
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
+
+    @model_validator(mode="after")
+    def validate_work_schedule(self) -> Self:
+        if self.work_end_minute <= self.work_start_minute:
+            raise ValueError("work_end_minute must be after work_start_minute")
+        return self

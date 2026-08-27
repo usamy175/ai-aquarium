@@ -17,6 +17,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings.database_url,
         initial_money_cents=settings.initial_agent_money_cents,
         initial_food_units=settings.initial_agent_food_units,
+        work_start_minute=settings.work_start_minute,
+        work_end_minute=settings.work_end_minute,
+        work_salary_cents=settings.work_salary_cents,
     )
     engine = SimulationEngine(settings, repository)
     app.state.settings = settings

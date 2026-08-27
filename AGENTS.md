@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 2.3: persistent needs and timed actions plus fixed-price food purchases using persistent money and food units.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 2.4: persistent needs, food resources, and deterministic daily employment with idempotent salary payment.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -15,6 +15,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/decision_engine.py`: isolated ordered rules for initial action selection.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
+- `backend/src/ai_aquarium/employment.py`: work-window schedule math and idempotent daily salary payment.
 - `backend/src/ai_aquarium/world.py`: deterministic initial world and destinations.
 - `backend/src/ai_aquarium/simulation.py`: authoritative tick loop and orchestration.
 - `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
@@ -74,3 +75,5 @@ cd frontend; npm run dev
 8. Timed actions are mutually exclusive and use simulated-minute timestamps. `SLEEP` may be `MOVING_TO_TARGET` before becoming `IN_PROGRESS` at home.
 9. Store money as non-negative integer cents. `resources.py` owns resource mutations; the decision engine only selects economically possible actions.
 10. `BUY_FOOD` must reach the market before execution. Purchases have fixed prices and unlimited market supply until later milestones explicitly expand the economy.
+11. `WORK` must reach the assigned workplace, may wait there for the scheduled start, and pays only after completing that day's shift.
+12. `last_paid_work_day` is the durable salary idempotency key. Do not infer work completion or payment from wall-clock time.

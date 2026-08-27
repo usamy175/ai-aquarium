@@ -32,6 +32,8 @@ AGENT_COLORS = [
     "#8854d0",
 ]
 
+PROFESSIONS = ["Artesão", "Assistente", "Operador", "Organizador"]
+
 
 def create_locations() -> list[Location]:
     return [
@@ -162,6 +164,9 @@ def create_agents(
     *,
     initial_money_cents: int = 7_200,
     initial_food_units: int = 0,
+    work_start_minute: int = 8 * 60,
+    work_end_minute: int = 16 * 60,
+    work_salary_cents: int = 1_200,
 ) -> list[AgentState]:
     rng = random.Random(seed)
     homes = [location for location in locations if location.kind == LocationKind.HOME]
@@ -186,6 +191,11 @@ def create_agents(
             energy=rng.uniform(70, 95),
             money_cents=initial_money_cents,
             food_units=initial_food_units,
+            profession=PROFESSIONS[index % len(PROFESSIONS)],
+            workplace_id="workplace",
+            work_start_minute=work_start_minute,
+            work_end_minute=work_end_minute,
+            salary_cents=work_salary_cents,
         )
         location, target_x, target_y = choose_destination(locations, seed, agent)
         agent.destination_id = location.id

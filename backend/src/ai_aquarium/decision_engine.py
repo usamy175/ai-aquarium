@@ -14,6 +14,7 @@ class DecisionContext:
     world_time: WorldTime
     food_available: bool
     can_afford_food: bool
+    work_available: bool
 
 
 DecisionPredicate = Callable[[AgentState, DecisionContext], bool]
@@ -51,6 +52,10 @@ def _needs_rest(agent: AgentState, context: DecisionContext) -> bool:
     return agent.energy <= MODERATE_ENERGY_THRESHOLD
 
 
+def _should_work(agent: AgentState, context: DecisionContext) -> bool:
+    return context.work_available
+
+
 class RuleBasedDecisionEngine:
     """Small replaceable rule layer; actions remain unaware of selection policy."""
 
@@ -60,6 +65,7 @@ class RuleBasedDecisionEngine:
         DecisionRule(ActionType.EAT, _is_hungry),
         DecisionRule(ActionType.BUY_FOOD, _needs_to_buy_food),
         DecisionRule(ActionType.REST, _needs_rest),
+        DecisionRule(ActionType.WORK, _should_work),
     )
 
     def select(self, agent: AgentState, context: DecisionContext) -> ActionType:
