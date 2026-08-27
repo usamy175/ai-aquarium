@@ -41,6 +41,10 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
             "action_duration_minutes",
             "action_progress",
             "action_effect_applied",
+            "social_partner_id",
+            "social_interaction_id",
+            "social_cooldown_until",
+            "social_memories",
             "personality",
             "last_decision",
         }
@@ -56,6 +60,7 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         assert personality_fields == set(world.json()["agents"][0]["personality"])
         evaluation = world.json()["agents"][0]["last_decision"]
         assert evaluation is not None
+        assert len(evaluation["actions"]) == 7
         candidate = evaluation["actions"][0]
         assert {
             "base_score",
@@ -63,6 +68,9 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
             "personality_modifiers",
             "personality_adjustment",
             "personality_scale",
+            "target_agent_id",
         }.issubset(candidate)
+        assert {"relationships", "active_social_interactions"}.issubset(world.json())
+        assert {"relationships", "active_social_interactions"}.issubset(websocket_world)
     finally:
         os.environ.pop("AQUARIUM_DATABASE_URL", None)

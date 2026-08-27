@@ -218,6 +218,8 @@ class ActionExecutor:
         agent.action_progress = 0.0
         agent.action_effect_applied = False
         agent.current_work_day = None
+        agent.social_partner_id = None
+        agent.social_interaction_id = None
 
     def normalize_persisted_state(
         self, agent: AgentState, world_minutes: float

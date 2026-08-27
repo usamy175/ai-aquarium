@@ -1,7 +1,9 @@
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 export type LocationKind = 'HOME' | 'WORKPLACE' | 'MARKET' | 'BANK' | 'PARK';
-export type ActionType = 'WANDER' | 'WORK' | 'BUY_FOOD' | 'EAT' | 'REST' | 'SLEEP';
+export type ActionType = 'WANDER' | 'WORK' | 'BUY_FOOD' | 'EAT' | 'REST' | 'SLEEP' | 'SOCIALIZE';
 export type ActionStatus = 'MOVING_TO_TARGET' | 'WAITING_TO_START' | 'IN_PROGRESS';
+export type SocialInteractionPhase = 'APPROACHING' | 'CONVERSING';
+export type SocialMemoryType = 'CONVERSATION';
 export type PersonalityTrait =
   | 'sociability'
   | 'ambition'
@@ -12,7 +14,8 @@ export type DecisionUnavailableReason =
   | 'NO_FOOD'
   | 'FOOD_ALREADY_AVAILABLE'
   | 'INSUFFICIENT_FUNDS'
-  | 'OUTSIDE_WORK_WINDOW';
+  | 'OUTSIDE_WORK_WINDOW'
+  | 'NO_SOCIAL_PARTNER';
 
 export interface DecisionConsideration {
   name: string;
@@ -29,6 +32,7 @@ export interface ActionDecisionEvaluation {
   personality_modifiers: PersonalityModifier[];
   personality_adjustment: number;
   personality_scale: number;
+  target_agent_id: string | null;
   unavailable_reason: DecisionUnavailableReason | null;
 }
 
@@ -43,6 +47,37 @@ export interface Personality {
   responsibility: number;
   impulsivity: number;
   generosity: number;
+}
+
+export interface SocialMemory {
+  id: string;
+  other_agent_id: string;
+  event_type: SocialMemoryType;
+  world_timestamp: number;
+  affinity_delta: number;
+  significance: number;
+}
+
+export interface SocialRelationship {
+  agent_a: string;
+  agent_b: string;
+  affinity: number;
+  interaction_count: number;
+  last_interaction_at: number | null;
+  last_interaction_id: string | null;
+}
+
+export interface SocialInteraction {
+  id: string;
+  initiator_id: string;
+  partner_id: string;
+  phase: SocialInteractionPhase;
+  reserved_at: number;
+  conversation_started_at: number | null;
+  duration_minutes: number;
+  rendezvous_x: number;
+  rendezvous_y: number;
+  location_id: string | null;
 }
 
 export interface DecisionEvaluation {
@@ -100,6 +135,10 @@ export interface AgentState {
   action_duration_minutes: number | null;
   action_progress: number;
   action_effect_applied: boolean;
+  social_partner_id: string | null;
+  social_interaction_id: string | null;
+  social_cooldown_until: number;
+  social_memories: SocialMemory[];
   personality: Personality;
   last_decision: DecisionEvaluation | null;
 }
@@ -127,7 +166,11 @@ export type EventType =
   | 'REST_STARTED'
   | 'REST_FINISHED'
   | 'SLEEP_STARTED'
-  | 'SLEEP_FINISHED';
+  | 'SLEEP_FINISHED'
+  | 'SOCIAL_APPROACH_STARTED'
+  | 'CONVERSATION_STARTED'
+  | 'CONVERSATION_FINISHED'
+  | 'AFFINITY_CHANGED';
 
 export interface WorldEvent {
   id: string;
@@ -148,6 +191,8 @@ export interface WorldSnapshot {
   map_height: number;
   locations: Location[];
   agents: AgentState[];
+  relationships: SocialRelationship[];
+  active_social_interactions: SocialInteraction[];
   events: WorldEvent[];
 }
 

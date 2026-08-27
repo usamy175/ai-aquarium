@@ -40,6 +40,11 @@ class DecisionContext:
     work_urgency: float
     food_package_price_cents: int
     decision_seed: int = 0
+    social_target_id: str | None = None
+    social_opportunity_score: float = 0.0
+    social_distance_score: float = 0.0
+    social_affinity_score: float = 0.0
+    social_novelty_score: float = 0.0
 
 
 class UtilityCandidate(Protocol):
@@ -69,7 +74,10 @@ def consideration(name: str, score: float, weight: float) -> DecisionConsiderati
 
 
 def available_evaluation(
-    action: ActionType, considerations: list[DecisionConsideration]
+    action: ActionType,
+    considerations: list[DecisionConsideration],
+    *,
+    target_agent_id: str | None = None,
 ) -> ActionDecisionEvaluation:
     total_weight = sum(item.weight for item in considerations)
     score = sum(item.score * item.weight for item in considerations) / total_weight
@@ -80,6 +88,7 @@ def available_evaluation(
         score=clamp(score),
         considerations=considerations,
         personality_scale=1.0,
+        target_agent_id=target_agent_id,
     )
 
 
@@ -275,6 +284,40 @@ class WorkCandidate:
         )
 
 
+class SocializeCandidate:
+    action = ActionType.SOCIALIZE
+
+    def evaluate(
+        self,
+        agent: AgentState,
+        context: DecisionContext,
+        parameters: UtilityParameters,
+    ) -> ActionDecisionEvaluation:
+        if context.social_target_id is None:
+            return unavailable_evaluation(
+                self.action, DecisionUnavailableReason.NO_SOCIAL_PARTNER
+            )
+        strongest_need = max(
+            hunger_urgency(agent, parameters),
+            sleep_urgency(agent, context, parameters),
+        )
+        energy_readiness = smoothstep(agent.energy, 30.0, 70.0)
+        return available_evaluation(
+            self.action,
+            [
+                consideration(
+                    "social_opportunity", context.social_opportunity_score, 0.35
+                ),
+                consideration("social_distance", context.social_distance_score, 0.10),
+                consideration("social_affinity", context.social_affinity_score, 0.10),
+                consideration("social_novelty", context.social_novelty_score, 0.10),
+                consideration("needs_calm", 1.0 - strongest_need, 0.20),
+                consideration("energy_readiness", energy_readiness, 0.15),
+            ],
+            target_agent_id=context.social_target_id,
+        )
+
+
 class WanderCandidate:
     action = ActionType.WANDER
 
@@ -316,6 +359,7 @@ class UtilityDecisionEngine:
             BuyFoodCandidate(),
             RestCandidate(),
             WorkCandidate(),
+            SocializeCandidate(),
             WanderCandidate(),
         )
 

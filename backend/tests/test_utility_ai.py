@@ -181,6 +181,7 @@ def test_ties_use_stable_candidate_order() -> None:
             ActionType.BUY_FOOD,
             ActionType.WORK,
             ActionType.WANDER,
+            ActionType.SOCIALIZE,
         )
     )
 

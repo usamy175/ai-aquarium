@@ -22,6 +22,7 @@ const actionLabels = {
   EAT: 'Comendo',
   REST: 'Descansando',
   SLEEP: 'Dormindo',
+  SOCIALIZE: 'Conversando',
 } as const;
 
 const actionStatusLabels = {
@@ -35,6 +36,7 @@ const unavailableReasonLabels: Record<DecisionUnavailableReason, string> = {
   FOOD_ALREADY_AVAILABLE: 'Já possui comida',
   INSUFFICIENT_FUNDS: 'Dinheiro insuficiente',
   OUTSIDE_WORK_WINDOW: 'Fora do horário de trabalho',
+  NO_SOCIAL_PARTNER: 'Nenhum parceiro disponível por perto',
 };
 
 const considerationLabels: Record<string, string> = {
@@ -52,6 +54,10 @@ const considerationLabels: Record<string, string> = {
   needs_calm: 'necessidades calmas',
   schedule_free: 'agenda livre',
   fallback: 'base',
+  social_opportunity: 'oportunidade social',
+  social_distance: 'proximidade',
+  social_affinity: 'afinidade atual',
+  social_novelty: 'novidade social',
 };
 
 const personalityLabels: Record<PersonalityTrait, string> = {
@@ -129,6 +135,17 @@ function describeEvent(event: WorldEvent): string {
       return `${agentName} foi dormir`;
     case 'SLEEP_FINISHED':
       return `${agentName} acordou com energia renovada`;
+    case 'SOCIAL_APPROACH_STARTED':
+      return `${String(event.metadata.initiator_name)} foi conversar com ${String(event.metadata.partner_name)}`;
+    case 'CONVERSATION_STARTED':
+      return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} começaram a conversar`;
+    case 'CONVERSATION_FINISHED':
+      return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} terminaram a conversa`;
+    case 'AFFINITY_CHANGED': {
+      const delta = Number(event.metadata.affinity_delta ?? 0);
+      const direction = delta > 0 ? 'se aproximaram' : delta < 0 ? 'se desentenderam' : 'mantiveram a afinidade';
+      return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} ${direction}`;
+    }
   }
 }
 
@@ -177,6 +194,23 @@ export default function App() {
     () => snapshot?.locations.find((location) => location.id === selectedAgent?.workplace_id),
     [selectedAgent?.workplace_id, snapshot?.locations],
   );
+  const selectedRelationships = useMemo(() => (
+    snapshot?.relationships
+      .filter((relationship) => (
+        relationship.agent_a === selectedAgentId || relationship.agent_b === selectedAgentId
+      ))
+      .sort((left, right) => right.affinity - left.affinity) ?? []
+  ), [selectedAgentId, snapshot?.relationships]);
+  const selectedInteraction = useMemo(
+    () => snapshot?.active_social_interactions.find(
+      (interaction) => interaction.id === selectedAgent?.social_interaction_id,
+    ) ?? null,
+    [selectedAgent?.social_interaction_id, snapshot?.active_social_interactions],
+  );
+
+  const agentName = (agentId: string) => (
+    snapshot?.agents.find((agent) => agent.id === agentId)?.name ?? agentId
+  );
 
   useEffect(() => {
     if (!selectedAgentId && snapshot?.agents[0]) setSelectedAgentId(snapshot.agents[0].id);
@@ -204,7 +238,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo observável · v0.3</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo observável · v0.3B</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -225,7 +259,7 @@ export default function App() {
         <aside className="sidebar">
           <section className="resident-card">
             <div className="section-title">
-              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M3A</span>
+              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M3B</span>
             </div>
             {selectedAgent ? (
               <div className="resident-details">
@@ -243,6 +277,11 @@ export default function App() {
                   <strong>{actionLabels[selectedAgent.current_action]}</strong>
                   <p>{selectedAgent.activity}</p>
                   {selectedDestination && <small>Destino · {selectedDestination.name}</small>}
+                  {selectedAgent.social_partner_id && (
+                    <small>
+                      Com {agentName(selectedAgent.social_partner_id)} · {selectedInteraction?.phase === 'CONVERSING' ? 'em conversa' : 'aproximando-se'}
+                    </small>
+                  )}
                   {selectedAgent.action_duration_minutes !== null && (
                     <div className="action-progress">
                       <span style={{ width: `${Math.round(selectedAgent.action_progress * 100)}%` }} />
@@ -293,6 +332,45 @@ export default function App() {
                     </div>
                   ) : <p>Perfil aguardando sincronização.</p>}
                 </div>
+                <div className="social-box" aria-label="Relações sociais do morador">
+                  <div className="social-heading">
+                    <span>Convívio</span><small>afinidade simétrica</small>
+                  </div>
+                  {selectedRelationships.length > 0 ? (
+                    <div className="relationship-list">
+                      {selectedRelationships.map((relationship) => {
+                        const otherId = relationship.agent_a === selectedAgent.id
+                          ? relationship.agent_b
+                          : relationship.agent_a;
+                        return (
+                          <div className="relationship-item" key={`${relationship.agent_a}-${relationship.agent_b}`}>
+                            <span>{agentName(otherId)}</span>
+                            <i className={relationship.affinity > 0 ? 'positive' : relationship.affinity < 0 ? 'negative' : ''}>
+                              {relationship.affinity > 0 ? '+' : ''}{relationship.affinity.toFixed(1).replace('.', ',')}
+                            </i>
+                            <small>{relationship.interaction_count} {relationship.interaction_count === 1 ? 'conversa' : 'conversas'}</small>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : <p>Nenhuma conversa registrada ainda.</p>}
+                  {selectedAgent.social_memories.length > 0 && (
+                    <div className="memory-list">
+                      <strong>Memórias recentes</strong>
+                      {[...selectedAgent.social_memories]
+                        .sort((left, right) => right.world_timestamp - left.world_timestamp)
+                        .slice(0, 4)
+                        .map((memory) => (
+                          <span key={memory.id}>
+                            {agentName(memory.other_agent_id)}
+                            <em className={memory.affinity_delta >= 0 ? 'positive' : 'negative'}>
+                              {memory.affinity_delta >= 0 ? '+' : ''}{memory.affinity_delta.toFixed(1).replace('.', ',')}
+                            </em>
+                          </span>
+                        ))}
+                    </div>
+                  )}
+                </div>
                 <div className="decision-panel" aria-label="Avaliação da Utility AI">
                   <div className="decision-title">
                     <div><span>Utility AI</span><strong>Como a ação foi escolhida</strong></div>
@@ -323,6 +401,9 @@ export default function App() {
                                   {candidate.score === null ? 'indisponível' : `${Math.round(candidate.score * 100)}%`}
                                 </span>
                               </div>
+                              {candidate.target_agent_id && (
+                                <small className="decision-target">Com {agentName(candidate.target_agent_id)}</small>
+                              )}
                               {candidate.score !== null && (
                                 <div className="decision-score"><span style={{ width: `${candidate.score * 100}%` }} /></div>
                               )}

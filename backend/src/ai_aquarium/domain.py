@@ -19,6 +19,7 @@ class ActionType(StrEnum):
     EAT = "EAT"
     REST = "REST"
     SLEEP = "SLEEP"
+    SOCIALIZE = "SOCIALIZE"
 
 
 class ActionStatus(StrEnum):
@@ -32,6 +33,7 @@ class DecisionUnavailableReason(StrEnum):
     FOOD_ALREADY_AVAILABLE = "FOOD_ALREADY_AVAILABLE"
     INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
     OUTSIDE_WORK_WINDOW = "OUTSIDE_WORK_WINDOW"
+    NO_SOCIAL_PARTNER = "NO_SOCIAL_PARTNER"
 
 
 class PersonalityTrait(StrEnum):
@@ -40,6 +42,15 @@ class PersonalityTrait(StrEnum):
     RESPONSIBILITY = "responsibility"
     IMPULSIVITY = "impulsivity"
     GENEROSITY = "generosity"
+
+
+class SocialInteractionPhase(StrEnum):
+    APPROACHING = "APPROACHING"
+    CONVERSING = "CONVERSING"
+
+
+class SocialMemoryType(StrEnum):
+    CONVERSATION = "CONVERSATION"
 
 
 class EventType(StrEnum):
@@ -66,6 +77,10 @@ class EventType(StrEnum):
     REST_FINISHED = "REST_FINISHED"
     SLEEP_STARTED = "SLEEP_STARTED"
     SLEEP_FINISHED = "SLEEP_FINISHED"
+    SOCIAL_APPROACH_STARTED = "SOCIAL_APPROACH_STARTED"
+    CONVERSATION_STARTED = "CONVERSATION_STARTED"
+    CONVERSATION_FINISHED = "CONVERSATION_FINISHED"
+    AFFINITY_CHANGED = "AFFINITY_CHANGED"
 
 
 class WorldTime(BaseModel):
@@ -108,6 +123,56 @@ class Personality(BaseModel):
     generosity: TraitValue = 50
 
 
+class SocialMemory(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    other_agent_id: str
+    event_type: SocialMemoryType = SocialMemoryType.CONVERSATION
+    world_timestamp: float = Field(ge=0)
+    affinity_delta: float = Field(ge=-10, le=10)
+    significance: int = Field(ge=0, le=100)
+
+
+class SocialRelationship(BaseModel):
+    agent_a: str
+    agent_b: str
+    affinity: float = Field(default=0.0, ge=-100, le=100)
+    interaction_count: int = Field(default=0, ge=0)
+    last_interaction_at: float | None = Field(default=None, ge=0)
+    last_interaction_id: str | None = None
+
+    @model_validator(mode="after")
+    def validate_pair(self) -> Self:
+        if self.agent_a >= self.agent_b:
+            raise ValueError("social relationship ids must be distinct and sorted")
+        return self
+
+
+class SocialInteraction(BaseModel):
+    id: str
+    initiator_id: str
+    partner_id: str
+    phase: SocialInteractionPhase = SocialInteractionPhase.APPROACHING
+    reserved_at: float = Field(ge=0)
+    conversation_started_at: float | None = Field(default=None, ge=0)
+    duration_minutes: float = Field(gt=0)
+    rendezvous_x: float
+    rendezvous_y: float
+    location_id: str | None = None
+
+    @model_validator(mode="after")
+    def validate_participants(self) -> Self:
+        if self.initiator_id == self.partner_id:
+            raise ValueError("a social interaction requires two agents")
+        if (
+            self.phase == SocialInteractionPhase.CONVERSING
+            and self.conversation_started_at is None
+        ):
+            raise ValueError("a conversation requires its start timestamp")
+        return self
+
+
 class DecisionConsideration(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -134,6 +199,7 @@ class ActionDecisionEvaluation(BaseModel):
     personality_modifiers: list[PersonalityModifier] = Field(default_factory=list)
     personality_adjustment: float = Field(default=0.0, ge=-0.25, le=0.25)
     personality_scale: float = Field(default=0.0, ge=0, le=1)
+    target_agent_id: str | None = None
     unavailable_reason: DecisionUnavailableReason | None = None
 
     @model_validator(mode="after")
@@ -218,6 +284,10 @@ class AgentState(BaseModel):
     action_duration_minutes: float | None = Field(default=None, gt=0)
     action_progress: float = Field(default=0.0, ge=0, le=1)
     action_effect_applied: bool = False
+    social_partner_id: str | None = None
+    social_interaction_id: str | None = None
+    social_cooldown_until: float = Field(default=0.0, ge=0)
+    social_memories: list[SocialMemory] = Field(default_factory=list)
     last_decision: DecisionEvaluation | None = None
 
     @model_validator(mode="after")
@@ -250,6 +320,8 @@ class WorldSnapshot(BaseModel):
     map_height: int
     locations: list[Location]
     agents: list[AgentState]
+    relationships: list[SocialRelationship] = Field(default_factory=list)
+    active_social_interactions: list[SocialInteraction] = Field(default_factory=list)
     events: list[WorldEvent]
 
 

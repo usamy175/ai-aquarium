@@ -24,6 +24,7 @@ class PersonalityInfluenceParameters:
     duty_wander_responsibility_max: float = 0.04
     maintenance_responsibility_max: float = 0.015
     impulsivity_max: float = 0.02
+    social_sociability_max: float = 0.16
     near_choice_margin: float = 0.08
     survival_hunger_start: float = 75.0
     survival_hunger_critical: float = 95.0
@@ -199,6 +200,7 @@ class PersonalityInfluence:
             personality_modifiers=modifiers,
             personality_adjustment=actual_adjustment,
             personality_scale=influence_scale,
+            target_agent_id=evaluation.target_agent_id,
         )
 
     def _semantic_effects(
@@ -206,6 +208,14 @@ class PersonalityInfluence:
     ) -> list[tuple[PersonalityTrait, float]]:
         responsibility = _trait_axis(agent.personality.responsibility)
         ambition = _trait_axis(agent.personality.ambition)
+        sociability = _trait_axis(agent.personality.sociability)
+        if action == ActionType.SOCIALIZE:
+            return [
+                (
+                    PersonalityTrait.SOCIABILITY,
+                    sociability * self.parameters.social_sociability_max,
+                )
+            ]
         if action == ActionType.WORK:
             return [
                 (

@@ -4,7 +4,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Boolean, Float, Integer, String, Text, create_engine, delete, inspect, select
+from sqlalchemy import (
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    delete,
+    inspect,
+    select,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from ai_aquarium.domain import (
@@ -14,6 +26,11 @@ from ai_aquarium.domain import (
     EventType,
     Personality,
     PersonalityTrait,
+    SocialInteraction,
+    SocialInteractionPhase,
+    SocialMemory,
+    SocialMemoryType,
+    SocialRelationship,
     WorldEvent,
     WorldTime,
 )
@@ -80,6 +97,66 @@ class AgentRow(Base):
     action_effect_applied: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
+    social_partner_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    social_interaction_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
+    social_cooldown_until: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+
+
+class SocialRelationshipRow(Base):
+    __tablename__ = "social_relationships"
+
+    agent_a: Mapped[str] = mapped_column(
+        ForeignKey("agents.id"), primary_key=True
+    )
+    agent_b: Mapped[str] = mapped_column(
+        ForeignKey("agents.id"), primary_key=True
+    )
+    affinity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    interaction_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    last_interaction_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_interaction_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
+
+
+class SocialInteractionRow(Base):
+    __tablename__ = "social_interactions"
+
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    initiator_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False)
+    partner_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False)
+    phase: Mapped[str] = mapped_column(String(24), nullable=False)
+    reserved_at: Mapped[float] = mapped_column(Float, nullable=False)
+    conversation_started_at: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    duration_minutes: Mapped[float] = mapped_column(Float, nullable=False)
+    rendezvous_x: Mapped[float] = mapped_column(Float, nullable=False)
+    rendezvous_y: Mapped[float] = mapped_column(Float, nullable=False)
+    location_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class SocialMemoryRow(Base):
+    __tablename__ = "social_memories"
+    __table_args__ = (
+        Index("idx_social_memories_agent_timestamp", "agent_id", "world_timestamp"),
+    )
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False)
+    other_agent_id: Mapped[str] = mapped_column(
+        ForeignKey("agents.id"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    world_timestamp: Mapped[float] = mapped_column(Float, nullable=False)
+    affinity_delta: Mapped[float] = mapped_column(Float, nullable=False)
+    significance: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class EventRow(Base):
@@ -101,6 +178,8 @@ class PersistedWorld:
     total_minutes: float
     event_sequence: int
     agents: list[AgentState]
+    relationships: list[SocialRelationship]
+    active_social_interactions: list[SocialInteraction]
     events: list[WorldEvent]
 
 
@@ -172,6 +251,9 @@ class WorldRepository:
             "action_duration_minutes": "FLOAT",
             "action_progress": "FLOAT NOT NULL DEFAULT 0.0",
             "action_effect_applied": "BOOLEAN NOT NULL DEFAULT 0",
+            "social_partner_id": "VARCHAR(40)",
+            "social_interaction_id": "VARCHAR(120)",
+            "social_cooldown_until": "FLOAT NOT NULL DEFAULT 0.0",
         }
         personality_columns = {trait.value for trait in PersonalityTrait}
         missing_personality_columns = sorted(personality_columns - columns)
@@ -217,11 +299,38 @@ class WorldRepository:
             event_rows = session.scalars(
                 select(EventRow).order_by(EventRow.sequence.desc()).limit(recent_event_limit)
             ).all()
+            agents = [self._agent_from_row(row) for row in agent_rows]
+            agents_by_id = {agent.id: agent for agent in agents}
+            memory_rows = session.scalars(
+                select(SocialMemoryRow).order_by(
+                    SocialMemoryRow.agent_id,
+                    SocialMemoryRow.world_timestamp.desc(),
+                )
+            ).all()
+            for row in memory_rows:
+                agent = agents_by_id.get(row.agent_id)
+                if agent is not None:
+                    agent.social_memories.append(self._memory_from_row(row))
+            relationship_rows = session.scalars(
+                select(SocialRelationshipRow).order_by(
+                    SocialRelationshipRow.agent_a,
+                    SocialRelationshipRow.agent_b,
+                )
+            ).all()
+            interaction_rows = session.scalars(
+                select(SocialInteractionRow).order_by(SocialInteractionRow.id)
+            ).all()
             return PersistedWorld(
                 seed=world.seed,
                 total_minutes=world.total_minutes,
                 event_sequence=world.event_sequence,
-                agents=[self._agent_from_row(row) for row in agent_rows],
+                agents=agents,
+                relationships=[
+                    self._relationship_from_row(row) for row in relationship_rows
+                ],
+                active_social_interactions=[
+                    self._interaction_from_row(row) for row in interaction_rows
+                ],
                 events=[self._event_from_row(row) for row in reversed(event_rows)],
             )
 
@@ -233,6 +342,8 @@ class WorldRepository:
         event_sequence: int,
         agents: Sequence[AgentState],
         new_events: Sequence[WorldEvent],
+        relationships: Sequence[SocialRelationship] = (),
+        active_social_interactions: Sequence[SocialInteraction] = (),
     ) -> None:
         with Session(self._engine) as session, session.begin():
             world = session.get(WorldStateRow, 1)
@@ -254,8 +365,22 @@ class WorldRepository:
                 if session.get(EventRow, event.id) is None:
                     session.add(self._event_to_row(event))
 
+            session.execute(delete(SocialMemoryRow))
+            session.execute(delete(SocialInteractionRow))
+            session.execute(delete(SocialRelationshipRow))
+            for relationship in relationships:
+                session.add(self._relationship_to_row(relationship))
+            for interaction in active_social_interactions:
+                session.add(self._interaction_to_row(interaction))
+            for agent in agents:
+                for memory in agent.social_memories:
+                    session.add(self._memory_to_row(agent.id, memory))
+
     def clear(self) -> None:
         with Session(self._engine) as session, session.begin():
+            session.execute(delete(SocialMemoryRow))
+            session.execute(delete(SocialInteractionRow))
+            session.execute(delete(SocialRelationshipRow))
             session.execute(delete(EventRow))
             session.execute(delete(AgentRow))
             session.execute(delete(WorldStateRow))
@@ -300,6 +425,9 @@ class WorldRepository:
         row.action_duration_minutes = agent.action_duration_minutes
         row.action_progress = agent.action_progress
         row.action_effect_applied = agent.action_effect_applied
+        row.social_partner_id = agent.social_partner_id
+        row.social_interaction_id = agent.social_interaction_id
+        row.social_cooldown_until = agent.social_cooldown_until
 
     @staticmethod
     def _agent_from_row(row: AgentRow) -> AgentState:
@@ -342,6 +470,90 @@ class WorldRepository:
             action_duration_minutes=row.action_duration_minutes,
             action_progress=row.action_progress,
             action_effect_applied=row.action_effect_applied,
+            social_partner_id=row.social_partner_id,
+            social_interaction_id=row.social_interaction_id,
+            social_cooldown_until=row.social_cooldown_until,
+        )
+
+    @staticmethod
+    def _relationship_to_row(
+        relationship: SocialRelationship,
+    ) -> SocialRelationshipRow:
+        return SocialRelationshipRow(
+            agent_a=relationship.agent_a,
+            agent_b=relationship.agent_b,
+            affinity=relationship.affinity,
+            interaction_count=relationship.interaction_count,
+            last_interaction_at=relationship.last_interaction_at,
+            last_interaction_id=relationship.last_interaction_id,
+        )
+
+    @staticmethod
+    def _relationship_from_row(
+        row: SocialRelationshipRow,
+    ) -> SocialRelationship:
+        return SocialRelationship(
+            agent_a=row.agent_a,
+            agent_b=row.agent_b,
+            affinity=row.affinity,
+            interaction_count=row.interaction_count,
+            last_interaction_at=row.last_interaction_at,
+            last_interaction_id=row.last_interaction_id,
+        )
+
+    @staticmethod
+    def _interaction_to_row(
+        interaction: SocialInteraction,
+    ) -> SocialInteractionRow:
+        return SocialInteractionRow(
+            id=interaction.id,
+            initiator_id=interaction.initiator_id,
+            partner_id=interaction.partner_id,
+            phase=interaction.phase.value,
+            reserved_at=interaction.reserved_at,
+            conversation_started_at=interaction.conversation_started_at,
+            duration_minutes=interaction.duration_minutes,
+            rendezvous_x=interaction.rendezvous_x,
+            rendezvous_y=interaction.rendezvous_y,
+            location_id=interaction.location_id,
+        )
+
+    @staticmethod
+    def _interaction_from_row(row: SocialInteractionRow) -> SocialInteraction:
+        return SocialInteraction(
+            id=row.id,
+            initiator_id=row.initiator_id,
+            partner_id=row.partner_id,
+            phase=SocialInteractionPhase(row.phase),
+            reserved_at=row.reserved_at,
+            conversation_started_at=row.conversation_started_at,
+            duration_minutes=row.duration_minutes,
+            rendezvous_x=row.rendezvous_x,
+            rendezvous_y=row.rendezvous_y,
+            location_id=row.location_id,
+        )
+
+    @staticmethod
+    def _memory_to_row(agent_id: str, memory: SocialMemory) -> SocialMemoryRow:
+        return SocialMemoryRow(
+            id=memory.id,
+            agent_id=agent_id,
+            other_agent_id=memory.other_agent_id,
+            event_type=memory.event_type.value,
+            world_timestamp=memory.world_timestamp,
+            affinity_delta=memory.affinity_delta,
+            significance=memory.significance,
+        )
+
+    @staticmethod
+    def _memory_from_row(row: SocialMemoryRow) -> SocialMemory:
+        return SocialMemory(
+            id=row.id,
+            other_agent_id=row.other_agent_id,
+            event_type=SocialMemoryType(row.event_type),
+            world_timestamp=row.world_timestamp,
+            affinity_delta=row.affinity_delta,
+            significance=row.significance,
         )
 
     @staticmethod

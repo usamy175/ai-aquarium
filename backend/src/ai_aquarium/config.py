@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     work_commute_lead_minutes: int = Field(default=60, ge=0, le=4 * 60)
     work_latest_start_grace_minutes: int = Field(default=2 * 60, ge=0, le=8 * 60)
     work_salary_cents: int = Field(default=1_200, gt=0)
+    social_perception_radius: float = Field(default=220.0, gt=0)
+    social_conversation_distance: float = Field(default=20.0, gt=0)
+    social_conversation_duration_minutes: float = Field(default=30.0, gt=0)
+    social_general_cooldown_minutes: float = Field(default=180.0, ge=0)
+    social_pair_cooldown_minutes: float = Field(default=12 * 60.0, ge=0)
+    social_memory_limit: int = Field(default=12, ge=1, le=100)
     recent_event_limit: int = Field(default=80, ge=10, le=500)
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
 

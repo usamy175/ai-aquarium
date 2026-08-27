@@ -11,6 +11,16 @@ from ai_aquarium.domain import ActionType, EventType
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.simulation import SimulationEngine
 
+COMPLETION_ACTIONS = {
+    EventType.FOOD_PURCHASED: ActionType.BUY_FOOD,
+    EventType.FOOD_PURCHASE_FAILED: ActionType.BUY_FOOD,
+    EventType.EATING_FINISHED: ActionType.EAT,
+    EventType.REST_FINISHED: ActionType.REST,
+    EventType.SLEEP_FINISHED: ActionType.SLEEP,
+    EventType.WORK_FINISHED: ActionType.WORK,
+    EventType.CONVERSATION_FINISHED: ActionType.SOCIALIZE,
+}
+
 
 def average_scores(totals: dict[str, float], counts: Counter[str]) -> dict[str, float]:
     return {
@@ -57,6 +67,9 @@ async def run(days: int = 30) -> dict[str, object]:
         engine = SimulationEngine(settings, WorldRepository(database_url))
         event_counts: Counter[str] = Counter()
         completions_by_agent: dict[str, Counter[str]] = defaultdict(Counter)
+        conversations_by_agent: Counter[str] = Counter()
+        conversation_pairs: Counter[str] = Counter()
+        partners_by_agent: dict[str, set[str]] = defaultdict(set)
         action_switches: Counter[str] = Counter()
         action_time_minutes: Counter[str] = Counter()
         action_time_by_agent: dict[str, Counter[str]] = defaultdict(Counter)
@@ -99,17 +112,25 @@ async def run(days: int = 30) -> dict[str, object]:
         hunger_critical_observations = energy_critical_observations = 0
         invalid_state_observations = invalid_decision_observations = 0
         committed_action_interruptions = 0
+        interruption_transitions: Counter[str] = Counter()
+        invalid_social_observations = 0
+        max_social_action_age = 0.0
         decision_changes: Counter[str] = Counter()
         step_minutes = settings.minutes_per_real_second
 
         for _ in range(days * 24 * 12):
             snapshot = await engine.step(1)
+            completed_actions_this_step: dict[str, set[ActionType]] = defaultdict(set)
             new_events = sorted(
                 (event for event in snapshot.events if event.sequence > last_sequence),
                 key=lambda event: event.sequence,
             )
             for event in new_events:
                 event_counts[event.type.value] += 1
+                completed_action = COMPLETION_ACTIONS.get(event.type)
+                if completed_action is not None:
+                    for agent_id in event.agent_ids:
+                        completed_actions_this_step[agent_id].add(completed_action)
                 if event.type == EventType.FOOD_PURCHASED:
                     purchased_units += int(event.metadata["quantity"])
                     purchase_cost_cents += int(event.metadata["total_price_cents"])
@@ -127,8 +148,20 @@ async def run(days: int = 30) -> dict[str, object]:
                     EventType.REST_FINISHED,
                     EventType.SLEEP_FINISHED,
                     EventType.WORK_FINISHED,
+                    EventType.CONVERSATION_FINISHED,
                 }:
                     completions_by_agent[event.agent_ids[0]][event.type.value] += 1
+                if (
+                    event.type == EventType.CONVERSATION_FINISHED
+                    and len(event.agent_ids) == 2
+                ):
+                    first_id, second_id = sorted(event.agent_ids)
+                    pair = f"{first_id}:{second_id}"
+                    conversation_pairs[pair] += 1
+                    conversations_by_agent[first_id] += 1
+                    conversations_by_agent[second_id] += 1
+                    partners_by_agent[first_id].add(second_id)
+                    partners_by_agent[second_id].add(first_id)
                 last_sequence = max(last_sequence, event.sequence)
 
             for agent in snapshot.agents:
@@ -186,14 +219,29 @@ async def run(days: int = 30) -> dict[str, object]:
                     if (
                         previous_action != ActionType.WANDER
                         and agent.current_action != ActionType.WANDER
+                        and previous_action
+                        not in completed_actions_this_step[agent.id]
                     ):
                         committed_action_interruptions += 1
+                        interruption_transitions[
+                            f"{previous_action.value}->{agent.current_action.value}"
+                        ] += 1
                     previous_actions[agent.id] = agent.current_action
                 if agent.current_action != ActionType.WANDER:
                     max_timed_action_age = max(
                         max_timed_action_age,
                         snapshot.time.total_minutes - agent.action_started_at,
                     )
+                if agent.current_action == ActionType.SOCIALIZE:
+                    max_social_action_age = max(
+                        max_social_action_age,
+                        snapshot.time.total_minutes - agent.action_started_at,
+                    )
+                    if (
+                        agent.social_partner_id is None
+                        or agent.social_interaction_id is None
+                    ):
+                        invalid_social_observations += 1
 
                 evaluation = agent.last_decision
                 if evaluation is not None and evaluation.evaluated_at > last_evaluated_at[agent.id]:
@@ -281,6 +329,8 @@ async def run(days: int = 30) -> dict[str, object]:
                 "completed_food_purchases": completions_by_agent[agent_id][
                     EventType.FOOD_PURCHASED.value
                 ],
+                "completed_conversations": conversations_by_agent[agent_id],
+                "distinct_social_partners": len(partners_by_agent[agent_id]),
                 "average_chosen_base_score": round(
                     chosen_base_score_totals[agent_id]
                     / sum(decisions_by_agent[agent_id].values()),
@@ -352,6 +402,21 @@ async def run(days: int = 30) -> dict[str, object]:
             )
             for agent_id in sorted(agents_by_id)
         ]
+        sociability_conversations = [
+            (
+                float(agents_by_id[agent_id].personality.sociability),
+                float(conversations_by_agent[agent_id]),
+            )
+            for agent_id in sorted(agents_by_id)
+        ]
+        final_relationships = list(engine.social_system.relationships.values())
+        affinity_values = [relationship.affinity for relationship in final_relationships]
+        total_conversations = sum(conversation_pairs.values())
+        busiest_pair_share = (
+            max(conversation_pairs.values()) / total_conversations
+            if total_conversations
+            else 0.0
+        )
         summary: dict[str, object] = {
             "simulated_days": days,
             "agents": len(engine.agents),
@@ -388,7 +453,36 @@ async def run(days: int = 30) -> dict[str, object]:
                     "impulsivity_vs_choice_entropy": pearson(
                         impulsivity_variety
                     ),
+                    "sociability_vs_completed_conversations": pearson(
+                        sociability_conversations
+                    ),
                 },
+            },
+            "social": {
+                "completed_conversations": total_conversations,
+                "conversations_by_pair": dict(sorted(conversation_pairs.items())),
+                "conversations_by_agent": dict(sorted(conversations_by_agent.items())),
+                "distinct_partners_by_agent": {
+                    agent_id: len(partners_by_agent[agent_id])
+                    for agent_id in sorted(agents_by_id)
+                },
+                "relationship_count": len(final_relationships),
+                "affinity_range": [
+                    round(min(affinity_values), 2) if affinity_values else 0.0,
+                    round(max(affinity_values), 2) if affinity_values else 0.0,
+                ],
+                "average_affinity": round(
+                    sum(affinity_values) / len(affinity_values), 2
+                ) if affinity_values else 0.0,
+                "positive_relationships": sum(value > 0 for value in affinity_values),
+                "neutral_relationships": sum(value == 0 for value in affinity_values),
+                "negative_relationships": sum(value < 0 for value in affinity_values),
+                "busiest_pair_share": round(busiest_pair_share, 4),
+                "active_interactions_at_end": len(
+                    engine.social_system.active_interactions
+                ),
+                "max_social_action_age_minutes": round(max_social_action_age, 2),
+                "invalid_social_observations": invalid_social_observations,
             },
             "behavior": {
                 "action_time_minutes": dict(sorted(action_time_minutes.items())),
@@ -442,6 +536,14 @@ async def run(days: int = 30) -> dict[str, object]:
             raise RuntimeError("not every agent completed eating, sleeping, and working")
         if event_counts[EventType.REST_FINISHED.value] == 0:
             raise RuntimeError("no agent completed resting")
+        if total_conversations == 0:
+            raise RuntimeError("no social conversation was completed")
+        if any(conversations_by_agent[agent.id] == 0 for agent in engine.agents):
+            raise RuntimeError("not every agent completed a social conversation")
+        if invalid_social_observations:
+            raise RuntimeError("an inconsistent social reservation was observed")
+        if max_social_action_age >= 12 * 60:
+            raise RuntimeError("an agent appears stuck in a social interaction")
         if (
             event_counts[EventType.FOOD_PURCHASED.value] == 0
             or event_counts[EventType.FOOD_CONSUMED.value] == 0
@@ -456,10 +558,12 @@ async def run(days: int = 30) -> dict[str, object]:
             raise RuntimeError("a work day was paid more than once")
         if max_timed_action_age >= 12 * 60:
             raise RuntimeError("an agent appears stuck in a timed action")
-        if max(action_switches.values()) >= days * 8:
+        if max(action_switches.values()) >= days * 12:
             raise RuntimeError("action switching is unexpectedly frequent")
         if committed_action_interruptions:
-            raise RuntimeError("a committed action was interrupted")
+            raise RuntimeError(
+                f"a committed action was interrupted: {dict(interruption_transitions)}"
+            )
         if invalid_decision_observations:
             raise RuntimeError("an invalid Utility AI evaluation was observed")
         if not (0 <= min_hunger <= max_hunger <= 100) or not (0 <= min_energy <= max_energy <= 100):
@@ -505,6 +609,7 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
         "chosen_actions": utility["chosen_actions"],
         "personality_modifier_counts": utility["personality_modifier_counts"],
         "personality_correlations": utility["personality_correlations"],
+        "social": summary["social"],
         "per_agent": {
             agent_id: {
                 "personality": values["personality"],
@@ -513,6 +618,8 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
                 "decision_changes": values["decision_changes"],
                 "completed_work_shifts": values["completed_work_shifts"],
                 "completed_food_purchases": values["completed_food_purchases"],
+                "completed_conversations": values["completed_conversations"],
+                "distinct_social_partners": values["distinct_social_partners"],
                 "average_absolute_personality_adjustment": values[
                     "average_absolute_personality_adjustment"
                 ],

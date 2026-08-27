@@ -2,7 +2,7 @@
 
 AI Aquarium is a persistent, browser-based 2D social simulation. The backend is the single source of truth: it owns world time, movement, events, and persistence. The Phaser client only renders snapshots and sends future UI commands.
 
-The current build provides a small observable town with 10 autonomous residents, accelerated time, deterministic movement, persistent needs, autonomous recovery actions, fixed-price food purchases, daily employment and salary, persistent seeded personality, explainable deterministic Utility AI, structured events, SQLite persistence, and real-time WebSocket synchronization.
+The current build provides a small observable town with 10 autonomous residents, accelerated time, deterministic movement, persistent needs, autonomous recovery actions, fixed-price food purchases, daily employment and salary, seeded personality, explainable Utility AI, coordinated conversations, symmetric affinity, bounded social memories, structured events, SQLite persistence, and real-time WebSocket synchronization.
 
 ## Requirements
 
@@ -57,4 +57,4 @@ npm run build
 
 ## Current scope
 
-Residents use normalized Utility AI scores to choose among wandering, buying fixed packages of food, consuming stored food, resting, sleeping at home, and completing deterministic daily shifts for an idempotent salary. Each resident has five persistent 0–100 traits; ambition, responsibility, and deterministic impulsivity apply bounded score modifiers, while sociability and generosity are stored for future social slices. The selected-agent panel explains base scores, personality modifiers, and final scores. Money is stored as integer cents. Hiring, dismissal, careers, banking, relationships, conversations, mood, and new action types remain intentionally deferred. The action, resource, employment, personality, decision, event, and persistence boundaries are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Residents use normalized Utility AI scores to choose among wandering, buying food, eating, resting, sleeping, working, and socializing with an eligible nearby resident. Social interactions reserve both participants, synchronize approach/conversation phases, update one symmetric affinity record, and create bounded memories. The selected-agent panel renders the authoritative explanation and social state. Formal friendship/enmity, romance, mood, gossip, groups, hiring, careers, and banking remain intentionally deferred. The boundaries are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

@@ -15,6 +15,7 @@ from ai_aquarium.domain import (
     EventType,
     Location,
     LocationKind,
+    SocialInteractionPhase,
     WebSocketEnvelope,
     WorldEvent,
     WorldSnapshot,
@@ -24,6 +25,7 @@ from ai_aquarium.events import EventFactory
 from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
+from ai_aquarium.social import SocialParameters, SocialSystem
 from ai_aquarium.world import (
     MAP_HEIGHT,
     MAP_WIDTH,
@@ -88,7 +90,33 @@ class SimulationEngine:
             self._unpersisted_events = []
             self._emit(EventType.WORLD_RESUMED, importance=45)
 
+        self.social_system = SocialSystem(
+            self.seed,
+            relationships=([] if persisted is None else persisted.relationships),
+            active_interactions=(
+                [] if persisted is None else persisted.active_social_interactions
+            ),
+            parameters=SocialParameters(
+                perception_radius=settings.social_perception_radius,
+                conversation_distance=settings.social_conversation_distance,
+                conversation_duration_minutes=(
+                    settings.social_conversation_duration_minutes
+                ),
+                general_cooldown_minutes=settings.social_general_cooldown_minutes,
+                pair_cooldown_minutes=settings.social_pair_cooldown_minutes,
+                memory_limit=settings.social_memory_limit,
+            ),
+        )
+        social_resets = self.social_system.normalize(
+            self.agents, self.clock.total_minutes
+        )
         for agent in self.agents:
+            if agent.id in social_resets:
+                self.action_executor.begin_wander(agent, self.clock.total_minutes)
+                self._assign_wander_destination(agent, increment_journey=True)
+                continue
+            if agent.current_action == ActionType.SOCIALIZE:
+                continue
             was_reset = self.action_executor.normalize_persisted_state(
                 agent, self.clock.total_minutes
             )
@@ -108,11 +136,12 @@ class SimulationEngine:
         location_id: str | None = None,
         metadata: dict[str, str | int | float | bool | None] | None = None,
         importance: int = 20,
+        agent_ids: list[str] | None = None,
     ) -> WorldEvent:
         event = self.event_factory.create(
             event_type,
             self.clock.snapshot(),
-            agent_ids=[agent.id] if agent else [],
+            agent_ids=agent_ids if agent_ids is not None else ([agent.id] if agent else []),
             location_id=location_id,
             metadata=metadata,
             importance=importance,
@@ -141,6 +170,8 @@ class SimulationEngine:
             map_height=MAP_HEIGHT,
             locations=self.locations,
             agents=[agent.model_copy(deep=True) for agent in self.agents],
+            relationships=self.social_system.relationship_snapshots(),
+            active_social_interactions=self.social_system.interaction_snapshots(),
             events=list(reversed(self.events)),
         )
 
@@ -178,6 +209,13 @@ class SimulationEngine:
                 )
                 for alert in alerts:
                     self._emit_need_alert(agent, alert)
+            self._advance_social_interactions(
+                real_seconds=real_seconds,
+                interval_end=interval_end,
+            )
+            for agent in self.agents:
+                if agent.current_action == ActionType.SOCIALIZE:
+                    continue
                 self._advance_agent_action(
                     agent,
                     real_seconds=real_seconds,
@@ -211,6 +249,19 @@ class SimulationEngine:
         if agent.current_action == ActionType.WANDER:
             world_time = self.clock.snapshot()
             work_day = self.employment_service.available_work_day(agent, world_time)
+            unavailable_social_ids = {
+                candidate.id
+                for candidate in self.agents
+                if self.employment_service.available_work_day(candidate, world_time)
+                is not None
+            }
+            social_opportunity = self.social_system.choose_partner(
+                agent,
+                self.agents,
+                world_minutes=world_time.total_minutes,
+                world_hour=world_time.hour,
+                unavailable_agent_ids=unavailable_social_ids,
+            )
             context = DecisionContext(
                 world_time=world_time,
                 food_available=self.action_executor.is_available(agent, ActionType.EAT),
@@ -223,10 +274,45 @@ class SimulationEngine:
                     self.resource_service.policy.package_price_cents
                 ),
                 decision_seed=self.seed,
+                social_target_id=(
+                    social_opportunity.target_agent_id
+                    if social_opportunity is not None
+                    else None
+                ),
+                social_opportunity_score=(
+                    social_opportunity.score if social_opportunity is not None else 0.0
+                ),
+                social_distance_score=(
+                    social_opportunity.distance_score
+                    if social_opportunity is not None
+                    else 0.0
+                ),
+                social_affinity_score=(
+                    social_opportunity.affinity_score
+                    if social_opportunity is not None
+                    else 0.0
+                ),
+                social_novelty_score=(
+                    social_opportunity.novelty_score
+                    if social_opportunity is not None
+                    else 0.0
+                ),
             )
             evaluation = self.decision_engine.evaluate(agent, context)
             agent.last_decision = evaluation
             selected_action = evaluation.chosen_action
+            if selected_action == ActionType.SOCIALIZE:
+                selected = next(
+                    item
+                    for item in evaluation.actions
+                    if item.action == ActionType.SOCIALIZE
+                )
+                if selected.target_agent_id is not None and self._start_social_action(
+                    agent, selected.target_agent_id, interval_end
+                ):
+                    return
+                self._advance_wander(agent, real_seconds)
+                return
             if selected_action != ActionType.WANDER:
                 self._start_action(agent, selected_action, interval_end)
                 return
@@ -326,6 +412,128 @@ class SimulationEngine:
         events = self.action_executor.begin(agent, action, world_minutes)
         agent.activity = "Comendo" if action == ActionType.EAT else "Descansando"
         self._emit_action_events(agent, events)
+
+    def _start_social_action(
+        self,
+        initiator: AgentState,
+        partner_id: str,
+        world_minutes: float,
+    ) -> bool:
+        partner = next(
+            (candidate for candidate in self.agents if candidate.id == partner_id),
+            None,
+        )
+        if partner is None:
+            return False
+        midpoint_x = (initiator.x + partner.x) / 2
+        midpoint_y = (initiator.y + partner.y) / 2
+        location = self._location_containing_point(midpoint_x, midpoint_y)
+        interaction = self.social_system.reserve(
+            initiator,
+            partner,
+            world_minutes=world_minutes,
+            location_id=location.id if location is not None else None,
+        )
+        if interaction is None:
+            return False
+        self._emit(
+            EventType.SOCIAL_APPROACH_STARTED,
+            agent_ids=[initiator.id, partner.id],
+            location_id=interaction.location_id,
+            metadata={
+                "initiator_name": initiator.name,
+                "partner_name": partner.name,
+                "duration_minutes": interaction.duration_minutes,
+                "distance": round(
+                    math.hypot(initiator.x - partner.x, initiator.y - partner.y),
+                    2,
+                ),
+            },
+            importance=28,
+        )
+        return True
+
+    def _advance_social_interactions(
+        self,
+        *,
+        real_seconds: float,
+        interval_end: float,
+    ) -> None:
+        agents_by_id = {agent.id: agent for agent in self.agents}
+        interactions = list(self.social_system.active_interactions.values())
+        for interaction in interactions:
+            first = agents_by_id.get(interaction.initiator_id)
+            second = agents_by_id.get(interaction.partner_id)
+            if first is None or second is None:
+                self.social_system.active_interactions.pop(interaction.id, None)
+                continue
+            if interaction.phase == SocialInteractionPhase.APPROACHING:
+                first_arrived = self._move_toward_target(first, real_seconds)
+                second_arrived = self._move_toward_target(second, real_seconds)
+                close_enough = (
+                    math.hypot(first.x - second.x, first.y - second.y)
+                    <= self.social_system.parameters.conversation_distance
+                )
+                if not ((first_arrived and second_arrived) or close_enough):
+                    continue
+                location = self._location_at(first) or self._location_at(second)
+                if location is not None:
+                    interaction.location_id = location.id
+                    first.destination_id = location.id
+                    second.destination_id = location.id
+                if self.social_system.start_conversation(
+                    interaction, first, second, interval_end
+                ):
+                    self._emit(
+                        EventType.CONVERSATION_STARTED,
+                        agent_ids=[first.id, second.id],
+                        location_id=interaction.location_id,
+                        metadata={
+                            "initiator_name": first.name,
+                            "partner_name": second.name,
+                            "duration_minutes": interaction.duration_minutes,
+                        },
+                        importance=38,
+                    )
+                continue
+
+            if not self.social_system.advance_conversation(
+                interaction, first, second, interval_end
+            ):
+                continue
+            outcome = self.social_system.complete(
+                interaction, first, second, interval_end
+            )
+            if not outcome.applied:
+                self._begin_wander(first, interval_end)
+                self._begin_wander(second, interval_end)
+                continue
+            metadata: dict[str, str | int | float | bool | None] = {
+                "initiator_name": first.name,
+                "partner_name": second.name,
+                "duration_minutes": interaction.duration_minutes,
+                "affinity_before": round(outcome.affinity_before, 2),
+                "affinity_delta": outcome.affinity_delta,
+                "affinity_after": outcome.affinity_after,
+                "compatibility": outcome.compatibility,
+                "significance": outcome.significance,
+            }
+            self._emit(
+                EventType.CONVERSATION_FINISHED,
+                agent_ids=[first.id, second.id],
+                location_id=interaction.location_id,
+                metadata=metadata,
+                importance=42,
+            )
+            self._emit(
+                EventType.AFFINITY_CHANGED,
+                agent_ids=[first.id, second.id],
+                location_id=interaction.location_id,
+                metadata=metadata,
+                importance=max(32, outcome.significance),
+            )
+            self._begin_wander(first, interval_end)
+            self._begin_wander(second, interval_end)
 
     def _begin_target_action_execution(
         self, agent: AgentState, world_minutes: float
@@ -462,11 +670,14 @@ class SimulationEngine:
             )
 
     def _location_at(self, agent: AgentState) -> Location | None:
+        return self._location_containing_point(agent.x, agent.y)
+
+    def _location_containing_point(self, x: float, y: float) -> Location | None:
         return next(
             (
                 location
                 for location in self.locations
-                if self._contains(location, agent.x, agent.y)
+                if self._contains(location, x, y)
             ),
             None,
         )
@@ -516,6 +727,10 @@ class SimulationEngine:
             event_sequence=self.event_factory.sequence,
             agents=[agent.model_copy(deep=True) for agent in self.agents],
             new_events=pending_events,
+            relationships=self.social_system.relationship_snapshots(),
+            active_social_interactions=(
+                self.social_system.interaction_snapshots()
+            ),
         )
         if pending_events:
             persisted_ids = {event.id for event in pending_events}

@@ -50,15 +50,17 @@ Exit criterion: agents can sustain a simple multi-day routine and make explainab
 ## Milestone 3 — Sociedade
 
 - [x] Milestone 3A: add deterministic persistent personality traits (0–100), activate ambition/responsibility/bounded impulsivity in existing Utility AI scoring, and expose the explanation in the resident panel.
-- [ ] Activate sociability and generosity only when corresponding social actions exist.
-- Add proximity encounters, conversations, and basic affinity.
-- Add bounded relevant memories.
-- Add relationship and conversation events.
-- Make behavioral differences visible and testable.
+- [x] Milestone 3B: add proximity-aware bilateral `SOCIALIZE`, coordinated conversations, symmetric affinity, bounded structured memories, and restart-safe persistence.
+- [x] Activate sociability for social action scoring and generosity only for social compatibility/outcomes.
+- [x] Add typed approach, conversation, and affinity events with both participants.
+- [x] Expose current partner/phase, relationships, recent memories, and the seventh Utility AI candidate in the selected-resident panel.
+- [x] Validate controlled positive/negative outcomes, duplicate prevention, cooldowns, restart recovery, and deterministic 30/100-day behavior.
+- [ ] Add mood and sociability decay/recovery in a separately scoped slice.
+- [ ] Add formal relationship states only when explicitly designed (friendship/enmity/romance remain absent).
 
 Exit criterion: the same situation produces character-dependent social choices and relationship changes.
 
-Milestone 3A was completed on 2026-08-27. It intentionally adds no social actions, relationship state, conversations, memories, moods, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
+Milestone 3B was completed on 2026-08-27. It intentionally adds no mood, formal relationship labels, romance, gossip, group behavior, social obligations, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
 
 ## Milestone 4 — Emergência
 
