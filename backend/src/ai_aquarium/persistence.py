@@ -1,0 +1,196 @@
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Float, Integer, String, Text, create_engine, delete, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+from ai_aquarium.domain import AgentState, EventType, WorldEvent, WorldTime
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class WorldStateRow(Base):
+    __tablename__ = "world_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    seed: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_minutes: Mapped[float] = mapped_column(Float, nullable=False)
+    event_sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class AgentRow(Base):
+    __tablename__ = "agents"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    age: Mapped[int] = mapped_column(Integer, nullable=False)
+    x: Mapped[float] = mapped_column(Float, nullable=False)
+    y: Mapped[float] = mapped_column(Float, nullable=False)
+    target_x: Mapped[float] = mapped_column(Float, nullable=False)
+    target_y: Mapped[float] = mapped_column(Float, nullable=False)
+    speed: Mapped[float] = mapped_column(Float, nullable=False)
+    color: Mapped[str] = mapped_column(String(16), nullable=False)
+    activity: Mapped[str] = mapped_column(String(160), nullable=False)
+    destination_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    home_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    journey_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class EventRow(Base):
+    __tablename__ = "events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, unique=True, nullable=False, index=True)
+    type: Mapped[str] = mapped_column(String(64), nullable=False)
+    total_minutes: Mapped[float] = mapped_column(Float, nullable=False)
+    agent_ids_json: Mapped[str] = mapped_column(Text, nullable=False)
+    location_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    metadata_json: Mapped[str] = mapped_column(Text, nullable=False)
+    importance: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+@dataclass(frozen=True)
+class PersistedWorld:
+    seed: int
+    total_minutes: float
+    event_sequence: int
+    agents: list[AgentState]
+    events: list[WorldEvent]
+
+
+class WorldRepository:
+    """Maps mutable world state to SQLite in a single transaction."""
+
+    def __init__(self, database_url: str) -> None:
+        connect_args: dict[str, Any] = {}
+        if database_url.startswith("sqlite"):
+            connect_args["check_same_thread"] = False
+            database_path = database_url.removeprefix("sqlite:///")
+            if database_path and database_path != ":memory:":
+                Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+        self._engine = create_engine(database_url, connect_args=connect_args)
+        Base.metadata.create_all(self._engine)
+
+    def load(self, recent_event_limit: int = 80) -> PersistedWorld | None:
+        with Session(self._engine) as session:
+            world = session.get(WorldStateRow, 1)
+            if world is None:
+                return None
+            agent_rows = session.scalars(select(AgentRow).order_by(AgentRow.id)).all()
+            event_rows = session.scalars(
+                select(EventRow).order_by(EventRow.sequence.desc()).limit(recent_event_limit)
+            ).all()
+            return PersistedWorld(
+                seed=world.seed,
+                total_minutes=world.total_minutes,
+                event_sequence=world.event_sequence,
+                agents=[self._agent_from_row(row) for row in agent_rows],
+                events=[self._event_from_row(row) for row in reversed(event_rows)],
+            )
+
+    def save(
+        self,
+        *,
+        seed: int,
+        total_minutes: float,
+        event_sequence: int,
+        agents: Sequence[AgentState],
+        new_events: Sequence[WorldEvent],
+    ) -> None:
+        with Session(self._engine) as session, session.begin():
+            world = session.get(WorldStateRow, 1)
+            if world is None:
+                world = WorldStateRow(id=1, seed=seed, total_minutes=total_minutes)
+                session.add(world)
+            world.seed = seed
+            world.total_minutes = total_minutes
+            world.event_sequence = event_sequence
+
+            for agent in agents:
+                row = session.get(AgentRow, agent.id)
+                if row is None:
+                    row = AgentRow(id=agent.id)
+                    session.add(row)
+                self._copy_agent(agent, row)
+
+            for event in new_events:
+                if session.get(EventRow, event.id) is None:
+                    session.add(self._event_to_row(event))
+
+    def clear(self) -> None:
+        with Session(self._engine) as session, session.begin():
+            session.execute(delete(EventRow))
+            session.execute(delete(AgentRow))
+            session.execute(delete(WorldStateRow))
+
+    @staticmethod
+    def _copy_agent(agent: AgentState, row: AgentRow) -> None:
+        row.name = agent.name
+        row.age = agent.age
+        row.x = agent.x
+        row.y = agent.y
+        row.target_x = agent.target_x
+        row.target_y = agent.target_y
+        row.speed = agent.speed
+        row.color = agent.color
+        row.activity = agent.activity
+        row.destination_id = agent.destination_id
+        row.home_id = agent.home_id
+        row.journey_index = agent.journey_index
+
+    @staticmethod
+    def _agent_from_row(row: AgentRow) -> AgentState:
+        return AgentState(
+            id=row.id,
+            name=row.name,
+            age=row.age,
+            x=row.x,
+            y=row.y,
+            target_x=row.target_x,
+            target_y=row.target_y,
+            speed=row.speed,
+            color=row.color,
+            activity=row.activity,
+            destination_id=row.destination_id,
+            home_id=row.home_id,
+            journey_index=row.journey_index,
+        )
+
+    @staticmethod
+    def _event_to_row(event: WorldEvent) -> EventRow:
+        return EventRow(
+            id=event.id,
+            sequence=event.sequence,
+            type=event.type.value,
+            total_minutes=event.world_time.total_minutes,
+            agent_ids_json=json.dumps(event.agent_ids),
+            location_id=event.location_id,
+            metadata_json=json.dumps(event.metadata, ensure_ascii=False),
+            importance=event.importance,
+        )
+
+    @staticmethod
+    def _event_from_row(row: EventRow) -> WorldEvent:
+        total_minutes = row.total_minutes
+        whole_minutes = int(total_minutes)
+        minute_of_day = whole_minutes % (24 * 60)
+        return WorldEvent(
+            id=row.id,
+            sequence=row.sequence,
+            type=EventType(row.type),
+            world_time=WorldTime(
+                day=whole_minutes // (24 * 60) + 1,
+                hour=minute_of_day // 60,
+                minute=minute_of_day % 60,
+                total_minutes=total_minutes,
+            ),
+            agent_ids=json.loads(row.agent_ids_json),
+            location_id=row.location_id,
+            metadata=json.loads(row.metadata_json),
+            importance=row.importance,
+        )

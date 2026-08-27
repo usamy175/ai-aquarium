@@ -1,0 +1,51 @@
+# Roadmap
+
+## Milestone 1 — Mundo observável (v0.1)
+
+Status: implemented in this repository.
+
+Acceptance criteria:
+
+- FastAPI starts and exposes health/world/event endpoints.
+- A configurable accelerated clock advances from day 1, 06:00.
+- A seeded map contains 5 homes, one workplace, one market, one bank, and one square.
+- Exactly 10 residents are initialized deterministically.
+- Residents move autonomously between deterministic destinations.
+- Phaser renders the map, residents, names, and activities.
+- WebSocket updates keep the UI synchronized in real time.
+- A structured event feed reports world start/resume, destinations, and arrivals.
+- SQLite restores world time, agents, targets, and recent event history.
+- Clock, determinism, movement/events, and persistence have automated tests.
+
+## Milestone 2 — Necessidades e rotina
+
+- Add hunger, energy, mood, and sociability decay/recovery.
+- Add homes, employment, food inventory, money, salaries, and opening hours.
+- Introduce explicit action candidates and Utility AI scorers.
+- Implement go home, sleep, work, buy food, eat, rest, and visit actions.
+- Add economic and need-related event types.
+- Add a development-only Reset World flow.
+- Expand the resident details panel and persistence tests.
+
+Exit criterion: agents can sustain a simple multi-day routine and make explainable deterministic choices.
+
+## Milestone 3 — Sociedade
+
+- Activate personality traits (0–100) in utility scoring.
+- Add proximity encounters, conversations, and basic affinity.
+- Add bounded relevant memories.
+- Add relationship and conversation events.
+- Make behavioral differences visible and testable.
+
+Exit criterion: the same situation produces character-dependent social choices and relationship changes.
+
+## Milestone 4 — Emergência
+
+- Add competing goals and longer action chains.
+- Detect event patterns and assign story-interest scores.
+- Add rare rule-based incidents and consequences.
+- Build observability tools for explaining decisions and replaying seeds.
+
+Exit criterion: multi-agent interactions regularly produce coherent, inspectable story arcs without scripted narratives.
+
+LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.

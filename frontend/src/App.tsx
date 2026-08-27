@@ -1,0 +1,120 @@
+import { useEffect, useMemo, useState } from 'react';
+
+import { AquariumCanvas } from './aquarium/AquariumCanvas';
+import type { AgentState, ConnectionStatus, WorldEvent, WorldTime } from './types';
+import { useWorldSocket } from './useWorldSocket';
+
+const statusLabels: Record<ConnectionStatus, string> = {
+  connecting: 'Conectando', connected: 'Ao vivo', disconnected: 'Reconectando',
+};
+
+function formatTime(time: WorldTime): string {
+  return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
+}
+
+function describeEvent(event: WorldEvent): string {
+  const agentName = String(event.metadata.agent_name ?? 'Um morador');
+  switch (event.type) {
+    case 'WORLD_STARTED': return 'A cidade despertou pela primeira vez';
+    case 'WORLD_RESUMED': return 'A cidade retomou seu ritmo';
+    case 'DESTINATION_CHOSEN':
+      return `${agentName} seguiu para ${String(event.metadata.destination_name ?? 'outro local')}`;
+    case 'AGENT_MOVED':
+      return `${agentName} chegou a ${String(event.metadata.location_name ?? 'seu destino')}`;
+  }
+}
+
+export default function App() {
+  const { snapshot, status } = useWorldSocket();
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const selectedAgent = useMemo(
+    () => snapshot?.agents.find((agent) => agent.id === selectedAgentId) ?? null,
+    [selectedAgentId, snapshot],
+  );
+
+  useEffect(() => {
+    if (!selectedAgentId && snapshot?.agents[0]) setSelectedAgentId(snapshot.agents[0].id);
+  }, [selectedAgentId, snapshot]);
+
+  const selectAgent = (agent: AgentState) => setSelectedAgentId(agent.id);
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="brand-block">
+          <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
+          <div><p className="eyebrow">Simulação social persistente</p><h1>AI Aquarium</h1></div>
+        </div>
+        <div className="clock-block" aria-live="polite">
+          <span className="day-label">Dia {snapshot?.time.day ?? '—'}</span>
+          <strong>{snapshot ? formatTime(snapshot.time) : '--:--'}</strong>
+          <span className="speed-label">5 min / segundo</span>
+        </div>
+        <div className={`connection-pill ${status}`}>
+          <span className="connection-dot" />{statusLabels[status]}
+        </div>
+      </header>
+
+      <section className="workspace">
+        <div className="world-panel">
+          <div className="panel-heading">
+            <div><p className="eyebrow">Mundo observável · v0.1</p><h2>Vila Coral</h2></div>
+            <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
+          </div>
+          <div className="map-frame">
+            {snapshot ? <AquariumCanvas snapshot={snapshot} onSelectAgent={selectAgent} /> : (
+              <div className="world-loading">
+                <div className="ripple" /><strong>Procurando a cidade…</strong>
+                <span>Inicie o backend em 127.0.0.1:8000</span>
+              </div>
+            )}
+            <div className="map-legend">
+              <span><i className="legend-home" /> Casas</span>
+              <span><i className="legend-service" /> Serviços</span>
+              <span><i className="legend-park" /> Praça</span>
+            </div>
+          </div>
+        </div>
+
+        <aside className="sidebar">
+          <section className="resident-card">
+            <div className="section-title">
+              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M1</span>
+            </div>
+            {selectedAgent ? (
+              <div className="resident-details">
+                <div className="resident-identity">
+                  <span className="resident-avatar" style={{ background: selectedAgent.color }}>
+                    {selectedAgent.name.slice(0, 1)}
+                  </span>
+                  <div><h3>{selectedAgent.name}</h3><p>{selectedAgent.age} anos</p></div>
+                </div>
+                <div className="activity-box"><span>Atividade atual</span><strong>{selectedAgent.activity}</strong></div>
+                <div className="coordinate-row">
+                  <span>posição x <strong>{Math.round(selectedAgent.x)}</strong></span>
+                  <span>posição y <strong>{Math.round(selectedAgent.y)}</strong></span>
+                </div>
+              </div>
+            ) : <p className="empty-copy">Clique em um morador no mapa.</p>}
+          </section>
+
+          <section className="event-card">
+            <div className="section-title">
+              <div><p className="eyebrow">Registro vivo</p><h2>Acontecimentos</h2></div>
+              <span className="pulse-icon" aria-hidden="true" />
+            </div>
+            <div className="event-feed">
+              {snapshot?.events.slice(0, 10).map((event) => (
+                <article className="event-item" key={event.id}>
+                  <time>{formatTime(event.world_time)}</time><p>{describeEvent(event)}</p>
+                </article>
+              )) ?? <p className="empty-copy">Os primeiros eventos aparecerão aqui.</p>}
+            </div>
+          </section>
+        </aside>
+      </section>
+
+      <footer><span>Seed {snapshot?.seed ?? '—'}</span><span>Backend autoritativo · SQLite · WebSocket</span></footer>
+    </main>
+  );
+}

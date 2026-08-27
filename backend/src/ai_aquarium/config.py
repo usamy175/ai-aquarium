@@ -1,0 +1,27 @@
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_DATABASE_PATH = PROJECT_ROOT / "backend" / "data" / "ai_aquarium.db"
+
+
+class Settings(BaseSettings):
+    """Runtime configuration loaded from AQUARIUM_* environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="AQUARIUM_",
+        env_file=PROJECT_ROOT / "backend" / ".env",
+        extra="ignore",
+    )
+
+    app_name: str = "AI Aquarium"
+    api_version: str = "0.1.0"
+    database_url: str = f"sqlite:///{DEFAULT_DATABASE_PATH.as_posix()}"
+    seed: int = 2026
+    minutes_per_real_second: float = Field(default=5.0, gt=0)
+    tick_seconds: float = Field(default=0.2, gt=0, le=5)
+    save_interval_seconds: float = Field(default=2.0, gt=0)
+    recent_event_limit: int = Field(default=80, ge=10, le=500)
+    cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]

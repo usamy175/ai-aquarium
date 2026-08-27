@@ -1,0 +1,68 @@
+# AGENTS.md
+
+## Project goal
+
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 1: observable movement, accelerated time, structured events, persistence, and real-time browser synchronization.
+
+Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
+
+## Architecture
+
+- `backend/src/ai_aquarium/domain.py`: typed domain snapshots and enums.
+- `backend/src/ai_aquarium/clock.py`: simulation time; no wall-clock business rules.
+- `backend/src/ai_aquarium/events.py`: structured event creation.
+- `backend/src/ai_aquarium/world.py`: deterministic initial world and destinations.
+- `backend/src/ai_aquarium/simulation.py`: authoritative tick loop and orchestration.
+- `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
+- `backend/src/ai_aquarium/api.py`: thin HTTP/WebSocket transport.
+- `frontend/src/aquarium/`: Phaser rendering only.
+- `frontend/src/`: React presentation and transport client.
+
+The backend owns all simulation state. Never move decision rules, movement authority, time progression, or economic logic into Phaser/React. Routes must not contain simulation rules. Domain code must not import FastAPI, Phaser, React, or database models.
+
+## Conventions
+
+- Python 3.12+, full typing, Pydantic at boundaries, SQLAlchemy 2 style.
+- Keep deterministic behavior derived from the configured seed.
+- Emit typed `WorldEvent` objects; never scatter event strings through business logic.
+- Prefer small action/scorer objects when the decision engine grows; do not build a giant conditional inside `Agent` or `SimulationEngine`.
+- Keep WebSocket payloads versionable and snapshots immutable at the transport boundary.
+- TypeScript strict mode; Phaser scenes render server state and do not invent authoritative state.
+- User-facing UI copy is in Portuguese; identifiers and technical documentation use English.
+
+## Commands
+
+Create and activate `.venv`, then install `python -m pip install -e ".\backend[dev]"`.
+
+Before and after backend changes:
+
+```powershell
+python -m pytest backend/tests
+python -m ruff check backend/src backend/tests
+python -m mypy backend/src
+```
+
+Before and after frontend changes:
+
+```powershell
+cd frontend
+npm run lint
+npm run typecheck
+npm run build
+```
+
+Run locally with:
+
+```powershell
+python -m uvicorn ai_aquarium.api:app --reload --app-dir backend/src
+cd frontend; npm run dev
+```
+
+## Change rules
+
+1. Preserve SQLite migration compatibility or provide a migration/reset note.
+2. Add tests for clock, simulation decisions, events, deterministic behavior, and persistence changes.
+3. Keep the event schema stable; additive metadata is preferred over breaking changes.
+4. Do not duplicate authoritative state in the frontend. Interpolation is visual only.
+5. Do not couple future LLM adapters to the simulation loop. They must implement the same future decision-provider boundary as rule-based scoring.
+
