@@ -1,34 +1,42 @@
-# Checkpoint — Milestone 2.1: agent needs
+# Checkpoint — Milestone 2.2: basic recovery actions
 
 Date: 2026-08-27
-Scope status: complete and committed after the full validation suite passes.
+Scope status: complete, fully validated, and committed in repository history.
 
 ## Completed
 
-- Added persistent `hunger` and `energy` fields to every agent, both constrained to 0–100.
-- Hunger increases and energy decreases from elapsed simulated minutes using configurable rates.
-- Added pure need progression and threshold detection in `backend/src/ai_aquarium/needs.py`.
-- Added structured `HUNGER_HIGH` and `ENERGY_LOW` events when 75/25 thresholds are first crossed.
-- Added an additive SQLite startup migration so Milestone 1 databases keep their world state.
-- Added hunger and energy meters to the selected resident panel; values arrive in normal WebSocket snapshots.
-- Added tests for simulated-time progression, bounds, threshold events, persistence migration, round-trip persistence, and real-time broadcast synchronization.
+- Added typed `WANDER`, `EAT`, `REST`, and `SLEEP` actions with mutually exclusive lifecycle state.
+- Added persisted action phase, selection/start timestamps, execution timestamp, duration, and progress.
+- Added `RuleBasedDecisionEngine`, isolated from `ActionExecutor` and agent state models.
+- Added timed hunger recovery through a temporary `FoodAccess` protocol and `UnlimitedFoodAccess` adapter.
+- Added moderate rest recovery and stronger sleep recovery; sleep travels to the assigned home before recovery starts.
+- Added structured eating, resting, and sleeping lifecycle events and Portuguese feed messages.
+- Added selected-agent action, phase, destination, progress, and need-trend presentation.
+- Added additive SQLite migration and normalization for legacy/partial action states.
+- Added a reproducible seven-day accelerated simulation command at `backend/scripts/simulate_long_run.py`.
 
 ## Intentional boundaries
 
-No eating, sleeping, economy, market behavior, jobs, personality, relationships, mood, sociability, or Utility AI was added. Needs can reach their limits and remain there until a later slice introduces actions that recover them.
+There is still no inventory, food ownership, market transaction, money, job, salary, personality, relationship, social memory, LLM, or full Utility AI. Food availability is deliberately unlimited behind a replaceable protocol. Action balancing is functional rather than final.
+
+## Validation snapshot
+
+- All 32 tests pass (the previous 18 plus action, decision, persistence, deterministic, and long-run coverage).
+- Ruff, mypy strict, ESLint, TypeScript checking, and the Vite production build pass.
+- Backend and frontend respond together; live WebSocket snapshots include action type, phase, and progress.
+- SQLite reports `integrity_check: ok` and zero impossible persisted action states after restart.
+- A deterministic seven-day run exercised all four actions. Every agent finished eating and sleeping; 17 rests, 49 meals, and 35 sleeps completed.
+- Observed hunger stayed within 8.71–96.84 and energy within 39–100.
+- The oldest timed action was 560 simulated minutes and the busiest agent changed actions 23 times in seven days, below the stability guards.
+
+Run the long simulation with:
+
+```powershell
+.\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py
+```
 
 ## Resume point
 
-Start by reading `AGENTS.md`, `docs/ARCHITECTURE.md`, and this file. Confirm the working tree is clean and run:
+Start by reading `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Confirm a clean working tree and rerun all validation commands from `AGENTS.md`.
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest backend\tests
-.\.venv\Scripts\python.exe -m ruff check backend\src backend\tests
-.\.venv\Scripts\python.exe -m mypy backend\src
-cd frontend
-npm run lint
-npm run typecheck
-npm run build
-```
-
-The next Milestone 2 slice should be planned explicitly before implementation. A natural next step is basic recovery actions (eat/sleep) plus the smallest rule-based selection boundary, but this checkpoint does not authorize or implement them.
+The next Milestone 2 slice must be explicitly requested. A natural next step is replacing `UnlimitedFoodAccess` with a minimal food resource/inventory flow, but this checkpoint does not authorize economy, buying, jobs, personality, relationships, or Utility AI.

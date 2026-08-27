@@ -4,11 +4,16 @@ import time
 from collections import deque
 from contextlib import suppress
 
+from ai_aquarium.actions import ActionEvent, ActionExecutor
 from ai_aquarium.clock import WorldClock
 from ai_aquarium.config import Settings
+from ai_aquarium.decision_engine import DecisionContext, RuleBasedDecisionEngine
 from ai_aquarium.domain import (
+    ActionStatus,
+    ActionType,
     AgentState,
     EventType,
+    Location,
     WebSocketEnvelope,
     WorldEvent,
     WorldSnapshot,
@@ -22,6 +27,7 @@ from ai_aquarium.world import (
     choose_destination,
     create_agents,
     create_locations,
+    point_inside,
 )
 
 
@@ -32,6 +38,8 @@ class SimulationEngine:
         self.settings = settings
         self.repository = repository
         self.locations = create_locations()
+        self.action_executor = ActionExecutor()
+        self.decision_engine = RuleBasedDecisionEngine()
         persisted = repository.load(settings.recent_event_limit)
         if persisted is None:
             self.seed = settings.seed
@@ -51,6 +59,13 @@ class SimulationEngine:
             self.event_factory = EventFactory(persisted.event_sequence)
             self._unpersisted_events = []
             self._emit(EventType.WORLD_RESUMED, importance=45)
+
+        for agent in self.agents:
+            was_reset = self.action_executor.normalize_persisted_state(
+                agent, self.clock.total_minutes
+            )
+            if was_reset:
+                self._assign_wander_destination(agent, increment_journey=True)
 
         self._lock = asyncio.Lock()
         self._subscribers: set[asyncio.Queue[WebSocketEnvelope]] = set()
@@ -114,11 +129,14 @@ class SimulationEngine:
             self._runner = None
         async with self._lock:
             await self._save()
+        self.repository.close()
 
     async def step(self, real_seconds: float) -> WorldSnapshot:
         async with self._lock:
+            interval_start = self.clock.total_minutes
             simulated_minutes = real_seconds * self.settings.minutes_per_real_second
             self.clock.advance(real_seconds, self.settings.minutes_per_real_second)
+            interval_end = self.clock.total_minutes
             for agent in self.agents:
                 alerts = advance_agent_needs(
                     agent,
@@ -132,7 +150,12 @@ class SimulationEngine:
                 )
                 for alert in alerts:
                     self._emit_need_alert(agent, alert)
-                self._move_agent(agent, real_seconds)
+                self._advance_agent_action(
+                    agent,
+                    real_seconds=real_seconds,
+                    interval_start=interval_start,
+                    interval_end=interval_end,
+                )
             self._elapsed_since_save += real_seconds
             if self._elapsed_since_save >= self.settings.save_interval_seconds:
                 await self._save()
@@ -149,7 +172,86 @@ class SimulationEngine:
     def unsubscribe(self, queue: asyncio.Queue[WebSocketEnvelope]) -> None:
         self._subscribers.discard(queue)
 
-    def _move_agent(self, agent: AgentState, real_seconds: float) -> None:
+    def _advance_agent_action(
+        self,
+        agent: AgentState,
+        *,
+        real_seconds: float,
+        interval_start: float,
+        interval_end: float,
+    ) -> None:
+        if agent.current_action == ActionType.WANDER:
+            context = DecisionContext(
+                world_time=self.clock.snapshot(),
+                food_available=self.action_executor.is_available(agent, ActionType.EAT),
+            )
+            selected_action = self.decision_engine.select(agent, context)
+            if selected_action != ActionType.WANDER:
+                self._start_action(agent, selected_action, interval_end)
+                return
+            self._advance_wander(agent, real_seconds)
+            return
+
+        if (
+            agent.current_action == ActionType.SLEEP
+            and agent.action_status == ActionStatus.MOVING_TO_TARGET
+        ):
+            if self._move_toward_target(agent, real_seconds):
+                self._emit_arrival(agent)
+                agent.activity = "Dormindo"
+                self._emit_action_events(
+                    agent,
+                    self.action_executor.begin_execution(agent, interval_end),
+                )
+            return
+
+        update = self.action_executor.advance(agent, interval_start, interval_end)
+        self._emit_action_events(agent, update.events)
+        if update.completed:
+            self._begin_wander(agent, interval_end)
+
+    def _start_action(
+        self, agent: AgentState, action: ActionType, world_minutes: float
+    ) -> None:
+        current_location = self._location_at(agent)
+        if action == ActionType.SLEEP:
+            home = self._location_by_id(agent.home_id)
+            is_home = self._contains(home, agent.x, agent.y)
+            agent.destination_id = home.id
+            agent.target_x, agent.target_y = point_inside(
+                home, self.seed, agent.id, agent.journey_index + 1
+            )
+            events = self.action_executor.begin(
+                agent,
+                action,
+                world_minutes,
+                requires_travel=not is_home,
+            )
+            if is_home:
+                agent.target_x = agent.x
+                agent.target_y = agent.y
+                agent.activity = "Dormindo"
+            else:
+                agent.activity = f"Indo dormir em {home.name}"
+                self._emit_destination(agent)
+            self._emit_action_events(agent, events)
+            return
+
+        agent.target_x = agent.x
+        agent.target_y = agent.y
+        agent.destination_id = current_location.id if current_location else None
+        events = self.action_executor.begin(agent, action, world_minutes)
+        agent.activity = "Comendo" if action == ActionType.EAT else "Descansando"
+        self._emit_action_events(agent, events)
+
+    def _advance_wander(self, agent: AgentState, real_seconds: float) -> None:
+        if not self._move_toward_target(agent, real_seconds):
+            return
+        self._emit_arrival(agent)
+        self._begin_wander(agent, self.clock.total_minutes)
+
+    @staticmethod
+    def _move_toward_target(agent: AgentState, real_seconds: float) -> bool:
         dx = agent.target_x - agent.x
         dy = agent.target_y - agent.y
         distance = math.hypot(dx, dy)
@@ -157,14 +259,17 @@ class SimulationEngine:
         if distance > movement and distance > 0:
             agent.x += dx / distance * movement
             agent.y += dy / distance * movement
-            return
+            return False
 
         agent.x = agent.target_x
         agent.y = agent.target_y
+        return True
+
+    def _emit_arrival(self, agent: AgentState) -> None:
         arrived_location_id = agent.destination_id
-        location_name = next(
-            location.name for location in self.locations if location.id == arrived_location_id
-        )
+        if arrived_location_id is None:
+            return
+        location_name = self._location_by_id(arrived_location_id).name
         self._emit(
             EventType.AGENT_MOVED,
             agent=agent,
@@ -172,13 +277,54 @@ class SimulationEngine:
             metadata={"agent_name": agent.name, "location_name": location_name},
             importance=24,
         )
-        agent.journey_index += 1
+
+    def _begin_wander(self, agent: AgentState, world_minutes: float) -> None:
+        self.action_executor.begin_wander(agent, world_minutes)
+        self._assign_wander_destination(agent, increment_journey=True)
+
+    def _assign_wander_destination(
+        self, agent: AgentState, *, increment_journey: bool
+    ) -> None:
+        if increment_journey:
+            agent.journey_index += 1
         location, agent.target_x, agent.target_y = choose_destination(
             self.locations, self.seed, agent
         )
         agent.destination_id = location.id
         agent.activity = f"Indo para {location.name}"
         self._emit_destination(agent)
+
+    def _emit_action_events(
+        self, agent: AgentState, action_events: list[ActionEvent]
+    ) -> None:
+        for action_event in action_events:
+            self._emit(
+                action_event.event_type,
+                agent=agent,
+                location_id=agent.destination_id,
+                metadata=action_event.metadata,
+                importance=action_event.importance,
+            )
+
+    def _location_at(self, agent: AgentState) -> Location | None:
+        return next(
+            (
+                location
+                for location in self.locations
+                if self._contains(location, agent.x, agent.y)
+            ),
+            None,
+        )
+
+    def _location_by_id(self, location_id: str) -> Location:
+        return next(location for location in self.locations if location.id == location_id)
+
+    @staticmethod
+    def _contains(location: Location, x: float, y: float) -> bool:
+        return (
+            location.x <= x <= location.x + location.width
+            and location.y <= y <= location.y + location.height
+        )
 
     def _emit_need_alert(self, agent: AgentState, alert: NeedAlert) -> None:
         self._emit(

@@ -11,6 +11,18 @@ class LocationKind(StrEnum):
     PARK = "PARK"
 
 
+class ActionType(StrEnum):
+    WANDER = "WANDER"
+    EAT = "EAT"
+    REST = "REST"
+    SLEEP = "SLEEP"
+
+
+class ActionStatus(StrEnum):
+    MOVING_TO_TARGET = "MOVING_TO_TARGET"
+    IN_PROGRESS = "IN_PROGRESS"
+
+
 class EventType(StrEnum):
     WORLD_STARTED = "WORLD_STARTED"
     WORLD_RESUMED = "WORLD_RESUMED"
@@ -18,6 +30,13 @@ class EventType(StrEnum):
     AGENT_MOVED = "AGENT_MOVED"
     HUNGER_HIGH = "HUNGER_HIGH"
     ENERGY_LOW = "ENERGY_LOW"
+    EATING_STARTED = "EATING_STARTED"
+    AGENT_ATE = "AGENT_ATE"
+    EATING_FINISHED = "EATING_FINISHED"
+    REST_STARTED = "REST_STARTED"
+    REST_FINISHED = "REST_FINISHED"
+    SLEEP_STARTED = "SLEEP_STARTED"
+    SLEEP_FINISHED = "SLEEP_FINISHED"
 
 
 class WorldTime(BaseModel):
@@ -62,6 +81,12 @@ class AgentState(BaseModel):
     journey_index: int = Field(default=0, ge=0)
     hunger: float = Field(default=20.0, ge=0, le=100)
     energy: float = Field(default=80.0, ge=0, le=100)
+    current_action: ActionType = ActionType.WANDER
+    action_status: ActionStatus = ActionStatus.MOVING_TO_TARGET
+    action_started_at: float = Field(default=0.0, ge=0)
+    action_execution_started_at: float | None = Field(default=None, ge=0)
+    action_duration_minutes: float | None = Field(default=None, gt=0)
+    action_progress: float = Field(default=0.0, ge=0, le=1)
 
 
 class WorldEvent(BaseModel):

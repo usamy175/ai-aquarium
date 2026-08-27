@@ -19,15 +19,19 @@ Acceptance criteria:
 
 ## Milestone 2 — Necessidades e rotina
 
-Status: in progress. First slice completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
+Status: in progress. Needs and basic recovery actions completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
 
 - [x] Add persistent hunger and energy with simulated-time progression and bounds.
 - [x] Emit structured high-hunger and low-energy threshold events.
 - [x] Synchronize hunger and energy to the selected-agent interface in real time.
+- [x] Add persistent, mutually exclusive `WANDER`, `EAT`, `REST`, and `SLEEP` actions.
+- [x] Add simulated-time action durations, phases, progress, and structured lifecycle events.
+- [x] Add an isolated threshold-based decision layer and temporary food-access adapter.
+- [x] Resume an in-progress action consistently after backend restart.
 - [ ] Add mood and sociability decay/recovery.
 - Add homes, employment, food inventory, money, salaries, and opening hours.
 - Introduce explicit action candidates and Utility AI scorers.
-- Implement go home, sleep, work, buy food, eat, rest, and visit actions.
+- [ ] Replace temporary food access with resources; add work, buy food, and visit actions.
 - Add economic and need-related event types.
 - Add a development-only Reset World flow.
 - Expand the resident details panel and persistence tests.

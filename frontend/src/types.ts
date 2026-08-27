@@ -1,5 +1,7 @@
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 export type LocationKind = 'HOME' | 'WORKPLACE' | 'MARKET' | 'BANK' | 'PARK';
+export type ActionType = 'WANDER' | 'EAT' | 'REST' | 'SLEEP';
+export type ActionStatus = 'MOVING_TO_TARGET' | 'IN_PROGRESS';
 
 export interface WorldTime {
   day: number;
@@ -34,6 +36,12 @@ export interface AgentState {
   journey_index: number;
   hunger: number;
   energy: number;
+  current_action: ActionType;
+  action_status: ActionStatus;
+  action_started_at: number;
+  action_execution_started_at: number | null;
+  action_duration_minutes: number | null;
+  action_progress: number;
 }
 
 export type EventType =
@@ -42,7 +50,14 @@ export type EventType =
   | 'DESTINATION_CHOSEN'
   | 'AGENT_MOVED'
   | 'HUNGER_HIGH'
-  | 'ENERGY_LOW';
+  | 'ENERGY_LOW'
+  | 'EATING_STARTED'
+  | 'AGENT_ATE'
+  | 'EATING_FINISHED'
+  | 'REST_STARTED'
+  | 'REST_FINISHED'
+  | 'SLEEP_STARTED'
+  | 'SLEEP_FINISHED';
 
 export interface WorldEvent {
   id: string;

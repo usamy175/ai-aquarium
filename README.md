@@ -2,7 +2,7 @@
 
 AI Aquarium is a persistent, browser-based 2D social simulation. The backend is the single source of truth: it owns world time, movement, events, and persistence. The Phaser client only renders snapshots and sends future UI commands.
 
-The current build provides a small observable town with 10 autonomous residents, accelerated time, deterministic movement, persistent hunger and energy, structured events, SQLite persistence, and real-time WebSocket synchronization.
+The current build provides a small observable town with 10 autonomous residents, accelerated time, deterministic movement, persistent hunger and energy, autonomous eating/resting/sleeping, structured events, SQLite persistence, and real-time WebSocket synchronization.
 
 ## Requirements
 
@@ -57,4 +57,4 @@ npm run build
 
 ## Current scope
 
-The residents wander between public places and homes while hunger rises and energy falls. Recovery actions, jobs, money, relationships, conversations, and complex decision scoring are intentionally deferred. The extension seams for actions, utility scoring, events, and persistence are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Residents wander, eat through a temporary unlimited-food adapter, rest briefly, and travel home to sleep. Jobs, money, real food resources, relationships, conversations, and full Utility AI remain intentionally deferred. The action, decision, event, and persistence boundaries are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

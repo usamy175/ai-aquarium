@@ -8,6 +8,18 @@ const statusLabels: Record<ConnectionStatus, string> = {
   connecting: 'Conectando', connected: 'Ao vivo', disconnected: 'Reconectando',
 };
 
+const actionLabels = {
+  WANDER: 'Passeando',
+  EAT: 'Comendo',
+  REST: 'Descansando',
+  SLEEP: 'Dormindo',
+} as const;
+
+const actionStatusLabels = {
+  MOVING_TO_TARGET: 'A caminho',
+  IN_PROGRESS: 'Em andamento',
+} as const;
+
 function formatTime(time: WorldTime): string {
   return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
 }
@@ -25,10 +37,34 @@ function describeEvent(event: WorldEvent): string {
       return `${agentName} está com muita fome`;
     case 'ENERGY_LOW':
       return `${agentName} está ficando sem energia`;
+    case 'EATING_STARTED':
+      return `${agentName} começou a comer`;
+    case 'AGENT_ATE':
+      return `${agentName} matou a fome`;
+    case 'EATING_FINISHED':
+      return `${agentName} terminou de comer`;
+    case 'REST_STARTED':
+      return `${agentName} parou para descansar`;
+    case 'REST_FINISHED':
+      return `${agentName} terminou o descanso`;
+    case 'SLEEP_STARTED':
+      return `${agentName} foi dormir`;
+    case 'SLEEP_FINISHED':
+      return `${agentName} acordou com energia renovada`;
   }
 }
 
-function NeedMeter({ label, value, kind }: { label: string; value: number; kind: 'hunger' | 'energy' }) {
+function NeedMeter({
+  label,
+  value,
+  kind,
+  trend,
+}: {
+  label: string;
+  value: number;
+  kind: 'hunger' | 'energy';
+  trend: string;
+}) {
   const roundedValue = Math.round(value);
   return (
     <div className={`need-meter ${kind}`}>
@@ -43,6 +79,7 @@ function NeedMeter({ label, value, kind }: { label: string; value: number; kind:
       >
         <span style={{ width: `${roundedValue}%` }} />
       </div>
+      <small>{trend}</small>
     </div>
   );
 }
@@ -53,6 +90,10 @@ export default function App() {
   const selectedAgent = useMemo(
     () => snapshot?.agents.find((agent) => agent.id === selectedAgentId) ?? null,
     [selectedAgentId, snapshot],
+  );
+  const selectedDestination = useMemo(
+    () => snapshot?.locations.find((location) => location.id === selectedAgent?.destination_id),
+    [selectedAgent?.destination_id, snapshot?.locations],
   );
 
   useEffect(() => {
@@ -112,10 +153,37 @@ export default function App() {
                   </span>
                   <div><h3>{selectedAgent.name}</h3><p>{selectedAgent.age} anos</p></div>
                 </div>
-                <div className="activity-box"><span>Atividade atual</span><strong>{selectedAgent.activity}</strong></div>
+                <div className="activity-box">
+                  <div className="action-heading">
+                    <span>Ação atual</span>
+                    <em>{actionStatusLabels[selectedAgent.action_status]}</em>
+                  </div>
+                  <strong>{actionLabels[selectedAgent.current_action]}</strong>
+                  <p>{selectedAgent.activity}</p>
+                  {selectedDestination && <small>Destino · {selectedDestination.name}</small>}
+                  {selectedAgent.action_duration_minutes !== null && (
+                    <div className="action-progress">
+                      <span style={{ width: `${Math.round(selectedAgent.action_progress * 100)}%` }} />
+                    </div>
+                  )}
+                </div>
                 <div className="needs-grid" aria-label="Necessidades do morador">
-                  <NeedMeter label="Fome" value={selectedAgent.hunger} kind="hunger" />
-                  <NeedMeter label="Energia" value={selectedAgent.energy} kind="energy" />
+                  <NeedMeter
+                    label="Fome"
+                    value={selectedAgent.hunger}
+                    kind="hunger"
+                    trend={selectedAgent.current_action === 'EAT' ? '↓ recuperando' : '↑ aumentando'}
+                  />
+                  <NeedMeter
+                    label="Energia"
+                    value={selectedAgent.energy}
+                    kind="energy"
+                    trend={
+                      selectedAgent.current_action === 'REST' || selectedAgent.current_action === 'SLEEP'
+                        ? '↑ recuperando'
+                        : '↓ diminuindo'
+                    }
+                  />
                 </div>
                 <div className="coordinate-row">
                   <span>posição x <strong>{Math.round(selectedAgent.x)}</strong></span>

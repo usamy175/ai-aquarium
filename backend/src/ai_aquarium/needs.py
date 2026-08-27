@@ -68,3 +68,19 @@ def advance_agent_needs(
 
 def _clamp(value: float) -> float:
     return max(MIN_NEED_VALUE, min(MAX_NEED_VALUE, value))
+
+
+def recover_hunger(agent: AgentState, amount: float) -> None:
+    """Reduce hunger without allowing it to leave the domain bounds."""
+
+    if amount < 0:
+        raise ValueError("hunger recovery must be non-negative")
+    agent.hunger = _clamp(agent.hunger - amount)
+
+
+def recover_energy(agent: AgentState, amount: float) -> None:
+    """Increase energy without allowing it to leave the domain bounds."""
+
+    if amount < 0:
+        raise ValueError("energy recovery must be non-negative")
+    agent.energy = _clamp(agent.energy + amount)

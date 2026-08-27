@@ -44,14 +44,21 @@ The service returns threshold crossings instead of publishing events itself. `Si
 
 ### Decisions and actions
 
-Milestone 1 has one bounded action (wander), so a full Utility AI framework would add ceremony without behavior. Milestone 2 will introduce these interfaces:
+Milestone 2.2 implements this flow:
 
 ```text
-Agent context → Action candidates → Utility scorers → Selected action
-              → Action executor → Domain events
+Agent state + world time → RuleBasedDecisionEngine → ActionType
+                       → ActionExecutor → state/effect changes
+                       → SimulationEngine → structured events
 ```
 
-Each action will declare preconditions, score itself from needs/personality/world state, and execute through domain services. A future LLM may propose or annotate candidates behind a `DecisionProvider` interface, but rule-based validation and backend authority remain mandatory.
+`RuleBasedDecisionEngine` contains ordered, centralized rules for critical energy, night sleep, high hunger, moderate fatigue, and the default wander action. It does not execute actions. This is deliberately smaller than Utility AI and can later be replaced by scored candidates without changing action execution.
+
+`ActionExecutor` owns mutually exclusive action lifecycle, simulated-time duration, progress, need recovery, and start/finish transitions. `WANDER` is movement-backed and indefinite. `EAT` lasts 20 simulated minutes, `REST` 60, and `SLEEP` 420. Sleep first enters `MOVING_TO_TARGET` when the agent is away from home; recovery begins only after arrival and transition to `IN_PROGRESS`.
+
+The executor depends on a minimal `FoodAccess` protocol. The current `UnlimitedFoodAccess` allows eating anywhere without inventory, prices, or money. A future resource/economy adapter can replace availability without rewriting the action lifecycle.
+
+Minimum durations plus separate entry thresholds provide initial hysteresis: timed actions cannot be interrupted by another need, and their recovery moves the triggering value away from its entry threshold before normal wandering resumes.
 
 ### Events
 
@@ -65,12 +72,15 @@ The simulation currently emits:
 - `AGENT_MOVED` (arrival, not every animation frame)
 - `HUNGER_HIGH` (first crossing of 75)
 - `ENERGY_LOW` (first crossing of 25)
+- `EATING_STARTED`, `AGENT_ATE`, `EATING_FINISHED`
+- `REST_STARTED`, `REST_FINISHED`
+- `SLEEP_STARTED`, `SLEEP_FINISHED`
 
 ### Persistence
 
 The repository maps domain snapshots to SQLAlchemy tables. World state, agents, needs, and events are persisted in one transaction. Static locations are regenerated from the seed/versioned map definition; mutable agent state and the event sequence are stored. Deterministic per-agent journey generation avoids requiring a serialized random-number-generator object.
 
-Milestone 2.1 uses an additive startup migration for existing SQLite worlds: missing `hunger` and `energy` columns are added with safe defaults. Fresh databases receive the complete SQLAlchemy schema. This narrow migration preserves Milestone 1 saves without introducing a migration framework before the schema warrants one.
+Milestone 2 uses additive startup migrations for existing SQLite worlds. In addition to hunger and energy, each agent persists its action type, phase, start/execution timestamps, duration, and progress. Fresh databases receive the complete SQLAlchemy schema. On load, `ActionExecutor.normalize_persisted_state` repairs legacy or impossible partial states before simulation resumes.
 
 ### API
 

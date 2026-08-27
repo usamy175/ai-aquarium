@@ -65,4 +65,13 @@ def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
     migrated = sqlite3.connect(database_path)
     columns = {row[1] for row in migrated.execute("PRAGMA table_info(agents)")}
     migrated.close()
-    assert {"hunger", "energy"}.issubset(columns)
+    assert {
+        "hunger",
+        "energy",
+        "current_action",
+        "action_status",
+        "action_started_at",
+        "action_execution_started_at",
+        "action_duration_minutes",
+        "action_progress",
+    }.issubset(columns)

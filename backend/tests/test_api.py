@@ -22,7 +22,15 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         assert health.json()["agents"] == 10
         assert world.status_code == 200
         assert len(world.json()["agents"]) == 10
-        assert {"hunger", "energy"}.issubset(world.json()["agents"][0])
-        assert {"hunger", "energy"}.issubset(websocket_world["agents"][0])
+        action_fields = {
+            "hunger",
+            "energy",
+            "current_action",
+            "action_status",
+            "action_duration_minutes",
+            "action_progress",
+        }
+        assert action_fields.issubset(world.json()["agents"][0])
+        assert action_fields.issubset(websocket_world["agents"][0])
     finally:
         os.environ.pop("AQUARIUM_DATABASE_URL", None)

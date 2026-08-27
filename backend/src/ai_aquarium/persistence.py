@@ -7,7 +7,14 @@ from typing import Any
 from sqlalchemy import Float, Integer, String, Text, create_engine, delete, inspect, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
-from ai_aquarium.domain import AgentState, EventType, WorldEvent, WorldTime
+from ai_aquarium.domain import (
+    ActionStatus,
+    ActionType,
+    AgentState,
+    EventType,
+    WorldEvent,
+    WorldTime,
+)
 
 
 class Base(DeclarativeBase):
@@ -41,6 +48,16 @@ class AgentRow(Base):
     journey_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     hunger: Mapped[float] = mapped_column(Float, nullable=False, default=20.0)
     energy: Mapped[float] = mapped_column(Float, nullable=False, default=80.0)
+    current_action: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=ActionType.WANDER.value
+    )
+    action_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=ActionStatus.MOVING_TO_TARGET.value
+    )
+    action_started_at: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    action_execution_started_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    action_duration_minutes: Mapped[float | None] = mapped_column(Float, nullable=True)
+    action_progress: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
 
 
 class EventRow(Base):
@@ -77,10 +94,10 @@ class WorldRepository:
                 Path(database_path).parent.mkdir(parents=True, exist_ok=True)
         self._engine = create_engine(database_url, connect_args=connect_args)
         Base.metadata.create_all(self._engine)
-        self._migrate_agent_needs()
+        self._migrate_agent_state()
 
-    def _migrate_agent_needs(self) -> None:
-        """Add Milestone 2 need columns to existing Milestone 1 SQLite worlds."""
+    def _migrate_agent_state(self) -> None:
+        """Apply additive Milestone 2 columns to existing SQLite worlds."""
 
         if self._engine.dialect.name != "sqlite":
             return
@@ -88,6 +105,12 @@ class WorldRepository:
         additions = {
             "hunger": "FLOAT NOT NULL DEFAULT 20.0",
             "energy": "FLOAT NOT NULL DEFAULT 80.0",
+            "current_action": "VARCHAR(32) NOT NULL DEFAULT 'WANDER'",
+            "action_status": "VARCHAR(32) NOT NULL DEFAULT 'MOVING_TO_TARGET'",
+            "action_started_at": "FLOAT NOT NULL DEFAULT 0.0",
+            "action_execution_started_at": "FLOAT",
+            "action_duration_minutes": "FLOAT",
+            "action_progress": "FLOAT NOT NULL DEFAULT 0.0",
         }
         with self._engine.begin() as connection:
             for name, definition in additions.items():
@@ -149,6 +172,9 @@ class WorldRepository:
             session.execute(delete(AgentRow))
             session.execute(delete(WorldStateRow))
 
+    def close(self) -> None:
+        self._engine.dispose()
+
     @staticmethod
     def _copy_agent(agent: AgentState, row: AgentRow) -> None:
         row.name = agent.name
@@ -165,6 +191,12 @@ class WorldRepository:
         row.journey_index = agent.journey_index
         row.hunger = agent.hunger
         row.energy = agent.energy
+        row.current_action = agent.current_action.value
+        row.action_status = agent.action_status.value
+        row.action_started_at = agent.action_started_at
+        row.action_execution_started_at = agent.action_execution_started_at
+        row.action_duration_minutes = agent.action_duration_minutes
+        row.action_progress = agent.action_progress
 
     @staticmethod
     def _agent_from_row(row: AgentRow) -> AgentState:
@@ -184,6 +216,12 @@ class WorldRepository:
             journey_index=row.journey_index,
             hunger=row.hunger,
             energy=row.energy,
+            current_action=ActionType(row.current_action),
+            action_status=ActionStatus(row.action_status),
+            action_started_at=row.action_started_at,
+            action_execution_started_at=row.action_execution_started_at,
+            action_duration_minutes=row.action_duration_minutes,
+            action_progress=row.action_progress,
         )
 
     @staticmethod
