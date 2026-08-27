@@ -55,12 +55,13 @@ Exit criterion: agents can sustain a simple multi-day routine and make explainab
 - [x] Add typed approach, conversation, and affinity events with both participants.
 - [x] Expose current partner/phase, relationships, recent memories, and the seventh Utility AI candidate in the selected-resident panel.
 - [x] Validate controlled positive/negative outcomes, duplicate prevention, cooldowns, restart recovery, and deterministic 30/100-day behavior.
+- [x] Calibrate the Milestone 3B compatibility baseline after causal analysis, removing structural positive affinity drift without changing encounter rules, social features, or the economy.
 - [ ] Add mood and sociability decay/recovery in a separately scoped slice.
 - [ ] Add formal relationship states only when explicitly designed (friendship/enmity/romance remain absent).
 
 Exit criterion: the same situation produces character-dependent social choices and relationship changes.
 
-Milestone 3B was completed on 2026-08-27. It intentionally adds no mood, formal relationship labels, romance, gossip, group behavior, social obligations, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
+Milestone 3B was completed and its affinity calibration validated on 2026-08-27. It intentionally adds no mood, formal relationship labels, romance, gossip, group behavior, social obligations, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
 
 ## Milestone 4 — Emergência
 

@@ -14,6 +14,8 @@ from ai_aquarium.domain import (
     SocialRelationship,
 )
 
+COMPATIBILITY_NEUTRAL_BASELINE = 0.342
+
 
 @dataclass(frozen=True)
 class SocialParameters:
@@ -71,7 +73,7 @@ def _similarity(first: int, second: int, tolerance: float) -> float:
 
 
 def social_compatibility(first: AgentState, second: AgentState) -> float:
-    """Return a bounded heuristic where similarity and complementarity can mix."""
+    """Return compatibility relative to a typical generated personality pair."""
 
     social_rhythm = _similarity(
         first.personality.sociability, second.personality.sociability, 38
@@ -95,12 +97,15 @@ def social_compatibility(first: AgentState, second: AgentState) -> float:
     generosity_tone = (
         (first.personality.generosity + second.personality.generosity) / 2 - 50
     ) / 50
-    return _clamp(
+    raw_compatibility = (
         0.30 * social_rhythm
         + 0.20 * responsibility_fit
         + 0.15 * ambition_fit
         + 0.20 * spontaneity_balance
-        + 0.15 * generosity_tone,
+        + 0.15 * generosity_tone
+    )
+    return _clamp(
+        raw_compatibility - COMPATIBILITY_NEUTRAL_BASELINE,
         -1.0,
         1.0,
     )

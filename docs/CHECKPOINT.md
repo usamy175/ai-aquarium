@@ -1,8 +1,9 @@
-# Checkpoint — Milestone 3B: basic social interactions
+# Checkpoint — Milestone 3B: social foundation and affinity calibration
 
 Date: 2026-08-27
-Base commit: `fcb6b9b766c5d76e61b9eb975e7c38be28813885` (`feat: add persistent personality to utility ai`)
-Scope status: implementation and validation complete; ready for handoff from the commit containing this checkpoint.
+Implementation base: `fcb6b9b766c5d76e61b9eb975e7c38be28813885` (`feat: add persistent personality to utility ai`)
+Calibration baseline: `3ac7a7e222c091f9aad46b2b6631971226423a34`, preserved by tag `milestone-3b-social-foundation`.
+Scope status: implementation, causal investigation, minimal affinity calibration, and deterministic validation complete; ready for handoff from the commit containing this checkpoint.
 
 ## Completed
 
@@ -18,7 +19,7 @@ Scope status: implementation and validation complete; ready for handoff from the
 
 ## Automated validation
 
-- Backend: 92 tests pass. Coverage includes deterministic partner choice, symmetric compatibility/affinity, cooldown/availability, personality counterfactuals, survival priority, coordinated timing, positive and negative outcomes, bounded memories, duplicate-completion prevention, SQLite round-trip, approach/conversation restart, HTTP, and WebSocket schema.
+- Backend: 93 tests pass. Coverage includes deterministic partner choice, centered generated-population compatibility, symmetric compatibility/affinity, cooldown/availability, personality counterfactuals, survival priority, coordinated timing, positive and negative outcomes, bounded memories, duplicate-completion prevention, SQLite round-trip, approach/conversation restart, HTTP, and WebSocket schema.
 - Ruff passes for backend source, tests, and scripts; mypy strict passes for backend source.
 - ESLint, TypeScript strict checking, and the Vite production build pass.
 - Known non-blocking warnings: Starlette's TestClient/httpx deprecation and the pre-existing Vite Phaser chunk-size warning.
@@ -28,6 +29,8 @@ Scope status: implementation and validation complete; ready for handoff from the
 
 ## Deterministic simulations (seed 2026)
 
+The original `3ac7a7e` results below are retained as the comparison baseline. The calibrated results follow them.
+
 ### 30 simulated days
 
 - 230 conversations completed; all ten agents participated and every one of the 45 possible pairs conversed.
@@ -35,7 +38,7 @@ Scope status: implementation and validation complete; ready for handoff from the
 - Final affinity ranged −3.35 to +20.63: 38 positive, 2 neutral, and 5 negative pair records; mean +4.14.
 - Sociability versus completed conversations was +0.9212 (descriptive correlation over ten agents).
 - Social action age peaked at 40 simulated minutes; there were zero invalid reservations, committed-action interruptions, duplicate salaries, invalid decisions, or invalid resource states.
-- Core loop remained healthy: hunger 0–85.78, energy 44.75–100, 237 shifts/payments, 80 purchases, and conserved money/food.
+- Core loop remained healthy: hunger 0–85.78, energy 44.75–100, minimum money 2,400 cents, 237 shifts/payments, 80 purchases, and conserved money/food.
 
 ### 100 simulated days
 
@@ -43,7 +46,35 @@ Scope status: implementation and validation complete; ready for handoff from the
 - Final affinity ranged −3.74 to +46.41: 40 positive, 1 neutral, and 4 negative pair records; mean +12.19.
 - Sociability versus completed conversations remained +0.9103.
 - One valid approach was active at the arbitrary final tick; maximum observed social age was 45 minutes and there were zero inconsistent or stuck reservations.
-- Resource conservation, salary idempotency, need bounds, and action commitment passed. Two agents temporarily reached zero money and hunger reached 100 for two agents late in the run; this is the pre-existing minimal economy's long-horizon limitation, not a social deadlock. Both continued participating and the run completed.
+- Resource conservation, salary idempotency, need bounds, and action commitment passed: energy bottomed at 43.75, with 787 shifts/payments and 267 purchases. Two agents temporarily reached zero money and later reached hunger 100. The calibration investigation traced the zero balances to valid package purchases and the critical hunger to a deterministic sleep/work-window phase: after sleeping past the 10:00 latest work start for repeated days, the affected agents could not replenish money. Neither agent kept socializing once hunger exceeded 75. This was not an accounting, idempotency, or social-action deadlock, but the positively biased social trajectory helped expose the scheduling/affordability path.
+
+## Calibration investigation
+
+- The raw compatibility formula was structurally positive for generated personalities. Across seeds 1–1000 (45,000 unordered pairs), mean compatibility was `+0.342024`; 96.96% of pairs were positive and only 3.04% negative. For seed 2026, all 45 pairs were positive, with mean `+0.3460` and range `+0.1097..+0.6443`.
+- Component analysis identified compatibility as the dominant positive drift (`2.0 × compatibility` per outcome). Generosity and sociability tones were small, while the prior-affinity term was symmetric and only reinforced the sign already accumulated.
+- Social memories are retained for observability and persistence but are not read by outcome scoring or partner selection. General/pair cooldowns are sign-neutral. Affinity has a 20% partner-selection weight, but novelty (30%), distance (35%), pair cooldown, and deterministic ties kept every pair represented and prevented concentration.
+- Controlled negative outcomes already deepened across repeated interactions, so negative relationships had mathematical room. Generated populations rarely supplied negative compatibility pressure because the raw zero point was misplaced.
+- The minimal correction subtracts the fixed `0.342` expected-pair baseline from raw compatibility. It changes neither component weights nor pair ordering, cooldowns, encounter frequency, action duration, Utility AI, economy, persistence, events, or transport contracts. Across seeds 1–100 after correction, generated compatibility is centered and retains substantial positive and negative populations.
+
+## Calibrated deterministic simulations (seed 2026)
+
+### 30 simulated days
+
+- 226 conversations completed; all 45 pairs interacted, with 1–10 conversations per pair and 36–64 per agent. The busiest pair represented 4.42% of conversations.
+- Final affinity distribution: 20 positive, 1 neutral, and 24 negative; ordered range `−6.37..+9.94`, mean `+0.23` (baseline: 38/2/5, `−3.35..+20.63`, mean `+4.14`).
+- Outcome deltas: 96 positive, 37 neutral, and 93 negative. Mean modeled contributions per conversation were compatibility `−0.0075`, generosity `+0.0160`, sociability `+0.0204`, prior affinity `+0.0014`; observed mean delta was `+0.0458`.
+- Sociability/conversation correlation was `+0.9065`. Hunger peaked at `85.78`, energy bottomed at `44.62`, and minimum money was 2,400 cents.
+- 244 work shifts/payments and 82 purchases completed. There were zero duplicate salaries, invalid resource states, committed/social interruptions, invalid reservations, stuck social actions, or agents without a core action completion.
+
+### 100 simulated days
+
+- 650 conversations completed; all 45 pairs interacted, with 3–25 conversations per pair and 96–185 per agent. The busiest pair represented 3.85% of conversations.
+- Final affinity distribution: 23 positive, 0 neutral, and 22 negative; ordered range `−14.35..+27.59`, mean `+1.29` (baseline: 40/1/4, `−3.74..+46.41`, mean `+12.19`). The negative tail deepened rather than collapsing toward zero.
+- Outcome deltas: 289 positive, 103 neutral, and 258 negative. Mean modeled contributions per conversation were compatibility `−0.0102`, generosity `+0.0135`, sociability `+0.0234`, prior affinity `+0.0048`; observed mean delta was `+0.0894`.
+- Sociability/conversation correlation was `+0.9250`. Hunger peaked at `87.67`, energy bottomed at `44.37`, and minimum money was 1,200 cents; no agent reached zero money or critical hunger.
+- 804 work shifts/payments and 270 purchases completed. Money and food conserved exactly, with zero duplicate salaries, invalid resource states, committed/social interruptions, invalid reservations, active interactions at the final tick, stuck social actions, or agents without a core action completion.
+
+The calibrated trajectory remains deterministic and sustainable for this seed. Its improved resource result is an emergent consequence of the corrected social trajectory, not an economy retune; the minimal economy and rigid work/sleep windows can still produce seed- or phase-sensitive scarcity and remain a known future calibration boundary.
 
 Run the deterministic checks with:
 
@@ -62,6 +93,6 @@ Run the deterministic checks with:
 
 ## Resume point
 
-Milestone 3B is complete. Start a later session by checking the commit recorded below and a clean Git tree, then read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Do not begin mood or formal social systems without an explicit request.
+Milestone 3B and its affinity calibration are complete. Start a later session by checking the commit recorded below, confirming that `milestone-3b-social-foundation` still points to `3ac7a7e`, and checking a clean Git tree. Then read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Do not begin mood or formal social systems without an explicit request.
 
 Final commit: this checkpoint is part of the Milestone 3B commit; use `git log -1` for its immutable hash.

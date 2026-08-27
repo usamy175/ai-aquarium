@@ -1,4 +1,6 @@
+from itertools import combinations
 from pathlib import Path
+from statistics import mean
 
 import pytest
 from pydantic import ValidationError
@@ -22,6 +24,7 @@ from ai_aquarium.social import (
     SocialSystem,
     social_compatibility,
 )
+from ai_aquarium.world import create_agents, create_locations
 
 
 def make_agent(
@@ -136,6 +139,21 @@ def test_social_compatibility_is_symmetric_bounded_and_not_only_similarity() -> 
     assert -1 <= compatible <= 1
     assert compatible == pytest.approx(social_compatibility(second, first))
     assert compatible != social_compatibility(first, opposite)
+
+
+def test_generated_population_compatibility_is_centered_without_forced_sign() -> None:
+    compatibilities = [
+        social_compatibility(first, second)
+        for seed in range(1, 101)
+        for first, second in combinations(
+            create_agents(seed, create_locations()),
+            2,
+        )
+    ]
+
+    assert abs(mean(compatibilities)) < 0.02
+    assert sum(value > 0 for value in compatibilities) > len(compatibilities) * 0.45
+    assert sum(value < 0 for value in compatibilities) > len(compatibilities) * 0.4
 
 
 def test_partner_selection_is_deterministic_and_uses_history_not_only_distance() -> None:

@@ -91,3 +91,4 @@ cd frontend; npm run dev
 21. Affinity is one symmetric pair record keyed by sorted agent IDs and clamped to −100..100. Do not create directional duplicates.
 22. Social memories are typed, bounded per agent, and persisted atomically with agents, relationships, interactions, and events.
 23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Formal friendship, enmity, romance, mood, gossip, groups, and social obligations remain out of scope.
+24. Personality compatibility is centered against the fixed expected-pair baseline before affecting affinity. Preserve that neutral meaning and deterministic pair ordering; memories and cooldowns must not become implicit outcome modifiers.

@@ -70,6 +70,8 @@ async def run(days: int = 30) -> dict[str, object]:
         conversations_by_agent: Counter[str] = Counter()
         conversation_pairs: Counter[str] = Counter()
         partners_by_agent: dict[str, set[str]] = defaultdict(set)
+        conversation_delta_signs: Counter[str] = Counter()
+        social_component_totals: dict[str, float] = defaultdict(float)
         action_switches: Counter[str] = Counter()
         action_time_minutes: Counter[str] = Counter()
         action_time_by_agent: dict[str, Counter[str]] = defaultdict(Counter)
@@ -113,10 +115,12 @@ async def run(days: int = 30) -> dict[str, object]:
         invalid_state_observations = invalid_decision_observations = 0
         committed_action_interruptions = 0
         interruption_transitions: Counter[str] = Counter()
+        social_action_interruptions = 0
         invalid_social_observations = 0
         max_social_action_age = 0.0
         decision_changes: Counter[str] = Counter()
         step_minutes = settings.minutes_per_real_second
+        agents_by_id = {agent.id: agent for agent in engine.agents}
 
         for _ in range(days * 24 * 12):
             snapshot = await engine.step(1)
@@ -162,6 +166,37 @@ async def run(days: int = 30) -> dict[str, object]:
                     conversations_by_agent[second_id] += 1
                     partners_by_agent[first_id].add(second_id)
                     partners_by_agent[second_id].add(first_id)
+                    delta = float(event.metadata["affinity_delta"])
+                    compatibility = float(event.metadata["compatibility"])
+                    affinity_before = float(event.metadata["affinity_before"])
+                    first = agents_by_id[first_id]
+                    second = agents_by_id[second_id]
+                    generosity_tone = (
+                        (
+                            first.personality.generosity
+                            + second.personality.generosity
+                        )
+                        / 2
+                        - 50
+                    ) / 50
+                    sociability_tone = (
+                        (
+                            first.personality.sociability
+                            + second.personality.sociability
+                        )
+                        / 2
+                        - 50
+                    ) / 50
+                    conversation_delta_signs[
+                        "positive" if delta > 0 else "negative" if delta < 0 else "neutral"
+                    ] += 1
+                    social_component_totals["compatibility"] += compatibility * 2
+                    social_component_totals["generosity"] += generosity_tone * 0.5
+                    social_component_totals["sociability"] += sociability_tone * 0.3
+                    social_component_totals["prior_affinity"] += (
+                        affinity_before / 100 * 0.4
+                    )
+                    social_component_totals["observed_delta"] += delta
                 last_sequence = max(last_sequence, event.sequence)
 
             for agent in snapshot.agents:
@@ -223,6 +258,8 @@ async def run(days: int = 30) -> dict[str, object]:
                         not in completed_actions_this_step[agent.id]
                     ):
                         committed_action_interruptions += 1
+                        if previous_action == ActionType.SOCIALIZE:
+                            social_action_interruptions += 1
                         interruption_transitions[
                             f"{previous_action.value}->{agent.current_action.value}"
                         ] += 1
@@ -316,7 +353,6 @@ async def run(days: int = 30) -> dict[str, object]:
         )
         total_decisions = sum(decision_counts.values())
         dominant_choice_share = max(decision_counts.values()) / total_decisions
-        agents_by_id = {agent.id: agent for agent in engine.agents}
         per_agent_metrics = {
             agent_id: {
                 "personality": agents_by_id[agent_id].personality.model_dump(),
@@ -411,6 +447,7 @@ async def run(days: int = 30) -> dict[str, object]:
         ]
         final_relationships = list(engine.social_system.relationships.values())
         affinity_values = [relationship.affinity for relationship in final_relationships]
+        ordered_affinities = sorted(affinity_values)
         total_conversations = sum(conversation_pairs.values())
         busiest_pair_share = (
             max(conversation_pairs.values()) / total_conversations
@@ -467,6 +504,14 @@ async def run(days: int = 30) -> dict[str, object]:
                     for agent_id in sorted(agents_by_id)
                 },
                 "relationship_count": len(final_relationships),
+                "affinity_by_pair": {
+                    f"{relationship.agent_a}:{relationship.agent_b}": relationship.affinity
+                    for relationship in sorted(
+                        final_relationships,
+                        key=lambda item: (item.agent_a, item.agent_b),
+                    )
+                },
+                "affinity_values": ordered_affinities,
                 "affinity_range": [
                     round(min(affinity_values), 2) if affinity_values else 0.0,
                     round(max(affinity_values), 2) if affinity_values else 0.0,
@@ -478,10 +523,22 @@ async def run(days: int = 30) -> dict[str, object]:
                 "neutral_relationships": sum(value == 0 for value in affinity_values),
                 "negative_relationships": sum(value < 0 for value in affinity_values),
                 "busiest_pair_share": round(busiest_pair_share, 4),
+                "conversation_count_range": [
+                    min(conversation_pairs.values()) if conversation_pairs else 0,
+                    max(conversation_pairs.values()) if conversation_pairs else 0,
+                ],
+                "conversation_delta_signs": dict(
+                    sorted(conversation_delta_signs.items())
+                ),
+                "mean_outcome_components": {
+                    name: round(total / total_conversations, 4)
+                    for name, total in sorted(social_component_totals.items())
+                } if total_conversations else {},
                 "active_interactions_at_end": len(
                     engine.social_system.active_interactions
                 ),
                 "max_social_action_age_minutes": round(max_social_action_age, 2),
+                "social_action_interruptions": social_action_interruptions,
                 "invalid_social_observations": invalid_social_observations,
             },
             "behavior": {
@@ -489,6 +546,19 @@ async def run(days: int = 30) -> dict[str, object]:
                 "max_action_switches_per_agent": max(action_switches.values()),
                 "committed_action_interruptions": committed_action_interruptions,
                 "max_timed_action_age_minutes": round(max_timed_action_age, 2),
+                "agents_without_core_completion": [
+                    agent.id
+                    for agent in engine.agents
+                    if any(
+                        completions_by_agent[agent.id][event_type.value] == 0
+                        for event_type in (
+                            EventType.EATING_FINISHED,
+                            EventType.SLEEP_FINISHED,
+                            EventType.WORK_FINISHED,
+                            EventType.CONVERSATION_FINISHED,
+                        )
+                    )
+                ],
                 "per_agent_action_time_minutes": {
                     agent_id: dict(sorted(counts.items()))
                     for agent_id, counts in sorted(action_time_by_agent.items())
@@ -542,6 +612,8 @@ async def run(days: int = 30) -> dict[str, object]:
             raise RuntimeError("not every agent completed a social conversation")
         if invalid_social_observations:
             raise RuntimeError("an inconsistent social reservation was observed")
+        if social_action_interruptions:
+            raise RuntimeError("a social action was interrupted")
         if max_social_action_age >= 12 * 60:
             raise RuntimeError("an agent appears stuck in a social interaction")
         if (
