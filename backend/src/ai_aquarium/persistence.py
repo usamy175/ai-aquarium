@@ -12,9 +12,12 @@ from ai_aquarium.domain import (
     ActionType,
     AgentState,
     EventType,
+    Personality,
+    PersonalityTrait,
     WorldEvent,
     WorldTime,
 )
+from ai_aquarium.personality import generate_personalities
 
 
 class Base(DeclarativeBase):
@@ -50,6 +53,11 @@ class AgentRow(Base):
     energy: Mapped[float] = mapped_column(Float, nullable=False, default=80.0)
     money_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=7_200)
     food_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sociability: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    ambition: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    responsibility: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    impulsivity: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    generosity: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     profession: Mapped[str] = mapped_column(String(80), nullable=False, default="Funcionário")
     workplace_id: Mapped[str] = mapped_column(
         String(40), nullable=False, default="workplace"
@@ -131,7 +139,7 @@ class WorldRepository:
         self._migrate_agent_state()
 
     def _migrate_agent_state(self) -> None:
-        """Apply additive Milestone 2 columns to existing SQLite worlds."""
+        """Apply additive agent-state columns to existing SQLite worlds."""
 
         if self._engine.dialect.name != "sqlite":
             return
@@ -143,6 +151,11 @@ class WorldRepository:
                 f"INTEGER NOT NULL DEFAULT {self._initial_money_cents}"
             ),
             "food_units": f"INTEGER NOT NULL DEFAULT {self._initial_food_units}",
+            "sociability": "INTEGER NOT NULL DEFAULT 50",
+            "ambition": "INTEGER NOT NULL DEFAULT 50",
+            "responsibility": "INTEGER NOT NULL DEFAULT 50",
+            "impulsivity": "INTEGER NOT NULL DEFAULT 50",
+            "generosity": "INTEGER NOT NULL DEFAULT 50",
             "profession": "VARCHAR(80) NOT NULL DEFAULT 'Funcionário'",
             "workplace_id": "VARCHAR(40) NOT NULL DEFAULT 'workplace'",
             "work_start_minute": (
@@ -160,12 +173,39 @@ class WorldRepository:
             "action_progress": "FLOAT NOT NULL DEFAULT 0.0",
             "action_effect_applied": "BOOLEAN NOT NULL DEFAULT 0",
         }
+        personality_columns = {trait.value for trait in PersonalityTrait}
+        missing_personality_columns = sorted(personality_columns - columns)
         with self._engine.begin() as connection:
             for name, definition in additions.items():
                 if name not in columns:
                     connection.exec_driver_sql(
                         f"ALTER TABLE agents ADD COLUMN {name} {definition}"
                     )
+            if missing_personality_columns:
+                seed = connection.exec_driver_sql(
+                    "SELECT seed FROM world_state WHERE id = 1"
+                ).scalar_one_or_none()
+                agent_ids = [
+                    row[0]
+                    for row in connection.exec_driver_sql(
+                        "SELECT id FROM agents ORDER BY id"
+                    ).fetchall()
+                ]
+                if seed is not None and agent_ids:
+                    personalities = generate_personalities(int(seed), agent_ids)
+                    assignments = ", ".join(
+                        f"{name} = ?" for name in missing_personality_columns
+                    )
+                    for agent_id in agent_ids:
+                        profile = personalities[agent_id]
+                        values = tuple(
+                            getattr(profile, name)
+                            for name in missing_personality_columns
+                        )
+                        connection.exec_driver_sql(
+                            f"UPDATE agents SET {assignments} WHERE id = ?",
+                            (*values, agent_id),
+                        )
             connection.exec_driver_sql("PRAGMA optimize")
 
     def load(self, recent_event_limit: int = 80) -> PersistedWorld | None:
@@ -241,6 +281,11 @@ class WorldRepository:
         row.energy = agent.energy
         row.money_cents = agent.money_cents
         row.food_units = agent.food_units
+        row.sociability = agent.personality.sociability
+        row.ambition = agent.personality.ambition
+        row.responsibility = agent.personality.responsibility
+        row.impulsivity = agent.personality.impulsivity
+        row.generosity = agent.personality.generosity
         row.profession = agent.profession
         row.workplace_id = agent.workplace_id
         row.work_start_minute = agent.work_start_minute
@@ -276,6 +321,13 @@ class WorldRepository:
             energy=row.energy,
             money_cents=row.money_cents,
             food_units=row.food_units,
+            personality=Personality(
+                sociability=row.sociability,
+                ambition=row.ambition,
+                responsibility=row.responsibility,
+                impulsivity=row.impulsivity,
+                generosity=row.generosity,
+            ),
             profession=row.profession,
             workplace_id=row.workplace_id,
             work_start_minute=row.work_start_minute,

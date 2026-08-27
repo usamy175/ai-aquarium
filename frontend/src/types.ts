@@ -2,6 +2,12 @@ export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 export type LocationKind = 'HOME' | 'WORKPLACE' | 'MARKET' | 'BANK' | 'PARK';
 export type ActionType = 'WANDER' | 'WORK' | 'BUY_FOOD' | 'EAT' | 'REST' | 'SLEEP';
 export type ActionStatus = 'MOVING_TO_TARGET' | 'WAITING_TO_START' | 'IN_PROGRESS';
+export type PersonalityTrait =
+  | 'sociability'
+  | 'ambition'
+  | 'responsibility'
+  | 'impulsivity'
+  | 'generosity';
 export type DecisionUnavailableReason =
   | 'NO_FOOD'
   | 'FOOD_ALREADY_AVAILABLE'
@@ -17,9 +23,26 @@ export interface DecisionConsideration {
 export interface ActionDecisionEvaluation {
   action: ActionType;
   available: boolean;
+  base_score: number | null;
   score: number | null;
   considerations: DecisionConsideration[];
+  personality_modifiers: PersonalityModifier[];
+  personality_adjustment: number;
+  personality_scale: number;
   unavailable_reason: DecisionUnavailableReason | null;
+}
+
+export interface PersonalityModifier {
+  trait: PersonalityTrait;
+  effect: number;
+}
+
+export interface Personality {
+  sociability: number;
+  ambition: number;
+  responsibility: number;
+  impulsivity: number;
+  generosity: number;
 }
 
 export interface DecisionEvaluation {
@@ -77,6 +100,7 @@ export interface AgentState {
   action_duration_minutes: number | null;
   action_progress: number;
   action_effect_applied: boolean;
+  personality: Personality;
   last_decision: DecisionEvaluation | null;
 }
 

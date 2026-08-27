@@ -2,6 +2,7 @@ import hashlib
 import random
 
 from ai_aquarium.domain import AgentState, Location, LocationKind
+from ai_aquarium.personality import generate_personalities
 
 MAP_WIDTH = 960
 MAP_HEIGHT = 640
@@ -170,9 +171,11 @@ def create_agents(
 ) -> list[AgentState]:
     rng = random.Random(seed)
     homes = [location for location in locations if location.kind == LocationKind.HOME]
+    agent_ids = [f"agent-{index + 1:02d}" for index in range(len(AGENT_NAMES))]
+    personalities = generate_personalities(seed, agent_ids)
     agents: list[AgentState] = []
     for index, name in enumerate(AGENT_NAMES):
-        agent_id = f"agent-{index + 1:02d}"
+        agent_id = agent_ids[index]
         home = homes[index % len(homes)]
         x, y = point_inside(home, seed, agent_id, 0)
         agent = AgentState(
@@ -191,6 +194,7 @@ def create_agents(
             energy=rng.uniform(70, 95),
             money_cents=initial_money_cents,
             food_units=initial_food_units,
+            personality=personalities[agent_id],
             profession=PROFESSIONS[index % len(PROFESSIONS)],
             workplace_id="workplace",
             work_start_minute=work_start_minute,

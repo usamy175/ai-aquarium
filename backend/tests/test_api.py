@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
     try:
         with TestClient(app) as client:
             health = client.get("/api/health")
+            time.sleep(0.25)
             world = client.get("/api/world")
             with client.websocket_connect("/ws") as websocket:
                 websocket_world = websocket.receive_json()["data"]
@@ -39,8 +41,28 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
             "action_duration_minutes",
             "action_progress",
             "action_effect_applied",
+            "personality",
+            "last_decision",
         }
         assert action_fields.issubset(world.json()["agents"][0])
         assert action_fields.issubset(websocket_world["agents"][0])
+        personality_fields = {
+            "sociability",
+            "ambition",
+            "responsibility",
+            "impulsivity",
+            "generosity",
+        }
+        assert personality_fields == set(world.json()["agents"][0]["personality"])
+        evaluation = world.json()["agents"][0]["last_decision"]
+        assert evaluation is not None
+        candidate = evaluation["actions"][0]
+        assert {
+            "base_score",
+            "score",
+            "personality_modifiers",
+            "personality_adjustment",
+            "personality_scale",
+        }.issubset(candidate)
     finally:
         os.environ.pop("AQUARIUM_DATABASE_URL", None)

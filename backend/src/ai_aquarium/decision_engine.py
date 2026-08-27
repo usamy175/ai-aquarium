@@ -10,6 +10,7 @@ from ai_aquarium.domain import (
     DecisionUnavailableReason,
     WorldTime,
 )
+from ai_aquarium.personality import PersonalityInfluence
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class DecisionContext:
     work_available: bool
     work_urgency: float
     food_package_price_cents: int
+    decision_seed: int = 0
 
 
 class UtilityCandidate(Protocol):
@@ -74,8 +76,10 @@ def available_evaluation(
     return ActionDecisionEvaluation(
         action=action,
         available=True,
+        base_score=clamp(score),
         score=clamp(score),
         considerations=considerations,
+        personality_scale=1.0,
     )
 
 
@@ -305,6 +309,7 @@ class UtilityDecisionEngine:
 
     def __init__(self, parameters: UtilityParameters | None = None) -> None:
         self.parameters = parameters or UtilityParameters()
+        self.personality_influence = PersonalityInfluence()
         self.candidates: tuple[UtilityCandidate, ...] = (
             SleepCandidate(),
             EatCandidate(),
@@ -317,10 +322,17 @@ class UtilityDecisionEngine:
     def evaluate(
         self, agent: AgentState, context: DecisionContext
     ) -> DecisionEvaluation:
-        evaluations = [
+        base_evaluations = [
             candidate.evaluate(agent, context, self.parameters)
             for candidate in self.candidates
         ]
+        evaluations = self.personality_influence.apply(
+            agent,
+            base_evaluations,
+            decision_seed=context.decision_seed,
+            total_minutes=context.world_time.total_minutes,
+            work_available=context.work_available,
+        )
         available = [evaluation for evaluation in evaluations if evaluation.available]
         if not available:
             raise RuntimeError("Utility AI has no available action candidate")

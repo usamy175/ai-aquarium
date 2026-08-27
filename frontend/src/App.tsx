@@ -5,6 +5,7 @@ import type {
   AgentState,
   ConnectionStatus,
   DecisionUnavailableReason,
+  PersonalityTrait,
   WorldEvent,
   WorldTime,
 } from './types';
@@ -52,6 +53,20 @@ const considerationLabels: Record<string, string> = {
   schedule_free: 'agenda livre',
   fallback: 'base',
 };
+
+const personalityLabels: Record<PersonalityTrait, string> = {
+  sociability: 'Sociabilidade',
+  ambition: 'Ambição',
+  responsibility: 'Responsabilidade',
+  impulsivity: 'Impulsividade',
+  generosity: 'Generosidade',
+};
+
+function formatSignedPercent(value: number): string {
+  const percentage = value * 100;
+  const formatted = Math.abs(percentage).toFixed(1).replace('.', ',');
+  return `${percentage >= 0 ? '+' : '−'}${formatted}%`;
+}
 
 function formatTime(time: WorldTime): string {
   return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
@@ -189,7 +204,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo observável · v0.2</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo observável · v0.3</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -210,7 +225,7 @@ export default function App() {
         <aside className="sidebar">
           <section className="resident-card">
             <div className="section-title">
-              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M2D</span>
+              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M3A</span>
             </div>
             {selectedAgent ? (
               <div className="resident-details">
@@ -262,6 +277,22 @@ export default function App() {
                   <span>Horário <strong>{formatMinuteOfDay(selectedAgent.work_start_minute)}–{formatMinuteOfDay(selectedAgent.work_end_minute)}</strong></span>
                   <span>Salário <strong>{formatMoney(selectedAgent.salary_cents)}/jornada</strong></span>
                 </div>
+                <div className="personality-box" aria-label="Personalidade do morador">
+                  <div className="personality-heading">
+                    <span>Personalidade</span><small>perfil persistente</small>
+                  </div>
+                  {selectedAgent.personality ? (
+                    <div className="personality-grid">
+                      {(Object.entries(selectedAgent.personality) as [PersonalityTrait, number][]).map(([trait, value]) => (
+                        <div className="trait-item" key={trait}>
+                          <span>{personalityLabels[trait]}</span>
+                          <div><i style={{ width: `${value}%` }} /></div>
+                          <strong>{value}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <p>Perfil aguardando sincronização.</p>}
+                </div>
                 <div className="decision-panel" aria-label="Avaliação da Utility AI">
                   <div className="decision-title">
                     <div><span>Utility AI</span><strong>Como a ação foi escolhida</strong></div>
@@ -276,6 +307,10 @@ export default function App() {
                         })
                         .map((candidate) => {
                           const chosen = candidate.action === selectedAgent.last_decision?.chosen_action;
+                          const baseScore = candidate.base_score ?? candidate.score;
+                          const personalityAdjustment = candidate.personality_adjustment ?? 0;
+                          const personalityModifiers = candidate.personality_modifiers ?? [];
+                          const personalityScale = candidate.personality_scale ?? 1;
                           return (
                             <article
                               className={`decision-item${chosen ? ' chosen' : ''}${candidate.available ? '' : ' unavailable'}`}
@@ -290,6 +325,29 @@ export default function App() {
                               </div>
                               {candidate.score !== null && (
                                 <div className="decision-score"><span style={{ width: `${candidate.score * 100}%` }} /></div>
+                              )}
+                              {baseScore !== null && candidate.score !== null && (
+                                <div className="decision-breakdown">
+                                  <span>Base {Math.round(baseScore * 100)}%</span>
+                                  <span className={personalityAdjustment >= 0 ? 'positive' : 'negative'}>
+                                    Personalidade {formatSignedPercent(personalityAdjustment)}
+                                  </span>
+                                  <strong>Final {Math.round(candidate.score * 100)}%</strong>
+                                </div>
+                              )}
+                              {personalityModifiers.length > 0 && (
+                                <div className="modifier-list">
+                                  {personalityModifiers.map((modifier, index) => (
+                                    <span key={`${modifier.trait}-${index}`}>
+                                      {personalityLabels[modifier.trait]} {formatSignedPercent(modifier.effect)}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {candidate.available && personalityScale < 1 && (
+                                <small className="survival-note">
+                                  Influência reduzida pelas necessidades urgentes ({Math.round(personalityScale * 100)}%)
+                                </small>
                               )}
                               <small>
                                 {candidate.unavailable_reason

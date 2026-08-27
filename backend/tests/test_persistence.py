@@ -5,6 +5,7 @@ from ai_aquarium.clock import WorldClock
 from ai_aquarium.domain import EventType
 from ai_aquarium.events import EventFactory
 from ai_aquarium.persistence import WorldRepository
+from ai_aquarium.personality import generate_personalities
 from ai_aquarium.world import create_agents, create_locations
 
 
@@ -89,6 +90,11 @@ def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
         "action_duration_minutes",
         "action_progress",
         "action_effect_applied",
+        "sociability",
+        "ambition",
+        "responsibility",
+        "impulsivity",
+        "generosity",
     }.issubset(columns)
 
 
@@ -145,3 +151,74 @@ def test_legacy_resource_defaults_are_configurable(tmp_path: Path) -> None:
     ).fetchone()
     migrated.close()
     assert resources == (8_765, 2, 9 * 60, 17 * 60, 1_800, 0)
+
+
+def test_legacy_agents_receive_seeded_personalities_on_migration(
+    tmp_path: Path,
+) -> None:
+    database_path = tmp_path / "legacy-personality.db"
+    connection = sqlite3.connect(database_path)
+    connection.execute(
+        """
+        CREATE TABLE world_state (
+            id INTEGER PRIMARY KEY,
+            seed INTEGER NOT NULL,
+            total_minutes FLOAT NOT NULL,
+            event_sequence INTEGER NOT NULL
+        )
+        """
+    )
+    connection.execute("INSERT INTO world_state VALUES (1, 77, 0, 0)")
+    connection.execute(
+        """
+        CREATE TABLE agents (
+            id VARCHAR(40) PRIMARY KEY,
+            name VARCHAR(80) NOT NULL,
+            age INTEGER NOT NULL,
+            x FLOAT NOT NULL,
+            y FLOAT NOT NULL,
+            target_x FLOAT NOT NULL,
+            target_y FLOAT NOT NULL,
+            speed FLOAT NOT NULL,
+            color VARCHAR(16) NOT NULL,
+            activity VARCHAR(160) NOT NULL,
+            destination_id VARCHAR(40),
+            home_id VARCHAR(40) NOT NULL,
+            journey_index INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    for agent_id in ["agent-03", "agent-01", "agent-02"]:
+        connection.execute(
+            """
+            INSERT INTO agents VALUES (?, ?, 30, 1, 1, 1, 1, 25, '#fff',
+                                       'Parado', NULL, 'home-1', 0)
+            """,
+            (agent_id, agent_id),
+        )
+    connection.commit()
+    connection.close()
+
+    repository = WorldRepository(f"sqlite:///{database_path.as_posix()}")
+    repository.close()
+
+    migrated = sqlite3.connect(database_path)
+    rows = migrated.execute(
+        """
+        SELECT id, sociability, ambition, responsibility, impulsivity, generosity
+        FROM agents ORDER BY id
+        """
+    ).fetchall()
+    migrated.close()
+    expected = generate_personalities(77, [row[0] for row in rows])
+    assert rows == [
+        (
+            agent_id,
+            expected[agent_id].sociability,
+            expected[agent_id].ambition,
+            expected[agent_id].responsibility,
+            expected[agent_id].impulsivity,
+            expected[agent_id].generosity,
+        )
+        for agent_id, *_ in rows
+    ]

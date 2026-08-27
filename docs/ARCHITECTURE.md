@@ -12,7 +12,7 @@ Browser (React + Phaser)
         ▼
 FastAPI transport ──► SimulationEngine ──► World clock
                            │   │
-                           │   ├──────────► Utility AI → action lifecycle
+                           │   ├──────────► Utility AI → personality influence → action lifecycle
                            │   └──────────► Structured events
                            ▼
                     SQLAlchemy repository
@@ -48,15 +48,24 @@ Milestone 2D implements this flow:
 
 ```text
 Agent state + world time + resource/work availability
-                       → Utility candidates → normalized considerations
+                       → Utility candidates → normalized base scores
+                       → bounded personality modifiers → final scores
                        → DecisionEvaluation → chosen ActionType
                        → ActionExecutor → AgentResourceService / EmploymentService
                        → SimulationEngine → structured events
 ```
 
-`UtilityDecisionEngine` evaluates one small candidate object for each existing action: `WANDER`, `EAT`, `BUY_FOOD`, `REST`, `SLEEP`, and `WORK`. Candidates first report explicit availability; impossible eating, buying, or working carries a typed reason and cannot win. Available candidates combine multiple continuous 0–1 considerations with centralized weights and thresholds. The final score is a normalized weighted mean. Stable candidate order resolves exact ties, so equal state and seed produce equal decisions.
+`UtilityDecisionEngine` evaluates one small candidate object for each existing action: `WANDER`, `EAT`, `BUY_FOOD`, `REST`, `SLEEP`, and `WORK`. Candidates first report explicit availability; impossible eating, buying, or working carries a typed reason and cannot win. Available candidates combine multiple continuous 0–1 considerations with centralized weights and thresholds to produce a normalized base score. `PersonalityInfluence` then applies bounded per-trait modifiers and clamps the final score to 0–1. Stable candidate order resolves exact ties, so equal state, seed, personality, and simulated minute produce equal decisions.
 
-The decision layer is pure: it neither mutates the agent nor executes effects, movement, purchases, or salary. `SimulationEngine` provides the context, stores only the latest `DecisionEvaluation` on the agent snapshot, and passes the chosen action to the existing execution path. The evaluation exposes every candidate, its score, considerations, availability, reason, and chosen action. It is deliberately transient: SQLite does not retain a decision history and no per-tick decision events are emitted.
+The decision layer is pure: it neither mutates the agent nor executes effects, movement, purchases, or salary. `SimulationEngine` provides the context, stores only the latest `DecisionEvaluation` on the agent snapshot, and passes the chosen action to the existing execution path. The evaluation exposes every candidate, its base score, considerations, personality modifiers, survival scale, final score, availability, reason, and chosen action. It is deliberately transient: SQLite does not retain a decision history and no per-tick decision events are emitted.
+
+### Personality
+
+Each `AgentState` owns a frozen `Personality` with integer `sociability`, `ambition`, `responsibility`, `impulsivity`, and `generosity` traits, each constrained to 0–100. `generate_personalities` derives moderately stratified profiles from the configured world seed, stable agent IDs, and SHA-256-derived local random seeds. Generation is independent of input order and does not consume the movement sequence, so adding the model does not make initialization depend on process randomness.
+
+Milestone 3A activates only traits that have semantics in the existing six actions. Responsibility and ambition adjust work; responsibility applies a smaller maintenance modifier to eating, buying, rest, and sleep and discourages wandering during the work window. Impulsivity adds a small deterministic signal only to candidates within a narrow margin of the best base score. Sociability and generosity are stored and transported but intentionally have no score effect until later social actions exist.
+
+Personality is subordinate to survival. A smooth pressure scale reduces all modifiers as hunger approaches 95 or energy approaches 10 and sets them to zero at the critical boundary. Base Utility AI scores and availability never change, committed actions remain non-interruptible, and all final modifiers remain visible at the transport boundary. This lets tests compare the same state under different profiles without hiding the underlying decision.
 
 `ActionExecutor` owns mutually exclusive action lifecycle, simulated-time duration, progress, need recovery, and start/finish transitions. `WANDER` is movement-backed and indefinite. `BUY_FOOD` takes 10 simulated minutes after reaching the market, `EAT` lasts 20, `REST` 60, and `SLEEP` 420. `WORK` travels to the assigned workplace, can enter `WAITING_TO_START` after an early arrival, and then runs until that day's configured shift end. Late arrivals work only the remaining scheduled duration. No salary is paid for an abandoned or incomplete shift.
 
@@ -91,7 +100,7 @@ Low-resource events are emitted only when a mutation crosses the configured thre
 
 The repository maps domain snapshots to SQLAlchemy tables. World state, agents, needs, and events are persisted in one transaction. Static locations are regenerated from the seed/versioned map definition; mutable agent state and the event sequence are stored. Deterministic per-agent journey generation avoids requiring a serialized random-number-generator object.
 
-Milestone 2 uses additive startup migrations for existing SQLite worlds. In addition to needs, resources, and action lifecycle fields, each agent persists its employment assignment, schedule, salary, current shift day, and last paid day. Migration defaults are configurable so older worlds receive a valid job without resetting their existing state. Fresh databases receive the complete SQLAlchemy schema. On load, `ActionExecutor.normalize_persisted_state` preserves valid commute, waiting, and in-progress work phases while repairing impossible partial states. `last_decision` is intentionally not mapped to SQLite; after restart, an in-progress action resumes and a fresh evaluation appears when the agent is free again.
+Startup uses additive migrations for existing SQLite worlds. In addition to Milestone 2 needs, resources, action lifecycle, and employment fields, Milestone 3A adds five non-null personality columns. Existing populated worlds are deterministically backfilled from their stored seed and agent IDs; existing columns are preserved when a partially migrated schema is encountered. Fresh databases receive the complete SQLAlchemy schema. On load, `ActionExecutor.normalize_persisted_state` preserves valid commute, waiting, and in-progress work phases while repairing impossible partial states. `last_decision` remains intentionally transient; durable personality is restored before a fresh evaluation occurs.
 
 ### API
 
@@ -99,7 +108,7 @@ FastAPI routes only query the engine and serialize results. The WebSocket endpoi
 
 ### Frontend
 
-React owns dashboard layout, connection state, clock, event feed, and the selected-agent Utility AI debug panel. The panel sorts the latest server-provided candidates, highlights the chosen action, and explains unavailable actions in Portuguese; it does not recalculate scores. Phaser owns canvas lifecycle and rendering. `AquariumScene` reconciles sprites against server snapshots and interpolates toward authoritative coordinates. It never advances agents independently.
+React owns dashboard layout, connection state, clock, event feed, and the selected-agent Utility AI debug panel. The panel renders the five server-provided traits, sorts candidates, highlights the chosen action, and presents base score → per-trait modifier → final score plus unavailable reasons in Portuguese; it does not recalculate scores. Phaser owns canvas lifecycle and rendering. `AquariumScene` reconciles sprites against server snapshots and interpolates toward authoritative coordinates. It never advances agents independently.
 
 ## Configuration
 

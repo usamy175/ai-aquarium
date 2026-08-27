@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import math
 import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -17,6 +18,30 @@ def average_scores(totals: dict[str, float], counts: Counter[str]) -> dict[str, 
         for action, total in sorted(totals.items())
         if counts[action]
     }
+
+
+def pearson(values: list[tuple[float, float]]) -> float | None:
+    if len(values) < 2:
+        return None
+    x_mean = sum(x for x, _ in values) / len(values)
+    y_mean = sum(y for _, y in values) / len(values)
+    numerator = sum((x - x_mean) * (y - y_mean) for x, y in values)
+    x_variance = sum((x - x_mean) ** 2 for x, _ in values)
+    y_variance = sum((y - y_mean) ** 2 for _, y in values)
+    denominator = math.sqrt(x_variance * y_variance)
+    return round(numerator / denominator, 4) if denominator else None
+
+
+def normalized_entropy(counts: Counter[str]) -> float:
+    total = sum(counts.values())
+    if not total:
+        return 0.0
+    entropy = -sum(
+        (count / total) * math.log(count / total)
+        for count in counts.values()
+        if count
+    )
+    return round(entropy / math.log(len(ActionType)), 4)
 
 
 async def run(days: int = 30) -> dict[str, object]:
@@ -39,6 +64,18 @@ async def run(days: int = 30) -> dict[str, object]:
         decisions_by_agent: dict[str, Counter[str]] = defaultdict(Counter)
         decision_score_totals: dict[str, float] = defaultdict(float)
         decision_score_counts: Counter[str] = Counter()
+        chosen_base_score_totals: Counter[str] = Counter()
+        chosen_final_score_totals: Counter[str] = Counter()
+        chosen_adjustment_totals: Counter[str] = Counter()
+        chosen_adjustment_absolute_totals: Counter[str] = Counter()
+        personality_modifier_counts: Counter[str] = Counter()
+        hunger_totals: Counter[str] = Counter()
+        energy_totals: Counter[str] = Counter()
+        need_observations: Counter[str] = Counter()
+        min_hunger_by_agent = {agent.id: 100.0 for agent in engine.agents}
+        max_hunger_by_agent = {agent.id: 0.0 for agent in engine.agents}
+        min_energy_by_agent = {agent.id: 100.0 for agent in engine.agents}
+        max_energy_by_agent = {agent.id: 0.0 for agent in engine.agents}
         unavailable_counts: Counter[str] = Counter()
         previous_actions = {agent.id: agent.current_action for agent in engine.agents}
         previous_decisions: dict[str, ActionType | None] = {
@@ -85,6 +122,7 @@ async def run(days: int = 30) -> dict[str, object]:
                         duplicate_salary_payments += 1
                     paid_work_days.add(payment_key)
                 if event.agent_ids and event.type in {
+                    EventType.FOOD_PURCHASED,
                     EventType.EATING_FINISHED,
                     EventType.REST_FINISHED,
                     EventType.SLEEP_FINISHED,
@@ -105,6 +143,21 @@ async def run(days: int = 30) -> dict[str, object]:
                 min_energy, max_energy = (
                     min(min_energy, agent.energy),
                     max(max_energy, agent.energy),
+                )
+                hunger_totals[agent.id] += agent.hunger
+                energy_totals[agent.id] += agent.energy
+                need_observations[agent.id] += 1
+                min_hunger_by_agent[agent.id] = min(
+                    min_hunger_by_agent[agent.id], agent.hunger
+                )
+                max_hunger_by_agent[agent.id] = max(
+                    max_hunger_by_agent[agent.id], agent.hunger
+                )
+                min_energy_by_agent[agent.id] = min(
+                    min_energy_by_agent[agent.id], agent.energy
+                )
+                max_energy_by_agent[agent.id] = max(
+                    max_energy_by_agent[agent.id], agent.energy
                 )
                 minimum_money_cents = min(minimum_money_cents, agent.money_cents)
                 maximum_money_cents = max(maximum_money_cents, agent.money_cents)
@@ -156,11 +209,31 @@ async def run(days: int = 30) -> dict[str, object]:
                     previous_decisions[agent.id] = evaluation.chosen_action
                     for candidate in evaluation.actions:
                         if candidate.available:
-                            if candidate.score is None:
+                            if candidate.base_score is None or candidate.score is None:
                                 invalid_decision_observations += 1
                             else:
                                 decision_score_totals[candidate.action.value] += candidate.score
                                 decision_score_counts[candidate.action.value] += 1
+                                modifier_sum = sum(
+                                    modifier.effect
+                                    for modifier in candidate.personality_modifiers
+                                )
+                                expected_score = max(
+                                    0.0,
+                                    min(
+                                        1.0,
+                                        candidate.base_score
+                                        + candidate.personality_adjustment,
+                                    ),
+                                )
+                                if (
+                                    abs(modifier_sum - candidate.personality_adjustment)
+                                    > 1e-9
+                                    or abs(expected_score - candidate.score) > 1e-9
+                                ):
+                                    invalid_decision_observations += 1
+                                for modifier in candidate.personality_modifiers:
+                                    personality_modifier_counts[modifier.trait.value] += 1
                         else:
                             reason = candidate.unavailable_reason
                             if candidate.score is not None or reason is None:
@@ -174,6 +247,15 @@ async def run(days: int = 30) -> dict[str, object]:
                     )
                     if not selected.available:
                         invalid_decision_observations += 1
+                    elif selected.base_score is not None and selected.score is not None:
+                        chosen_base_score_totals[agent.id] += selected.base_score
+                        chosen_final_score_totals[agent.id] += selected.score
+                        chosen_adjustment_totals[agent.id] += (
+                            selected.personality_adjustment
+                        )
+                        chosen_adjustment_absolute_totals[agent.id] += abs(
+                            selected.personality_adjustment
+                        )
 
         eating_agents = sum(
             counts[EventType.EATING_FINISHED.value] > 0 for counts in completions_by_agent.values()
@@ -186,6 +268,90 @@ async def run(days: int = 30) -> dict[str, object]:
         )
         total_decisions = sum(decision_counts.values())
         dominant_choice_share = max(decision_counts.values()) / total_decisions
+        agents_by_id = {agent.id: agent for agent in engine.agents}
+        per_agent_metrics = {
+            agent_id: {
+                "personality": agents_by_id[agent_id].personality.model_dump(),
+                "choices": dict(sorted(decisions_by_agent[agent_id].items())),
+                "choice_entropy": normalized_entropy(decisions_by_agent[agent_id]),
+                "decision_changes": decision_changes[agent_id],
+                "completed_work_shifts": completions_by_agent[agent_id][
+                    EventType.WORK_FINISHED.value
+                ],
+                "completed_food_purchases": completions_by_agent[agent_id][
+                    EventType.FOOD_PURCHASED.value
+                ],
+                "average_chosen_base_score": round(
+                    chosen_base_score_totals[agent_id]
+                    / sum(decisions_by_agent[agent_id].values()),
+                    4,
+                ),
+                "average_chosen_final_score": round(
+                    chosen_final_score_totals[agent_id]
+                    / sum(decisions_by_agent[agent_id].values()),
+                    4,
+                ),
+                "average_personality_adjustment": round(
+                    chosen_adjustment_totals[agent_id]
+                    / sum(decisions_by_agent[agent_id].values()),
+                    5,
+                ),
+                "average_absolute_personality_adjustment": round(
+                    chosen_adjustment_absolute_totals[agent_id]
+                    / sum(decisions_by_agent[agent_id].values()),
+                    5,
+                ),
+                "needs": {
+                    "average_hunger": round(
+                        hunger_totals[agent_id] / need_observations[agent_id], 2
+                    ),
+                    "hunger_range": [
+                        round(min_hunger_by_agent[agent_id], 2),
+                        round(max_hunger_by_agent[agent_id], 2),
+                    ],
+                    "average_energy": round(
+                        energy_totals[agent_id] / need_observations[agent_id], 2
+                    ),
+                    "energy_range": [
+                        round(min_energy_by_agent[agent_id], 2),
+                        round(max_energy_by_agent[agent_id], 2),
+                    ],
+                },
+                "final_money_cents": agents_by_id[agent_id].money_cents,
+                "final_food_units": agents_by_id[agent_id].food_units,
+            }
+            for agent_id in sorted(agents_by_id)
+        }
+        work_attendance = [
+            (
+                float(agents_by_id[agent_id].personality.responsibility),
+                float(completions_by_agent[agent_id][EventType.WORK_FINISHED.value]),
+            )
+            for agent_id in sorted(agents_by_id)
+        ]
+        ambition_attendance = [
+            (
+                float(agents_by_id[agent_id].personality.ambition),
+                float(completions_by_agent[agent_id][EventType.WORK_FINISHED.value]),
+            )
+            for agent_id in sorted(agents_by_id)
+        ]
+        impulsivity_changes = [
+            (
+                float(agents_by_id[agent_id].personality.impulsivity),
+                decision_changes[agent_id]
+                / sum(decisions_by_agent[agent_id].values())
+                * 1_000,
+            )
+            for agent_id in sorted(agents_by_id)
+        ]
+        impulsivity_variety = [
+            (
+                float(agents_by_id[agent_id].personality.impulsivity),
+                normalized_entropy(decisions_by_agent[agent_id]),
+            )
+            for agent_id in sorted(agents_by_id)
+        ]
         summary: dict[str, object] = {
             "simulated_days": days,
             "agents": len(engine.agents),
@@ -204,6 +370,24 @@ async def run(days: int = 30) -> dict[str, object]:
                 "per_agent_choices": {
                     agent_id: dict(sorted(counts.items()))
                     for agent_id, counts in sorted(decisions_by_agent.items())
+                },
+                "personality_modifier_counts": dict(
+                    sorted(personality_modifier_counts.items())
+                ),
+                "per_agent_metrics": per_agent_metrics,
+                "personality_correlations": {
+                    "responsibility_vs_completed_work_shifts": pearson(
+                        work_attendance
+                    ),
+                    "ambition_vs_completed_work_shifts": pearson(
+                        ambition_attendance
+                    ),
+                    "impulsivity_vs_decision_changes_per_1000": pearson(
+                        impulsivity_changes
+                    ),
+                    "impulsivity_vs_choice_entropy": pearson(
+                        impulsivity_variety
+                    ),
                 },
             },
             "behavior": {
@@ -302,9 +486,50 @@ async def run(days: int = 30) -> dict[str, object]:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Validate a long AI Aquarium run")
     parser.add_argument("--days", type=int, default=30)
+    parser.add_argument(
+        "--compact",
+        action="store_true",
+        help="Print systemic results and compact per-agent personality metrics",
+    )
     return parser.parse_args()
+
+
+def compact_summary(summary: dict[str, object]) -> dict[str, object]:
+    utility = summary["utility_ai"]
+    assert isinstance(utility, dict)
+    metrics = utility["per_agent_metrics"]
+    assert isinstance(metrics, dict)
+    return {
+        "simulated_days": summary["simulated_days"],
+        "event_counts": summary["event_counts"],
+        "chosen_actions": utility["chosen_actions"],
+        "personality_modifier_counts": utility["personality_modifier_counts"],
+        "personality_correlations": utility["personality_correlations"],
+        "per_agent": {
+            agent_id: {
+                "personality": values["personality"],
+                "choices": values["choices"],
+                "choice_entropy": values["choice_entropy"],
+                "decision_changes": values["decision_changes"],
+                "completed_work_shifts": values["completed_work_shifts"],
+                "completed_food_purchases": values["completed_food_purchases"],
+                "average_absolute_personality_adjustment": values[
+                    "average_absolute_personality_adjustment"
+                ],
+                "needs": values["needs"],
+                "final_money_cents": values["final_money_cents"],
+            }
+            for agent_id, values in metrics.items()
+        },
+        "needs": summary["needs"],
+        "resource_totals": summary["resource_totals"],
+        "behavior": summary["behavior"],
+    }
 
 
 if __name__ == "__main__":
     arguments = parse_args()
-    print(json.dumps(asyncio.run(run(arguments.days)), ensure_ascii=False, indent=2))
+    result = asyncio.run(run(arguments.days))
+    if arguments.compact:
+        result = compact_summary(result)
+    print(json.dumps(result, ensure_ascii=False, indent=2))

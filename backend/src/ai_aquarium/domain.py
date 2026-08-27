@@ -34,6 +34,14 @@ class DecisionUnavailableReason(StrEnum):
     OUTSIDE_WORK_WINDOW = "OUTSIDE_WORK_WINDOW"
 
 
+class PersonalityTrait(StrEnum):
+    SOCIABILITY = "sociability"
+    AMBITION = "ambition"
+    RESPONSIBILITY = "responsibility"
+    IMPULSIVITY = "impulsivity"
+    GENEROSITY = "generosity"
+
+
 class EventType(StrEnum):
     WORLD_STARTED = "WORLD_STARTED"
     WORLD_RESUMED = "WORLD_RESUMED"
@@ -87,6 +95,17 @@ class Location(BaseModel):
 
 
 MoneyCents = Annotated[int, Field(ge=0)]
+TraitValue = Annotated[int, Field(ge=0, le=100)]
+
+
+class Personality(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    sociability: TraitValue = 50
+    ambition: TraitValue = 50
+    responsibility: TraitValue = 50
+    impulsivity: TraitValue = 50
+    generosity: TraitValue = 50
 
 
 class DecisionConsideration(BaseModel):
@@ -97,22 +116,50 @@ class DecisionConsideration(BaseModel):
     weight: float = Field(gt=0)
 
 
+class PersonalityModifier(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    trait: PersonalityTrait
+    effect: float = Field(ge=-0.2, le=0.2)
+
+
 class ActionDecisionEvaluation(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     action: ActionType
     available: bool
+    base_score: float | None = Field(default=None, ge=0, le=1)
     score: float | None = Field(default=None, ge=0, le=1)
     considerations: list[DecisionConsideration] = Field(default_factory=list)
+    personality_modifiers: list[PersonalityModifier] = Field(default_factory=list)
+    personality_adjustment: float = Field(default=0.0, ge=-0.25, le=0.25)
+    personality_scale: float = Field(default=0.0, ge=0, le=1)
     unavailable_reason: DecisionUnavailableReason | None = None
 
     @model_validator(mode="after")
     def validate_availability(self) -> Self:
         if self.available:
-            if self.score is None or self.unavailable_reason is not None:
-                raise ValueError("available decisions require a score and no reason")
-        elif self.score is not None or self.unavailable_reason is None:
-            raise ValueError("unavailable decisions require a reason and no score")
+            if (
+                self.base_score is None
+                or self.score is None
+                or self.unavailable_reason is not None
+            ):
+                raise ValueError("available decisions require base/final scores and no reason")
+            modifier_total = sum(item.effect for item in self.personality_modifiers)
+            if abs(modifier_total - self.personality_adjustment) > 1e-9:
+                raise ValueError("personality modifier effects must match adjustment")
+            expected = max(0.0, min(1.0, self.base_score + modifier_total))
+            if abs(expected - self.score) > 1e-9:
+                raise ValueError("final score must equal clamped base plus modifiers")
+        elif (
+            self.base_score is not None
+            or self.score is not None
+            or self.unavailable_reason is None
+            or self.personality_modifiers
+            or self.personality_adjustment != 0
+            or self.personality_scale != 0
+        ):
+            raise ValueError("unavailable decisions require only an unavailable reason")
         return self
 
 
@@ -156,6 +203,7 @@ class AgentState(BaseModel):
     energy: float = Field(default=80.0, ge=0, le=100)
     money_cents: MoneyCents = 7_200
     food_units: int = Field(default=0, ge=0)
+    personality: Personality = Field(default_factory=Personality)
     profession: str = "Funcionário"
     workplace_id: str = "workplace"
     work_start_minute: int = Field(default=8 * 60, ge=0, lt=24 * 60)

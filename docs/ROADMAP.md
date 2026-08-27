@@ -19,7 +19,7 @@ Acceptance criteria:
 
 ## Milestone 2 — Necessidades e rotina
 
-Status: in progress. Needs, recovery actions, food resources, deterministic employment, and the Milestone 2D Utility AI slice were completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
+Status: complete. Needs, recovery actions, food resources, deterministic employment, and explainable Utility AI were completed through Milestone 2D.
 
 - [x] Add persistent hunger and energy with simulated-time progression and bounds.
 - [x] Emit structured high-hunger and low-energy threshold events.
@@ -49,13 +49,16 @@ Exit criterion: agents can sustain a simple multi-day routine and make explainab
 
 ## Milestone 3 — Sociedade
 
-- Activate personality traits (0–100) in utility scoring.
+- [x] Milestone 3A: add deterministic persistent personality traits (0–100), activate ambition/responsibility/bounded impulsivity in existing Utility AI scoring, and expose the explanation in the resident panel.
+- [ ] Activate sociability and generosity only when corresponding social actions exist.
 - Add proximity encounters, conversations, and basic affinity.
 - Add bounded relevant memories.
 - Add relationship and conversation events.
 - Make behavioral differences visible and testable.
 
 Exit criterion: the same situation produces character-dependent social choices and relationship changes.
+
+Milestone 3A was completed on 2026-08-27. It intentionally adds no social actions, relationship state, conversations, memories, moods, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
 
 ## Milestone 4 — Emergência
 

@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 2D: persistent needs, food resources, deterministic employment, and explainable deterministic Utility AI over the six existing actions.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 3A: persistent seeded personality with bounded, explainable influence over the six existing Utility AI actions.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -13,6 +13,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/events.py`: structured event creation.
 - `backend/src/ai_aquarium/needs.py`: pure hunger/energy progression and threshold detection.
 - `backend/src/ai_aquarium/decision_engine.py`: pure Utility AI candidates, considerations, normalized scoring, and deterministic selection.
+- `backend/src/ai_aquarium/personality.py`: seeded personality generation and bounded score modifiers; no action effects.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
 - `backend/src/ai_aquarium/employment.py`: work-window schedule math and idempotent daily salary payment.
@@ -29,6 +30,7 @@ The backend owns all simulation state. Never move decision rules, movement autho
 
 - Python 3.12+, full typing, Pydantic at boundaries, SQLAlchemy 2 style.
 - Keep deterministic behavior derived from the configured seed.
+- Generate personality from the world seed and stable agent IDs. Never use process-randomized hashes or wall-clock randomness.
 - Emit typed `WorldEvent` objects; never scatter event strings through business logic.
 - Prefer small action/scorer objects when the decision engine grows; do not build a giant conditional inside `Agent` or `SimulationEngine`.
 - Keep WebSocket payloads versionable and snapshots immutable at the transport boundary.
@@ -80,3 +82,7 @@ cd frontend; npm run dev
 13. Utility candidates only evaluate availability and score considerations. They never move agents, mutate needs/resources, pay salary, or publish events.
 14. Keep Utility parameters centralized, scores normalized to 0–1, unavailable reasons explicit, and tie-breaking stable by candidate order.
 15. `last_decision` is transient observability state. Do not persist decision histories or emit per-tick decision events; timed actions remain committed until completion.
+16. Personality traits are durable integer values from 0–100. Sociability and generosity remain inactive until a later explicitly requested social slice.
+17. Personality modifies candidate scores after base Utility AI evaluation. Keep base score, per-trait modifiers, survival scale, and final score explainable in snapshots.
+18. Critical hunger or energy pressure must suppress personality influence so survival behavior remains authoritative.
+19. Impulsivity may vary close choices only through deterministic seed/agent/simulated-minute inputs. It must not use global randomness or interrupt committed actions.

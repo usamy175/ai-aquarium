@@ -1,74 +1,109 @@
-# Checkpoint — Milestone 2D: explainable deterministic Utility AI
+# Checkpoint — Milestone 3A: deterministic persistent personality
 
 Date: 2026-08-27
-Scope status: implementation complete and validated; commit recorded in repository history after the checks below.
+Base commit: `ffedf4dd5491d1e1c2acb7ca13c8d77365679276` (`feat: add explainable deterministic utility ai`)
+Scope status: implementation and validation complete; this checkpoint is ready for a later session.
 
 ## Completed
 
-- Replaced the rigid ordered selector with `UtilityDecisionEngine` and one candidate object for each existing action: `WANDER`, `EAT`, `BUY_FOOD`, `REST`, `SLEEP`, and `WORK`.
-- Added continuous, normalized 0–1 considerations for hunger, fatigue, circadian sleep pressure, resource availability, affordability, schedule urgency, readiness, and financial need. Parameters and weights are centralized in `UtilityParameters`.
-- Added explicit typed unavailability reasons for no food, existing food stock, insufficient funds, and closed work window. Unavailable actions have no score and cannot be selected.
-- Added deterministic first-candidate tie resolution. Candidate evaluation is pure and has no action effects, movement, resource mutation, payment, or event publication.
-- Added transient `DecisionEvaluation` observability to authoritative snapshots: all candidates, scores, considerations, availability, reasons, evaluation time, and chosen action. Only the latest evaluation is retained and it is not stored in SQLite.
-- Preserved the existing action executor and commitment behavior. Utility AI evaluates while an agent is wandering; timed actions cannot be interrupted until completion, providing hysteresis without oscillation.
-- Added continuous work urgency inside the already-valid schedule window without moving employment rules into the decision engine.
-- Added a Portuguese Utility AI panel to the selected resident view. It ranks candidates, highlights the chosen action, shows scores/considerations, and explains unavailable actions. React only renders backend evaluation data.
-- Expanded the long-run validator with decision counts, average candidate scores, unavailable reasons, per-agent choices, time by action, switches, interruptions, critical-need observations, invalid evaluations, stuck actions, and resource invariants.
+- Added a durable typed `Personality` to every agent with five integer 0–100 traits: sociability, ambition, responsibility, impulsivity, and generosity.
+- Added order-independent generation from world seed plus stable agent ID. Seed 2026 produces ten unique, moderately distributed profiles (trait values approximately 17–83), while the same seed reproduces the exact profiles.
+- Added five SQLite columns and an additive startup migration. Existing populated worlds are deterministically backfilled from their stored seed; partial schemas retain personality columns that already exist.
+- Added a pure `PersonalityInfluence` stage after existing Utility AI base evaluation. It never changes availability, movement, action execution, needs, resources, salary, or events.
+- Responsibility and ambition affect `WORK`; responsibility applies smaller maintenance effects to food/recovery candidates and discourages `WANDER` during a valid work window.
+- Impulsivity applies a small SHA-256-seeded signal only to candidates within 0.08 of the best base score. It is deterministic for the same seed, agent, simulated minute, and action.
+- Sociability and generosity persist and synchronize but intentionally have no behavioral effect until social actions are explicitly implemented.
+- Survival pressure smoothly suppresses every personality modifier from hunger 75→95 or energy 25→10 and removes it completely at critical values.
+- Extended decision observability with base score, per-trait modifiers, aggregate adjustment, survival scale, and clamped final score. `last_decision` remains transient.
+- Updated the selected-resident React panel to show all traits and the base → personality → final breakdown in Portuguese. Phaser remains rendering-only.
+- Expanded the long-run validator with per-agent profiles, action choices/time, decision changes, choice entropy, need averages/ranges, final resources, personality influence, and descriptive correlations.
 
 ## Validation
 
-- All 72 backend tests pass. Coverage includes score bounds, all six controlled action scenarios, explicit unavailable reasons, impossible-action exclusion, deterministic repeatability/ties, pure evaluation, action commitment, transient debug state, restart behavior, economy, persistence, events, clock, and movement.
-- Ruff, mypy strict, ESLint, TypeScript checking, and the Vite production build pass.
-- The Vite build retains the known Phaser bundle-size warning; it is not a correctness failure and code splitting is outside this slice.
-- No database migration was needed. Existing durable state remains compatible; `last_decision` intentionally resets to `null` on process restart until the next free-agent evaluation.
-- Live HTTP and WebSocket validation passed against the running backend/frontend. The selected-agent panel rendered six candidates, exactly one highlighted choice, Portuguese unavailable reasons, live clock changes, and no browser console errors.
-- The active SQLite world passed `PRAGMA integrity_check` and `foreign_key_check`, with ten agents and no duplicate event sequence.
+- All 84 backend tests pass. Coverage includes trait bounds/distribution, seed and order determinism, different-seed variation, controlled profile counterfactuals, inactive social traits, deterministic impulsivity, survival dominance, explanation arithmetic/bounds, SQLite migration/backfill, persistence/restart, HTTP, WebSocket schema, and all prior behavior.
+- Ruff passes for backend source, tests, and validation scripts; mypy strict passes for backend source.
+- ESLint, TypeScript strict checking, and the Vite production build pass.
+- The known Vite warning remains: the Phaser production chunk is over 500 kB. It is not a correctness regression and code splitting is outside this slice.
+- Live browser validation rendered all five traits and six decision candidates with decimal personality modifiers and no final-page console warnings/errors. A transient hot-reload snapshot from the old backend initially lacked `personality`; the React panel now tolerates this additive deployment window until the new snapshot arrives.
 
-## Long-run results
+## Deterministic long runs (seed 2026)
 
-Both deterministic runs used seed 2026, ten agents, and five simulated minutes per step.
+Both runs use ten agents and five simulated minutes per step. All six existing actions occurred; all ten agents completed eating, sleeping, and work. There were zero invalid decisions, invalid states, committed-action interruptions, duplicate salary payments, deadlocks, critical hunger observations, or critical energy observations after final calibration.
 
 ### 30 simulated days
 
-- 44,244 evaluations; chosen actions: 43,389 wander, 242 work, 241 eat, 152 rest, 138 sleep, and 82 buy food.
-- All six actions occurred; all ten agents completed eating, sleeping, and working.
-- 242 shifts and exactly 242 salary payments produced 290,400 cents. 82 purchases cost 295,200 cents and acquired 246 units; 241 units were consumed and 5 remained.
-- Aggregate money reconciled: 72,000 initial + 290,400 salary − 295,200 purchases = 67,200 final cents.
-- Hunger stayed at 0.00–85.78 and energy at 45.00–100.00. There were no critical-need observations.
-- Maximum committed-action age was 570 simulated minutes; maximum switches for one agent were 175. There were zero committed-action interruptions, duplicate salaries, invalid evaluations, or invalid resource/work states.
+- 43,656 evaluations: 42,798 wander, 248 work, 240 eat, 150 rest, 139 sleep, and 81 buy food.
+- 248 completed shifts matched 248 salary payments (297,600 cents). 81 purchases acquired 243 units; 240 were consumed and 3 remained.
+- Money reconciled: 72,000 initial + 297,600 salary − 291,600 purchases = 78,000 final cents.
+- Hunger remained 0.00–85.78 and energy 44.62–100.00. Maximum committed-action age was 570 minutes; maximum switches for one agent were 177.
+- Per-agent completed shifts ranged 23–27, choice entropy 0.0670–0.0753, and average absolute chosen-score personality adjustment 0.00042–0.00781.
+- Descriptive correlations over only ten agents were: impulsivity vs decision changes per 1,000 evaluations `+0.4564`, impulsivity vs choice entropy `+0.2842`, responsibility vs completed shifts `−0.8036`, and ambition vs completed shifts `−0.0441`.
+
+Per-agent profile and outcomes (`S/A/R/I/G` = sociability/ambition/responsibility/impulsivity/generosity; `|Δp|` is the average absolute personality adjustment on the chosen score):
+
+| Agent | S/A/R/I/G | Shifts | Buys | Final money | Hunger avg [min–max] | Energy avg [min–max] | `|Δp|` |
+| --- | --- | ---: | ---: | ---: | --- | --- | ---: |
+| 01 | 53/82/83/60/68 | 24 | 9 | 3,600 | 32.98 [0–84.00] | 74.19 [46.00–100] | 0.00552 |
+| 02 | 60/33/27/18/44 | 25 | 8 | 8,400 | 31.99 [0–76.47] | 74.89 [44.75–100] | 0.00042 |
+| 03 | 83/66/46/54/56 | 24 | 8 | 7,200 | 32.81 [0–82.25] | 75.05 [44.62–100] | 0.00431 |
+| 04 | 76/48/20/75/83 | 27 | 8 | 10,800 | 32.53 [0–77.21] | 73.98 [45.75–100] | 0.00719 |
+| 05 | 46/20/76/48/26 | 23 | 8 | 6,000 | 34.20 [0–81.55] | 74.68 [45.62–100] | 0.00355 |
+| 06 | 66/56/69/81/30 | 24 | 8 | 7,200 | 32.54 [0–85.78] | 73.96 [44.87–100] | 0.00781 |
+| 07 | 17/76/40/37/76 | 25 | 8 | 8,400 | 31.90 [0–81.02] | 74.37 [46.00–100] | 0.00217 |
+| 08 | 37/24/60/32/17 | 25 | 8 | 8,400 | 33.10 [0–83.37] | 75.06 [46.75–100] | 0.00159 |
+| 09 | 31/59/55/27/39 | 25 | 8 | 8,400 | 33.36 [0–84.35] | 74.44 [45.62–100] | 0.00097 |
+| 10 | 27/38/34/69/62 | 26 | 8 | 9,600 | 33.44 [0–80.16] | 73.97 [45.87–100] | 0.00627 |
+
+Per-agent chosen decisions:
+
+| Agent | WANDER | EAT | REST | SLEEP | WORK | BUY_FOOD |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 | 4,264 | 24 | 15 | 14 | 24 | 9 |
+| 02 | 4,273 | 24 | 14 | 14 | 25 | 8 |
+| 03 | 4,298 | 24 | 14 | 14 | 24 | 8 |
+| 04 | 4,120 | 24 | 16 | 14 | 27 | 8 |
+| 05 | 4,371 | 24 | 13 | 14 | 23 | 8 |
+| 06 | 4,385 | 24 | 16 | 14 | 24 | 8 |
+| 07 | 4,294 | 24 | 16 | 14 | 25 | 8 |
+| 08 | 4,286 | 24 | 14 | 14 | 25 | 8 |
+| 09 | 4,298 | 24 | 16 | 14 | 25 | 8 |
+| 10 | 4,209 | 24 | 16 | 13 | 26 | 8 |
+
+The direct controlled tests show responsibility/ambition raising or lowering the same `WORK` base score and changing the winner. The raw attendance correlations are intentionally reported rather than treated as causal: over 30 days, travel timing, energy, hunger, money, joint trait combinations, and only 23–27 completed shifts per agent dominate the small ten-agent sample. The result demonstrates bounded individual variation without turning one trait into a guaranteed schedule outcome.
 
 ### 100 simulated days
 
-- 147,122 evaluations; chosen actions: 144,264 wander, 808 work, 807 eat, 523 rest, 450 sleep, and 270 buy food.
-- All six actions and all ten agents remained active across eating, sleeping, and work.
-- 808 shifts and exactly 808 salary payments produced 969,600 cents. 270 purchases cost 972,000 cents and acquired 810 units; 807 were consumed and 3 remained.
-- Aggregate money reconciled: 72,000 initial + 969,600 salary − 972,000 purchases = 69,600 final cents.
-- Hunger stayed at 0.00–89.77 and energy at 44.12–100.00. There were no critical-need observations.
-- Maximum committed-action age was 585 simulated minutes; maximum switches for one agent were 581. There were zero committed-action interruptions, duplicate salaries, invalid evaluations, or invalid resource/work states.
+- 147,500 evaluations: 144,629 wander, 811 work, 808 eat, 532 rest, 448 sleep, and 272 buy food.
+- 811 completed shifts matched 811 salary payments (973,200 cents). 272 purchases acquired 816 units; 808 were consumed and 8 remained.
+- Money reconciled: 72,000 initial + 973,200 salary − 979,200 purchases = 66,000 final cents.
+- Hunger remained 0.00–87.67 and energy 43.37–100.00. No need became critical. Maximum committed-action age remained below 12 hours and there were no committed-action interruptions.
+- Two agents temporarily reached zero money and recovered; no agent deadlocked or entered critical hunger.
 
-The 98% `WANDER` share in evaluation counts is expected because a free wandering agent is rescored every five simulated minutes. It is not equivalent to occupied time: over 100 days, wandering used 735,580 of 1,440,000 aggregate agent-minutes (51.1%), while work used 29.1% and sleep 15.5%. No action monopolized agent time, and per-agent profiles remained close without being identical because travel destinations differ deterministically.
+The first 100-day calibration attempt used a 0.03 impulsivity maximum, a 0.12 near-choice margin, and a 0.025 responsibility-maintenance maximum. One agent entered a low-income/high-hunger loop and reached 100 hunger. Tightening those bounds to 0.02, 0.08, and 0.015 respectively removed the regression while preserving controlled counterfactual differences. The results above are from the final parameters.
 
-## Comparison with baseline `131551b`
+## Comparison with baselines
 
-The baseline 30-day ordered-rule run completed 288 shifts, paid 345,600 cents, bought and consumed 210 food units in 70 purchases, ended with 165,600 cents, reached hunger 99.08, and reached energy 38.25. The final Utility AI run completed 242 shifts and paid 290,400 cents, bought 246 units in 82 purchases, consumed 241, and ended with 67,200 cents.
+Compared with the immediate Milestone 2D base commit `ffedf4d`, the final 30-day run changed from 242 to 248 shifts, 82 to 81 purchases, hunger maximum 85.78 to 85.78, energy minimum 45.00 to 44.62, and final money 67,200 to 78,000 cents. At 100 days it changed from 808 to 811 shifts, 270 to 272 purchases, hunger maximum 89.77 to 87.67, energy minimum 44.12 to 43.37, and final money 69,600 to 66,000 cents. Core sustainability and safety remain intact.
 
-Utility AI therefore worked about 16% fewer shifts and made about 17% more purchases, keeping a smaller cash reserve while improving the observed worst needs: maximum hunger fell from 99.08 to 85.78 and minimum energy rose from 38.25 to 45.00. Over 100 days the loop remained solvent in aggregate (69,600 final cents), although one agent temporarily reached zero money. It recovered without critical hunger or deadlock. This is acceptable for the current fixed-price, fixed-salary boundary, but per-agent liquidity should be watched when later routine constraints are introduced.
+The older ordered-rule baseline `131551b` completed 288 shifts and 70 purchases in 30 days, reached hunger 99.08 and energy 38.25, and ended with 165,600 cents. Milestone 3A retains the Utility AI baseline's healthier need profile while adding bounded character-dependent choices.
 
-During final validation, making the wander-calming signal reuse the stronger critical-sleep score caused one agent to remain critically hungry during the 100-day run. The change increased sleep time and reduced work attendance. Restoring the narrower physical/circadian calm signal removed the regression while leaving the `SLEEP` candidate's critical safety pressure intact; the repeated 30/100-day results above are from the corrected final code.
-
-Run either duration with:
+Run validation with:
 
 ```powershell
-.\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py --days 30
-.\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py --days 100
+.\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py --days 30 --compact
+.\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py --days 100 --compact
 ```
 
-## Intentional boundaries
+## Intentional boundaries and limitations
 
-This slice adds no new action type and no personality, mood, sociability, relationships, conversations, memory, visit behavior, market pricing, limited supply, hiring, dismissal, careers, debt, banking behavior, LLM, external AI API, or streaming integration. Decision histories are not persisted and do not generate feed events.
+- No new action or event type was added.
+- No mood, sociability dynamics, relationships, affinity, encounters, conversations, memories, visits, social events, market changes, careers, LLMs, or external APIs were added.
+- Sociability and generosity are durable dormant inputs, not placeholder social behavior.
+- Personality has no separate event stream and decision history remains non-persistent by design.
+- Aggregate trait/outcome correlations from ten agents are descriptive and confounded; controlled counterfactual tests are the causal acceptance check for score influence.
 
 ## Resume point
 
-Start by reading `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Confirm a clean working tree and rerun all validation commands.
+Start by reading `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Confirm the recorded commit and a clean worktree, then rerun the full validation commands if changing behavior.
 
-Milestone 2D is complete. Do not begin mood/sociability, new actions, personality, relationships, or any later milestone without an explicit request.
+Milestone 3A is complete. Do not begin mood, sociability behavior, relationships, conversations, memories, new social actions, or economy expansion without an explicit request.

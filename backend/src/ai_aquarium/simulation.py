@@ -222,6 +222,7 @@ class SimulationEngine:
                 food_package_price_cents=(
                     self.resource_service.policy.package_price_cents
                 ),
+                decision_seed=self.seed,
             )
             evaluation = self.decision_engine.evaluate(agent, context)
             agent.last_decision = evaluation
