@@ -13,10 +13,14 @@ from ai_aquarium.domain import (
     WorldTime,
 )
 from ai_aquarium.persistence import WorldRepository
+from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
 from ai_aquarium.simulation import SimulationEngine
 
 
-def make_agent(*, hunger: float = 20, energy: float = 80) -> AgentState:
+def make_agent(
+    *, hunger: float = 20, energy: float = 80, money_cents: int = 7_200,
+    food_units: int = 1,
+) -> AgentState:
     return AgentState(
         id="agent-action",
         name="Ação",
@@ -31,6 +35,22 @@ def make_agent(*, hunger: float = 20, energy: float = 80) -> AgentState:
         home_id="home-1",
         hunger=hunger,
         energy=energy,
+        money_cents=money_cents,
+        food_units=food_units,
+    )
+
+
+def make_executor() -> ActionExecutor:
+    return ActionExecutor(
+        AgentResourceService(
+            FoodMarketPolicy(
+                unit_price_cents=1_200,
+                purchase_units=3,
+                hunger_recovery_per_unit=70,
+                low_money_threshold_cents=2_000,
+                low_food_threshold_units=0,
+            )
+        )
     )
 
 
@@ -46,7 +66,7 @@ def world_time(hour: int = 12) -> WorldTime:
 
 def test_eating_takes_time_reduces_hunger_and_emits_events() -> None:
     agent = make_agent(hunger=90)
-    executor = ActionExecutor()
+    executor = make_executor()
 
     started = executor.begin(agent, ActionType.EAT, 100)
     halfway = executor.advance(agent, 100, 110)
@@ -57,7 +77,10 @@ def test_eating_takes_time_reduces_hunger_and_emits_events() -> None:
     assert agent.action_progress == 1
     assert agent.hunger == pytest.approx(20)
     assert finished.completed is True
+    assert agent.food_units == 0
     assert [event.event_type for event in finished.events] == [
+        EventType.FOOD_CONSUMED,
+        EventType.FOOD_LOW,
         EventType.AGENT_ATE,
         EventType.EATING_FINISHED,
     ]
@@ -66,7 +89,7 @@ def test_eating_takes_time_reduces_hunger_and_emits_events() -> None:
 def test_rest_and_sleep_recover_different_amounts_within_bounds() -> None:
     rest_agent = make_agent(energy=30)
     sleep_agent = make_agent(energy=10)
-    executor = ActionExecutor()
+    executor = make_executor()
 
     executor.begin(rest_agent, ActionType.REST, 0)
     rest_update = executor.advance(
@@ -86,7 +109,7 @@ def test_rest_and_sleep_recover_different_amounts_within_bounds() -> None:
 
 def test_action_duration_and_progress_are_based_on_simulated_minutes() -> None:
     agent = make_agent(energy=30)
-    executor = ActionExecutor()
+    executor = make_executor()
     executor.begin(agent, ActionType.REST, 500)
 
     almost_done = executor.advance(agent, 500, 559)
@@ -98,7 +121,7 @@ def test_action_duration_and_progress_are_based_on_simulated_minutes() -> None:
 
 def test_incompatible_actions_cannot_overlap() -> None:
     agent = make_agent(hunger=90, energy=10)
-    executor = ActionExecutor()
+    executor = make_executor()
     executor.begin(agent, ActionType.EAT, 100)
 
     with pytest.raises(ActionConflictError):
@@ -122,7 +145,9 @@ def test_rule_based_selection_uses_ordered_need_thresholds(
     hunger: float, energy: float, hour: int, expected: ActionType
 ) -> None:
     agent = make_agent(hunger=hunger, energy=energy)
-    context = DecisionContext(world_time=world_time(hour), food_available=True)
+    context = DecisionContext(
+        world_time=world_time(hour), food_available=True, can_afford_food=True
+    )
 
     assert RuleBasedDecisionEngine().select(agent, context) == expected
 
@@ -135,6 +160,7 @@ async def test_engine_eats_emits_events_and_returns_to_wandering(tmp_path: Path)
     agent = engine.agents[0]
     agent.hunger = 80
     agent.energy = 90
+    agent.food_units = 1
 
     started = await engine.step(0.2)
     finished = await engine.step(4)
@@ -156,6 +182,7 @@ async def test_action_state_survives_repository_and_engine_restart(tmp_path: Pat
     engine = SimulationEngine(settings, repository)
     agent = engine.agents[0]
     agent.hunger = 90
+    agent.food_units = 1
     await engine.step(0.2)
     await engine.step(2)
     await engine.stop()

@@ -1,4 +1,5 @@
 from enum import StrEnum
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -13,6 +14,7 @@ class LocationKind(StrEnum):
 
 class ActionType(StrEnum):
     WANDER = "WANDER"
+    BUY_FOOD = "BUY_FOOD"
     EAT = "EAT"
     REST = "REST"
     SLEEP = "SLEEP"
@@ -30,6 +32,12 @@ class EventType(StrEnum):
     AGENT_MOVED = "AGENT_MOVED"
     HUNGER_HIGH = "HUNGER_HIGH"
     ENERGY_LOW = "ENERGY_LOW"
+    FOOD_PURCHASE_STARTED = "FOOD_PURCHASE_STARTED"
+    FOOD_PURCHASED = "FOOD_PURCHASED"
+    FOOD_PURCHASE_FAILED = "FOOD_PURCHASE_FAILED"
+    FOOD_CONSUMED = "FOOD_CONSUMED"
+    MONEY_LOW = "MONEY_LOW"
+    FOOD_LOW = "FOOD_LOW"
     EATING_STARTED = "EATING_STARTED"
     AGENT_ATE = "AGENT_ATE"
     EATING_FINISHED = "EATING_FINISHED"
@@ -65,6 +73,9 @@ class Location(BaseModel):
     color: str
 
 
+MoneyCents = Annotated[int, Field(ge=0)]
+
+
 class AgentState(BaseModel):
     id: str
     name: str
@@ -81,12 +92,15 @@ class AgentState(BaseModel):
     journey_index: int = Field(default=0, ge=0)
     hunger: float = Field(default=20.0, ge=0, le=100)
     energy: float = Field(default=80.0, ge=0, le=100)
+    money_cents: MoneyCents = 7_200
+    food_units: int = Field(default=0, ge=0)
     current_action: ActionType = ActionType.WANDER
     action_status: ActionStatus = ActionStatus.MOVING_TO_TARGET
     action_started_at: float = Field(default=0.0, ge=0)
     action_execution_started_at: float | None = Field(default=None, ge=0)
     action_duration_minutes: float | None = Field(default=None, gt=0)
     action_progress: float = Field(default=0.0, ge=0, le=1)
+    action_effect_applied: bool = False
 
 
 class WorldEvent(BaseModel):

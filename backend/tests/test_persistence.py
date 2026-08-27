@@ -12,6 +12,8 @@ def test_repository_round_trip(tmp_path: Path) -> None:
     repository = WorldRepository(f"sqlite:///{(tmp_path / 'round-trip.db').as_posix()}")
     locations = create_locations()
     agents = create_agents(42, locations)
+    agents[0].money_cents = 4_321
+    agents[0].food_units = 2
     event = EventFactory().create(
         EventType.WORLD_STARTED,
         WorldClock().snapshot(),
@@ -68,10 +70,61 @@ def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
     assert {
         "hunger",
         "energy",
+        "money_cents",
+        "food_units",
         "current_action",
         "action_status",
         "action_started_at",
         "action_execution_started_at",
         "action_duration_minutes",
         "action_progress",
+        "action_effect_applied",
     }.issubset(columns)
+
+
+def test_legacy_resource_defaults_are_configurable(tmp_path: Path) -> None:
+    database_path = tmp_path / "legacy-resources.db"
+    connection = sqlite3.connect(database_path)
+    connection.execute(
+        """
+        CREATE TABLE agents (
+            id VARCHAR(40) PRIMARY KEY,
+            name VARCHAR(80) NOT NULL,
+            age INTEGER NOT NULL,
+            x FLOAT NOT NULL,
+            y FLOAT NOT NULL,
+            target_x FLOAT NOT NULL,
+            target_y FLOAT NOT NULL,
+            speed FLOAT NOT NULL,
+            color VARCHAR(16) NOT NULL,
+            activity VARCHAR(160) NOT NULL,
+            destination_id VARCHAR(40),
+            home_id VARCHAR(40) NOT NULL,
+            journey_index INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO agents VALUES (
+            'legacy', 'Legacy', 30, 1, 1, 1, 1, 25, '#fff', 'Parado', NULL,
+            'home-1', 0
+        )
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    repository = WorldRepository(
+        f"sqlite:///{database_path.as_posix()}",
+        initial_money_cents=8_765,
+        initial_food_units=2,
+    )
+    repository.close()
+
+    migrated = sqlite3.connect(database_path)
+    resources = migrated.execute(
+        "SELECT money_cents, food_units FROM agents WHERE id = 'legacy'"
+    ).fetchone()
+    migrated.close()
+    assert resources == (8_765, 2)

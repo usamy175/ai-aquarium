@@ -14,6 +14,7 @@ from ai_aquarium.domain import (
     AgentState,
     EventType,
     Location,
+    LocationKind,
     WebSocketEnvelope,
     WorldEvent,
     WorldSnapshot,
@@ -21,6 +22,7 @@ from ai_aquarium.domain import (
 from ai_aquarium.events import EventFactory
 from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
+from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
 from ai_aquarium.world import (
     MAP_HEIGHT,
     MAP_WIDTH,
@@ -38,13 +40,27 @@ class SimulationEngine:
         self.settings = settings
         self.repository = repository
         self.locations = create_locations()
-        self.action_executor = ActionExecutor()
+        self.resource_service = AgentResourceService(
+            FoodMarketPolicy(
+                unit_price_cents=settings.food_unit_price_cents,
+                purchase_units=settings.food_purchase_units,
+                hunger_recovery_per_unit=settings.food_hunger_recovery_per_unit,
+                low_money_threshold_cents=settings.low_money_threshold_cents,
+                low_food_threshold_units=settings.low_food_threshold_units,
+            )
+        )
+        self.action_executor = ActionExecutor(self.resource_service)
         self.decision_engine = RuleBasedDecisionEngine()
         persisted = repository.load(settings.recent_event_limit)
         if persisted is None:
             self.seed = settings.seed
             self.clock = WorldClock()
-            self.agents = create_agents(self.seed, self.locations)
+            self.agents = create_agents(
+                self.seed,
+                self.locations,
+                initial_money_cents=settings.initial_agent_money_cents,
+                initial_food_units=settings.initial_agent_food_units,
+            )
             self.events: deque[WorldEvent] = deque(maxlen=settings.recent_event_limit)
             self.event_factory = EventFactory()
             self._unpersisted_events: list[WorldEvent] = []
@@ -184,6 +200,9 @@ class SimulationEngine:
             context = DecisionContext(
                 world_time=self.clock.snapshot(),
                 food_available=self.action_executor.is_available(agent, ActionType.EAT),
+                can_afford_food=self.action_executor.is_available(
+                    agent, ActionType.BUY_FOOD
+                ),
             )
             selected_action = self.decision_engine.select(agent, context)
             if selected_action != ActionType.WANDER:
@@ -193,12 +212,16 @@ class SimulationEngine:
             return
 
         if (
-            agent.current_action == ActionType.SLEEP
+            agent.current_action in {ActionType.SLEEP, ActionType.BUY_FOOD}
             and agent.action_status == ActionStatus.MOVING_TO_TARGET
         ):
             if self._move_toward_target(agent, real_seconds):
                 self._emit_arrival(agent)
-                agent.activity = "Dormindo"
+                agent.activity = (
+                    "Dormindo"
+                    if agent.current_action == ActionType.SLEEP
+                    else "Comprando comida"
+                )
                 self._emit_action_events(
                     agent,
                     self.action_executor.begin_execution(agent, interval_end),
@@ -214,25 +237,35 @@ class SimulationEngine:
         self, agent: AgentState, action: ActionType, world_minutes: float
     ) -> None:
         current_location = self._location_at(agent)
-        if action == ActionType.SLEEP:
-            home = self._location_by_id(agent.home_id)
-            is_home = self._contains(home, agent.x, agent.y)
-            agent.destination_id = home.id
+        if action in {ActionType.SLEEP, ActionType.BUY_FOOD}:
+            target_location = (
+                self._location_by_id(agent.home_id)
+                if action == ActionType.SLEEP
+                else self._location_by_kind(LocationKind.MARKET)
+            )
+            is_at_target = self._contains(target_location, agent.x, agent.y)
+            agent.destination_id = target_location.id
             agent.target_x, agent.target_y = point_inside(
-                home, self.seed, agent.id, agent.journey_index + 1
+                target_location, self.seed, agent.id, agent.journey_index + 1
             )
             events = self.action_executor.begin(
                 agent,
                 action,
                 world_minutes,
-                requires_travel=not is_home,
+                requires_travel=not is_at_target,
             )
-            if is_home:
+            if is_at_target:
                 agent.target_x = agent.x
                 agent.target_y = agent.y
-                agent.activity = "Dormindo"
+                agent.activity = (
+                    "Dormindo" if action == ActionType.SLEEP else "Comprando comida"
+                )
             else:
-                agent.activity = f"Indo dormir em {home.name}"
+                agent.activity = (
+                    f"Indo dormir em {target_location.name}"
+                    if action == ActionType.SLEEP
+                    else f"Indo comprar comida em {target_location.name}"
+                )
                 self._emit_destination(agent)
             self._emit_action_events(agent, events)
             return
@@ -318,6 +351,9 @@ class SimulationEngine:
 
     def _location_by_id(self, location_id: str) -> Location:
         return next(location for location in self.locations if location.id == location_id)
+
+    def _location_by_kind(self, kind: LocationKind) -> Location:
+        return next(location for location in self.locations if location.kind == kind)
 
     @staticmethod
     def _contains(location: Location, x: float, y: float) -> bool:

@@ -19,7 +19,7 @@ Acceptance criteria:
 
 ## Milestone 2 — Necessidades e rotina
 
-Status: in progress. Needs and basic recovery actions completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
+Status: in progress. Needs, recovery actions, and the minimal food-resource cycle were completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
 
 - [x] Add persistent hunger and energy with simulated-time progression and bounds.
 - [x] Emit structured high-hunger and low-energy threshold events.
@@ -28,10 +28,13 @@ Status: in progress. Needs and basic recovery actions completed on 2026-08-27; s
 - [x] Add simulated-time action durations, phases, progress, and structured lifecycle events.
 - [x] Add an isolated threshold-based decision layer and temporary food-access adapter.
 - [x] Resume an in-progress action consistently after backend restart.
+- [x] Add persistent integer-cent money and minimal `food_units` inventory.
+- [x] Add timed `BUY_FOOD`, physical market travel, fixed package pricing, and economic events.
+- [x] Make `EAT` require and consume one stored food unit without duplicate effects after restart.
 - [ ] Add mood and sociability decay/recovery.
-- Add homes, employment, food inventory, money, salaries, and opening hours.
+- Add employment, salaries, income generation, and opening hours.
 - Introduce explicit action candidates and Utility AI scorers.
-- [ ] Replace temporary food access with resources; add work, buy food, and visit actions.
+- [ ] Add work and visit actions; replace initial balances with earned income.
 - Add economic and need-related event types.
 - Add a development-only Reset World flow.
 - Expand the resident details panel and persistence tests.

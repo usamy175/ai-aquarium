@@ -25,5 +25,12 @@ class Settings(BaseSettings):
     save_interval_seconds: float = Field(default=2.0, gt=0)
     hunger_increase_per_sim_minute: float = Field(default=0.035, ge=0)
     energy_decrease_per_sim_minute: float = Field(default=0.025, ge=0)
+    initial_agent_money_cents: int = Field(default=7_200, ge=0)
+    initial_agent_food_units: int = Field(default=0, ge=0)
+    food_unit_price_cents: int = Field(default=1_200, gt=0)
+    food_purchase_units: int = Field(default=3, gt=0)
+    food_hunger_recovery_per_unit: float = Field(default=70.0, gt=0, le=100)
+    low_money_threshold_cents: int = Field(default=2_000, ge=0)
+    low_food_threshold_units: int = Field(default=0, ge=0)
     recent_event_limit: int = Field(default=80, ge=10, le=500)
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]

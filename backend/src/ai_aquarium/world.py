@@ -156,7 +156,13 @@ def choose_destination(
     return location, target_x, target_y
 
 
-def create_agents(seed: int, locations: list[Location]) -> list[AgentState]:
+def create_agents(
+    seed: int,
+    locations: list[Location],
+    *,
+    initial_money_cents: int = 7_200,
+    initial_food_units: int = 0,
+) -> list[AgentState]:
     rng = random.Random(seed)
     homes = [location for location in locations if location.kind == LocationKind.HOME]
     agents: list[AgentState] = []
@@ -178,6 +184,8 @@ def create_agents(seed: int, locations: list[Location]) -> list[AgentState]:
             home_id=home.id,
             hunger=rng.uniform(10, 30),
             energy=rng.uniform(70, 95),
+            money_cents=initial_money_cents,
+            food_units=initial_food_units,
         )
         location, target_x, target_y = choose_destination(locations, seed, agent)
         agent.destination_id = location.id

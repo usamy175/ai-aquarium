@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Float, Integer, String, Text, create_engine, delete, inspect, select
+from sqlalchemy import Boolean, Float, Integer, String, Text, create_engine, delete, inspect, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from ai_aquarium.domain import (
@@ -48,6 +48,8 @@ class AgentRow(Base):
     journey_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     hunger: Mapped[float] = mapped_column(Float, nullable=False, default=20.0)
     energy: Mapped[float] = mapped_column(Float, nullable=False, default=80.0)
+    money_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=7_200)
+    food_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     current_action: Mapped[str] = mapped_column(
         String(32), nullable=False, default=ActionType.WANDER.value
     )
@@ -58,6 +60,9 @@ class AgentRow(Base):
     action_execution_started_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     action_duration_minutes: Mapped[float | None] = mapped_column(Float, nullable=True)
     action_progress: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    action_effect_applied: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
 
 
 class EventRow(Base):
@@ -85,13 +90,23 @@ class PersistedWorld:
 class WorldRepository:
     """Maps mutable world state to SQLite in a single transaction."""
 
-    def __init__(self, database_url: str) -> None:
+    def __init__(
+        self,
+        database_url: str,
+        *,
+        initial_money_cents: int = 7_200,
+        initial_food_units: int = 0,
+    ) -> None:
         connect_args: dict[str, Any] = {}
         if database_url.startswith("sqlite"):
             connect_args["check_same_thread"] = False
             database_path = database_url.removeprefix("sqlite:///")
             if database_path and database_path != ":memory:":
                 Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+        if initial_money_cents < 0 or initial_food_units < 0:
+            raise ValueError("initial agent resources cannot be negative")
+        self._initial_money_cents = initial_money_cents
+        self._initial_food_units = initial_food_units
         self._engine = create_engine(database_url, connect_args=connect_args)
         Base.metadata.create_all(self._engine)
         self._migrate_agent_state()
@@ -105,12 +120,17 @@ class WorldRepository:
         additions = {
             "hunger": "FLOAT NOT NULL DEFAULT 20.0",
             "energy": "FLOAT NOT NULL DEFAULT 80.0",
+            "money_cents": (
+                f"INTEGER NOT NULL DEFAULT {self._initial_money_cents}"
+            ),
+            "food_units": f"INTEGER NOT NULL DEFAULT {self._initial_food_units}",
             "current_action": "VARCHAR(32) NOT NULL DEFAULT 'WANDER'",
             "action_status": "VARCHAR(32) NOT NULL DEFAULT 'MOVING_TO_TARGET'",
             "action_started_at": "FLOAT NOT NULL DEFAULT 0.0",
             "action_execution_started_at": "FLOAT",
             "action_duration_minutes": "FLOAT",
             "action_progress": "FLOAT NOT NULL DEFAULT 0.0",
+            "action_effect_applied": "BOOLEAN NOT NULL DEFAULT 0",
         }
         with self._engine.begin() as connection:
             for name, definition in additions.items():
@@ -191,12 +211,15 @@ class WorldRepository:
         row.journey_index = agent.journey_index
         row.hunger = agent.hunger
         row.energy = agent.energy
+        row.money_cents = agent.money_cents
+        row.food_units = agent.food_units
         row.current_action = agent.current_action.value
         row.action_status = agent.action_status.value
         row.action_started_at = agent.action_started_at
         row.action_execution_started_at = agent.action_execution_started_at
         row.action_duration_minutes = agent.action_duration_minutes
         row.action_progress = agent.action_progress
+        row.action_effect_applied = agent.action_effect_applied
 
     @staticmethod
     def _agent_from_row(row: AgentRow) -> AgentState:
@@ -216,12 +239,15 @@ class WorldRepository:
             journey_index=row.journey_index,
             hunger=row.hunger,
             energy=row.energy,
+            money_cents=row.money_cents,
+            food_units=row.food_units,
             current_action=ActionType(row.current_action),
             action_status=ActionStatus(row.action_status),
             action_started_at=row.action_started_at,
             action_execution_started_at=row.action_execution_started_at,
             action_duration_minutes=row.action_duration_minutes,
             action_progress=row.action_progress,
+            action_effect_applied=row.action_effect_applied,
         )
 
     @staticmethod

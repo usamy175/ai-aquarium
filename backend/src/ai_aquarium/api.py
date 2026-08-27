@@ -13,7 +13,11 @@ from ai_aquarium.simulation import SimulationEngine
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = Settings()
-    repository = WorldRepository(settings.database_url)
+    repository = WorldRepository(
+        settings.database_url,
+        initial_money_cents=settings.initial_agent_money_cents,
+        initial_food_units=settings.initial_agent_food_units,
+    )
     engine = SimulationEngine(settings, repository)
     app.state.settings = settings
     app.state.engine = engine

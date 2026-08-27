@@ -25,10 +25,13 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         action_fields = {
             "hunger",
             "energy",
+            "money_cents",
+            "food_units",
             "current_action",
             "action_status",
             "action_duration_minutes",
             "action_progress",
+            "action_effect_applied",
         }
         assert action_fields.issubset(world.json()["agents"][0])
         assert action_fields.issubset(websocket_world["agents"][0])

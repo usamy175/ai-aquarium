@@ -10,6 +10,7 @@ const statusLabels: Record<ConnectionStatus, string> = {
 
 const actionLabels = {
   WANDER: 'Passeando',
+  BUY_FOOD: 'Comprando comida',
   EAT: 'Comendo',
   REST: 'Descansando',
   SLEEP: 'Dormindo',
@@ -22,6 +23,10 @@ const actionStatusLabels = {
 
 function formatTime(time: WorldTime): string {
   return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
+}
+
+function formatMoney(cents: number): string {
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
 }
 
 function describeEvent(event: WorldEvent): string {
@@ -37,6 +42,18 @@ function describeEvent(event: WorldEvent): string {
       return `${agentName} está com muita fome`;
     case 'ENERGY_LOW':
       return `${agentName} está ficando sem energia`;
+    case 'FOOD_PURCHASE_STARTED':
+      return `${agentName} começou a comprar comida`;
+    case 'FOOD_PURCHASED':
+      return `${agentName} comprou ${String(event.metadata.quantity ?? 0)} unidades de comida`;
+    case 'FOOD_PURCHASE_FAILED':
+      return `${agentName} não conseguiu comprar comida`;
+    case 'FOOD_CONSUMED':
+      return `${agentName} consumiu uma unidade de comida`;
+    case 'MONEY_LOW':
+      return `${agentName} está com pouco dinheiro`;
+    case 'FOOD_LOW':
+      return `A comida de ${agentName} acabou`;
     case 'EATING_STARTED':
       return `${agentName} começou a comer`;
     case 'AGENT_ATE':
@@ -143,7 +160,7 @@ export default function App() {
         <aside className="sidebar">
           <section className="resident-card">
             <div className="section-title">
-              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M2.1</span>
+              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M2.3</span>
             </div>
             {selectedAgent ? (
               <div className="resident-details">
@@ -184,6 +201,10 @@ export default function App() {
                         : '↓ diminuindo'
                     }
                   />
+                </div>
+                <div className="resource-row" aria-label="Recursos do morador">
+                  <span>Dinheiro <strong>{formatMoney(selectedAgent.money_cents)}</strong></span>
+                  <span>Comida <strong>{selectedAgent.food_units} {selectedAgent.food_units === 1 ? 'unidade' : 'unidades'}</strong></span>
                 </div>
                 <div className="coordinate-row">
                   <span>posição x <strong>{Math.round(selectedAgent.x)}</strong></span>

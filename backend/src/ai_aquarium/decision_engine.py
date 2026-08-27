@@ -13,6 +13,7 @@ MODERATE_ENERGY_THRESHOLD = 42.0
 class DecisionContext:
     world_time: WorldTime
     food_available: bool
+    can_afford_food: bool
 
 
 DecisionPredicate = Callable[[AgentState, DecisionContext], bool]
@@ -38,6 +39,14 @@ def _is_hungry(agent: AgentState, context: DecisionContext) -> bool:
     return context.food_available and agent.hunger >= HIGH_HUNGER_THRESHOLD
 
 
+def _needs_to_buy_food(agent: AgentState, context: DecisionContext) -> bool:
+    return (
+        agent.hunger >= HIGH_HUNGER_THRESHOLD
+        and not context.food_available
+        and context.can_afford_food
+    )
+
+
 def _needs_rest(agent: AgentState, context: DecisionContext) -> bool:
     return agent.energy <= MODERATE_ENERGY_THRESHOLD
 
@@ -49,6 +58,7 @@ class RuleBasedDecisionEngine:
         DecisionRule(ActionType.SLEEP, _energy_is_critical),
         DecisionRule(ActionType.SLEEP, _needs_night_sleep),
         DecisionRule(ActionType.EAT, _is_hungry),
+        DecisionRule(ActionType.BUY_FOOD, _needs_to_buy_food),
         DecisionRule(ActionType.REST, _needs_rest),
     )
 

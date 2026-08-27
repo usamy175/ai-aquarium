@@ -99,6 +99,9 @@ h1, h2, h3, p { margin: 0; }
 .need-meter.energy .need-track span { background: linear-gradient(90deg, #4ca9b5, var(--mint)); }
 .coordinate-row { display: flex; gap: 20px; margin-top: 14px; color: #5f8289; font-family: 'DM Mono', monospace; font-size: 9px; }
 .coordinate-row strong { color: #a5c0c3; font-weight: 500; }
+.resource-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.resource-row span { display: grid; gap: 4px; color: #6f9298; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
+.resource-row strong { color: #dbe9e8; font-family: 'DM Mono', monospace; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .pulse-icon { width: 9px; height: 9px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 6px rgba(255,128,110,.08); }
 .event-feed { margin-top: 17px; max-height: 404px; overflow: auto; padding-right: 5px; scrollbar-width: thin; scrollbar-color: #244750 transparent; }
 .event-item { position: relative; display: grid; grid-template-columns: 38px 1fr; gap: 10px; padding: 11px 0; border-top: 1px solid rgba(204,234,231,.08); }

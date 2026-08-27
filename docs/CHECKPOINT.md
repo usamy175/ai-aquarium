@@ -1,42 +1,51 @@
-# Checkpoint — Milestone 2.2: basic recovery actions
+# Checkpoint — Milestone 2.3: minimal food resources and market
 
 Date: 2026-08-27
-Scope status: complete, fully validated, and committed in repository history.
+Scope status: complete and fully validated; commit is recorded in repository history.
 
 ## Completed
 
-- Added typed `WANDER`, `EAT`, `REST`, and `SLEEP` actions with mutually exclusive lifecycle state.
-- Added persisted action phase, selection/start timestamps, execution timestamp, duration, and progress.
-- Added `RuleBasedDecisionEngine`, isolated from `ActionExecutor` and agent state models.
-- Added timed hunger recovery through a temporary `FoodAccess` protocol and `UnlimitedFoodAccess` adapter.
-- Added moderate rest recovery and stronger sleep recovery; sleep travels to the assigned home before recovery starts.
-- Added structured eating, resting, and sleeping lifecycle events and Portuguese feed messages.
-- Added selected-agent action, phase, destination, progress, and need-trend presentation.
-- Added additive SQLite migration and normalization for legacy/partial action states.
-- Added a reproducible seven-day accelerated simulation command at `backend/scripts/simulate_long_run.py`.
+- Added persistent `money_cents` and `food_units` to every agent, with configurable initial values and additive SQLite migration.
+- Added `FoodMarketPolicy` and `AgentResourceService` as the single boundary for fixed-price purchase and food-consumption mutations.
+- Added typed, mutually exclusive `BUY_FOOD`: a hungry agent without food travels to Mercado Coral, spends 10 simulated minutes buying a three-unit package, pays once, and receives the package once.
+- Replaced unlimited food access: `EAT` is unavailable without stock and consumes exactly one real unit when its timed action completes.
+- Extended the rule selector so sleep/rest retain priority, hunger chooses eat or buy according to resources, and unaffordable purchases are never selected.
+- Added structured purchase, failure, consumption, low-money, and low-food events with before/after metadata. Threshold events occur only on crossings.
+- Added money, food, buying activity, and economic feed descriptions to the selected-agent interface.
+- Added persistence and restart coverage before, during, and after market travel, purchase execution, and food consumption.
 
-## Intentional boundaries
+## Economic policy
 
-There is still no inventory, food ownership, market transaction, money, job, salary, personality, relationship, social memory, LLM, or full Utility AI. Food availability is deliberately unlimited behind a replaceable protocol. Action balancing is functional rather than final.
+- Initial balance: 7,200 cents (R$ 72.00) per agent by default.
+- Initial food: zero units by default.
+- Food price: 1,200 cents per unit; purchases use fixed packages of three units (3,600 cents).
+- One food unit recovers 70 hunger points over a 20-minute `EAT` action.
+- Market supply is unlimited and prices never change.
+- There is no income yet. After money and food are exhausted, hungry agents remain in a valid state and continue normal non-economic behavior.
+
+All values above are configurable through `AQUARIUM_*` settings.
 
 ## Validation snapshot
 
-- All 32 tests pass (the previous 18 plus action, decision, persistence, deterministic, and long-run coverage).
+- All 46 tests pass, preserving the previous 32 tests and adding resource, market, event, migration, transport, idempotency, and restart coverage.
 - Ruff, mypy strict, ESLint, TypeScript checking, and the Vite production build pass.
-- Backend and frontend respond together; live WebSocket snapshots include action type, phase, and progress.
-- SQLite reports `integrity_check: ok` and zero impossible persisted action states after restart.
-- A deterministic seven-day run exercised all four actions. Every agent finished eating and sleeping; 17 rests, 49 meals, and 35 sleeps completed.
-- Observed hunger stayed within 8.71–96.84 and energy within 39–100.
-- The oldest timed action was 560 simulated minutes and the busiest agent changed actions 23 times in seven days, below the stability guards.
+- Backend/frontend integration and HTTP/WebSocket resource synchronization pass.
+- SQLite reports integrity success after migration and restart, with no negative resources or impossible action states.
+- A deterministic 12-day simulation exercised all five actions. Ten agents made 20 purchases, bought and consumed exactly 60 food units, spent exactly the initial 72,000 aggregate cents, and ended consistently with zero money and zero food.
+- Hunger remained within 8.71–100 and energy within 38.25–100. No timed action exceeded 575 simulated minutes and no action was stuck.
 
-Run the long simulation with:
+Run the prolonged simulation with:
 
 ```powershell
 .\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py
 ```
 
+## Intentional boundaries
+
+There is no job, work action, salary, recurring income, profession, bank behavior, debt, transfer, limited market stock, dynamic pricing, production chain, personality, relationship, social memory, full Utility AI, LLM, or streaming integration.
+
 ## Resume point
 
-Start by reading `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Confirm a clean working tree and rerun all validation commands from `AGENTS.md`.
+Start by reading `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Confirm a clean working tree and rerun all validation commands.
 
-The next Milestone 2 slice must be explicitly requested. A natural next step is replacing `UnlimitedFoodAccess` with a minimal food resource/inventory flow, but this checkpoint does not authorize economy, buying, jobs, personality, relationships, or Utility AI.
+The next explicitly requested Milestone 2 slice may add work and income generation. Do not add jobs, salaries, or later behavior without that explicit request.

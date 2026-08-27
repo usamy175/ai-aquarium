@@ -1,25 +1,12 @@
 from dataclasses import dataclass
-from typing import Protocol
 
 from ai_aquarium.domain import ActionStatus, ActionType, AgentState, EventType
 from ai_aquarium.needs import recover_energy, recover_hunger
+from ai_aquarium.resources import AgentResourceService, ResourceTransaction
 
 
 class ActionConflictError(RuntimeError):
     """Raised when two incompatible actions would overlap."""
-
-
-class FoodAccess(Protocol):
-    """Temporary seam that a future resource/economy system can replace."""
-
-    def can_eat(self, agent: AgentState) -> bool: ...
-
-
-class UnlimitedFoodAccess:
-    """Milestone 2 adapter: food is available without inventory or money."""
-
-    def can_eat(self, agent: AgentState) -> bool:
-        return True
 
 
 @dataclass(frozen=True)
@@ -32,9 +19,12 @@ class ActionSpec:
 
 
 ACTION_SPECS: dict[ActionType, ActionSpec] = {
+    ActionType.BUY_FOOD: ActionSpec(
+        duration_minutes=10,
+        started_event=EventType.FOOD_PURCHASE_STARTED,
+    ),
     ActionType.EAT: ActionSpec(
         duration_minutes=20,
-        hunger_recovery=70,
         started_event=EventType.EATING_STARTED,
         finished_events=(EventType.AGENT_ATE, EventType.EATING_FINISHED),
     ),
@@ -69,11 +59,15 @@ class ActionUpdate:
 class ActionExecutor:
     """Owns action lifecycle and effects; it does not select actions."""
 
-    def __init__(self, food_access: FoodAccess | None = None) -> None:
-        self.food_access = food_access or UnlimitedFoodAccess()
+    def __init__(self, resources: AgentResourceService) -> None:
+        self.resources = resources
 
     def is_available(self, agent: AgentState, action: ActionType) -> bool:
-        return action != ActionType.EAT or self.food_access.can_eat(agent)
+        if action == ActionType.EAT:
+            return self.resources.can_eat(agent)
+        if action == ActionType.BUY_FOOD:
+            return self.resources.can_buy_food(agent)
+        return True
 
     def begin(
         self,
@@ -91,6 +85,8 @@ class ActionExecutor:
             self.begin_wander(agent, world_minutes)
             return []
         if not self.is_available(agent, action):
+            if action == ActionType.BUY_FOOD:
+                return [self._purchase_failed_event(agent)]
             return []
 
         spec = ACTION_SPECS[action]
@@ -104,6 +100,7 @@ class ActionExecutor:
         agent.action_execution_started_at = None if requires_travel else world_minutes
         agent.action_duration_minutes = spec.duration_minutes
         agent.action_progress = 0.0
+        agent.action_effect_applied = False
         if requires_travel:
             return []
         return self._started_events(agent, spec)
@@ -142,9 +139,12 @@ class ActionExecutor:
         active_end = min(interval_end, action_end)
         active_minutes = max(0.0, active_end - active_start)
         if active_minutes > 0:
+            hunger_recovery = spec.hunger_recovery
+            if agent.current_action == ActionType.EAT:
+                hunger_recovery = self.resources.policy.hunger_recovery_per_unit
             recover_hunger(
                 agent,
-                spec.hunger_recovery * active_minutes / spec.duration_minutes,
+                hunger_recovery * active_minutes / spec.duration_minutes,
             )
             recover_energy(
                 agent,
@@ -156,7 +156,12 @@ class ActionExecutor:
         if interval_end < action_end:
             return ActionUpdate(events=[], completed=False)
 
-        events = [
+        if agent.action_effect_applied:
+            return ActionUpdate(events=[], completed=True)
+
+        resource_events = self._apply_completion_effect(agent)
+        agent.action_effect_applied = True
+        events = resource_events + [
             ActionEvent(
                 event_type=event_type,
                 metadata={
@@ -179,6 +184,7 @@ class ActionExecutor:
         agent.action_execution_started_at = None
         agent.action_duration_minutes = None
         agent.action_progress = 0.0
+        agent.action_effect_applied = False
 
     def normalize_persisted_state(
         self, agent: AgentState, world_minutes: float
@@ -188,10 +194,17 @@ class ActionExecutor:
         if agent.current_action == ActionType.WANDER:
             self.begin_wander(agent, agent.action_started_at or world_minutes)
             return False
+        if (
+            agent.current_action == ActionType.EAT
+            and not agent.action_effect_applied
+            and not self.resources.can_eat(agent)
+        ):
+            self.begin_wander(agent, world_minutes)
+            return True
         spec = ACTION_SPECS[agent.current_action]
         agent.action_duration_minutes = spec.duration_minutes
         if agent.action_status == ActionStatus.MOVING_TO_TARGET:
-            if agent.current_action == ActionType.SLEEP:
+            if agent.current_action in {ActionType.SLEEP, ActionType.BUY_FOOD}:
                 agent.action_execution_started_at = None
                 agent.action_progress = 0.0
                 return False
@@ -207,19 +220,87 @@ class ActionExecutor:
         return False
 
     @staticmethod
-    def _started_events(agent: AgentState, spec: ActionSpec) -> list[ActionEvent]:
+    def _resource_metadata(
+        agent: AgentState, transaction: ResourceTransaction
+    ) -> dict[str, str | int | float | bool | None]:
+        return {
+            "action": agent.current_action.value,
+            "agent_name": agent.name,
+            "money_before_cents": transaction.money_before_cents,
+            "money_after_cents": transaction.money_after_cents,
+            "food_before": transaction.food_before,
+            "food_after": transaction.food_after,
+            "quantity": transaction.quantity,
+            "total_price_cents": transaction.total_price_cents,
+        }
+
+    def _apply_completion_effect(self, agent: AgentState) -> list[ActionEvent]:
+        if agent.current_action == ActionType.EAT:
+            transaction = self.resources.consume_food(agent)
+            if not transaction.applied:
+                raise ActionConflictError("EAT completed without an available food unit")
+            metadata = self._resource_metadata(agent, transaction)
+            events = [
+                ActionEvent(EventType.FOOD_CONSUMED, metadata, importance=42)
+            ]
+            if transaction.food_became_low:
+                events.append(ActionEvent(EventType.FOOD_LOW, metadata, importance=38))
+            return events
+        if agent.current_action == ActionType.BUY_FOOD:
+            transaction = self.resources.buy_food(agent)
+            metadata = self._resource_metadata(agent, transaction)
+            if not transaction.applied:
+                return [
+                    ActionEvent(
+                        EventType.FOOD_PURCHASE_FAILED, metadata, importance=45
+                    )
+                ]
+            events = [ActionEvent(EventType.FOOD_PURCHASED, metadata, importance=48)]
+            if transaction.money_became_low:
+                events.append(ActionEvent(EventType.MONEY_LOW, metadata, importance=40))
+            return events
+        return []
+
+    def _purchase_failed_event(self, agent: AgentState) -> ActionEvent:
+        price = self.resources.policy.package_price_cents
+        return ActionEvent(
+            EventType.FOOD_PURCHASE_FAILED,
+            {
+                "action": ActionType.BUY_FOOD.value,
+                "agent_name": agent.name,
+                "money_before_cents": agent.money_cents,
+                "money_after_cents": agent.money_cents,
+                "food_before": agent.food_units,
+                "food_after": agent.food_units,
+                "quantity": 0,
+                "total_price_cents": price,
+            },
+            importance=45,
+        )
+
+    def _started_events(self, agent: AgentState, spec: ActionSpec) -> list[ActionEvent]:
         if spec.started_event is None:
             return []
+        metadata: dict[str, str | int | float | bool | None] = {
+            "action": agent.current_action.value,
+            "agent_name": agent.name,
+            "duration_minutes": spec.duration_minutes,
+            "hunger": round(agent.hunger, 2),
+            "energy": round(agent.energy, 2),
+        }
+        if agent.current_action == ActionType.BUY_FOOD:
+            metadata.update(
+                {
+                    "quantity": self.resources.policy.purchase_units,
+                    "total_price_cents": self.resources.policy.package_price_cents,
+                    "money_before_cents": agent.money_cents,
+                    "food_before": agent.food_units,
+                }
+            )
         return [
             ActionEvent(
                 event_type=spec.started_event,
-                metadata={
-                    "action": agent.current_action.value,
-                    "agent_name": agent.name,
-                    "duration_minutes": spec.duration_minutes,
-                    "hunger": round(agent.hunger, 2),
-                    "energy": round(agent.energy, 2),
-                },
+                metadata=metadata,
                 importance=35,
             )
         ]
