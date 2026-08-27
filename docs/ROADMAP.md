@@ -63,6 +63,21 @@ Exit criterion: the same situation produces character-dependent social choices a
 
 Milestone 3B was completed and its affinity calibration validated on 2026-08-27. It intentionally adds no mood, formal relationship labels, romance, gossip, group behavior, social obligations, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
 
+## Visual Pass V1 — Presentation
+
+Status: complete. This pass changes representation only and leaves Milestone 3B simulation behavior untouched.
+
+- [x] Replace circle markers with ten deterministic composed 2D residents derived only from seed and stable agent ID.
+- [x] Represent idle, walking, eating, resting, sleeping, working, shopping, and socializing through lightweight poses, motion, and restrained indicators.
+- [x] Highlight active conversation pairs and show short positive/negative affinity feedback from existing structured events.
+- [x] Give all nine existing locations recognizable visual identities and add non-authoritative paths, plots, trees, pond, benches, and planting details.
+- [x] Categorize the existing event feed visually without changing its content.
+- [x] Preserve the complete technical resident panel and add the same deterministic composed avatar.
+- [x] Add drag, wheel/button zoom, click-to-focus, overview reset, and optional selected-agent follow.
+- [x] Reuse Phaser objects across WebSocket updates and validate desktop plus 390×844 vertical presentation.
+
+No new action, need, location, profession, relationship state, dialogue, Director behavior, camera automation, audio, or simulation rule is part of this pass.
+
 ## Milestone 4 — Emergência
 
 - Add competing goals and longer action chains.

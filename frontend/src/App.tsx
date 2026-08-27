@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 
 import { AquariumCanvas } from './aquarium/AquariumCanvas';
+import { appearanceForAgent, eventCategory, type EventCategory } from './aquarium/visuals';
 import type {
   AgentState,
   ConnectionStatus,
@@ -66,6 +67,14 @@ const personalityLabels: Record<PersonalityTrait, string> = {
   responsibility: 'Responsabilidade',
   impulsivity: 'Impulsividade',
   generosity: 'Generosidade',
+};
+
+const eventCategoryLabels: Record<EventCategory, string> = {
+  world: 'Cidade',
+  movement: 'Trajeto',
+  needs: 'Necessidade',
+  economy: 'Rotina',
+  social: 'Social',
 };
 
 function formatSignedPercent(value: number): string {
@@ -179,6 +188,29 @@ function NeedMeter({
   );
 }
 
+function ResidentAvatar({ agent, seed }: { agent: AgentState; seed: number }) {
+  const appearance = appearanceForAgent(seed, agent.id);
+  const style = {
+    '--avatar-skin': appearance.skin,
+    '--avatar-hair': appearance.hair,
+    '--avatar-shirt': appearance.shirt,
+    '--avatar-trousers': appearance.trousers,
+    '--avatar-accent': appearance.accent,
+  } as CSSProperties;
+  return (
+    <span
+      className={`resident-avatar hair-${appearance.hairStyle} accessory-${appearance.accessory}`}
+      style={style}
+      aria-label={`Avatar visual persistente de ${agent.name}`}
+    >
+      <i className="avatar-hair" />
+      <i className="avatar-head" />
+      <i className="avatar-accessory" />
+      <i className="avatar-body" />
+    </span>
+  );
+}
+
 export default function App() {
   const { snapshot, status } = useWorldSocket();
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
@@ -238,11 +270,17 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo observável · v0.3B</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo observável · v0.3B · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
-            {snapshot ? <AquariumCanvas snapshot={snapshot} onSelectAgent={selectAgent} /> : (
+            {snapshot ? (
+              <AquariumCanvas
+                snapshot={snapshot}
+                selectedAgentId={selectedAgentId}
+                onSelectAgent={selectAgent}
+              />
+            ) : (
               <div className="world-loading">
                 <div className="ripple" /><strong>Procurando a cidade…</strong>
                 <span>Inicie o backend em 127.0.0.1:8000</span>
@@ -259,14 +297,12 @@ export default function App() {
         <aside className="sidebar">
           <section className="resident-card">
             <div className="section-title">
-              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M3B</span>
+              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">Visual V1</span>
             </div>
             {selectedAgent ? (
               <div className="resident-details">
                 <div className="resident-identity">
-                  <span className="resident-avatar" style={{ background: selectedAgent.color }}>
-                    {selectedAgent.name.slice(0, 1)}
-                  </span>
+                  <ResidentAvatar agent={selectedAgent} seed={snapshot?.seed ?? 0} />
                   <div><h3>{selectedAgent.name}</h3><p>{selectedAgent.age} anos</p></div>
                 </div>
                 <div className="activity-box">
@@ -457,11 +493,21 @@ export default function App() {
               <span className="pulse-icon" aria-hidden="true" />
             </div>
             <div className="event-feed">
-              {snapshot?.events.slice(0, 10).map((event) => (
-                <article className="event-item" key={event.id}>
-                  <time>{formatTime(event.world_time)}</time><p>{describeEvent(event)}</p>
-                </article>
-              )) ?? <p className="empty-copy">Os primeiros eventos aparecerão aqui.</p>}
+              {snapshot?.events.slice(0, 10).map((event) => {
+                const category = eventCategory(event.type);
+                return (
+                  <article
+                    className={`event-item event-${category}${event.importance >= 70 ? ' event-important' : ''}`}
+                    key={event.id}
+                  >
+                    <time>{formatTime(event.world_time)}</time>
+                    <div>
+                      <span className="event-kind">{eventCategoryLabels[category]}</span>
+                      <p>{describeEvent(event)}</p>
+                    </div>
+                  </article>
+                );
+              }) ?? <p className="empty-copy">Os primeiros eventos aparecerão aqui.</p>}
             </div>
           </section>
         </aside>

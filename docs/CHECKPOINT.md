@@ -1,11 +1,31 @@
-# Checkpoint — Milestone 3B: social foundation and affinity calibration
+# Checkpoint — Visual Pass V1
 
 Date: 2026-08-27
+Visual-pass base: `94c18befafea2dc6bcbe5790ae58cdf12586d09e` (`fix: calibrate milestone 3b social affinity`), preserved by tag `milestone-3b-calibrated`.
 Implementation base: `fcb6b9b766c5d76e61b9eb975e7c38be28813885` (`feat: add persistent personality to utility ai`)
 Calibration baseline: `3ac7a7e222c091f9aad46b2b6631971226423a34`, preserved by tag `milestone-3b-social-foundation`.
-Scope status: implementation, causal investigation, minimal affinity calibration, and deterministic validation complete; ready for handoff from the commit containing this checkpoint.
+Scope status: Visual Pass V1 implementation and browser validation complete; no simulation behavior changed.
 
-## Completed
+## Visual Pass V1 completed
+
+- Replaced plain agent circles with small composed residents built from reusable Phaser primitives. Skin, hair, clothing, accent, hairstyle, and accessory are deterministic from world seed and stable agent ID; all ten seed-2026 residents receive distinct combinations.
+- Added visual states for idle, walking, eating, resting, sleeping, working, buying food, and socializing. Movement and action state continue to come exclusively from authoritative snapshots.
+- Added restrained contextual indicators, highlighted active conversation pairs, and transient positive/negative affinity feedback sourced from new `AFFINITY_CHANGED` events only.
+- Reworked the nine existing locations without changing coordinates or pathing: houses have roofs/windows/doors, Ateliê Central has a workshop silhouette, Mercado Coral an awning, Banco Azul columns, and Praça das Águas a pond and benches. Paths, plots, trees, and planting details are decorative.
+- Added deterministic composed avatars to the selected-resident panel while preserving needs, resources, employment, personality, relationships, memories, and Utility AI debugging.
+- Categorized the existing event feed into city, movement, needs, routine/economy, and social presentation, with a restrained importance treatment. Event data and descriptions remain intact.
+- Added reusable camera primitives: drag to pan, wheel/buttons to zoom, click an agent to select/focus, overview reset, and optional follow. The resizable viewport preserves world proportions on desktop and vertical layouts and provides a clean future boundary for a Director without implementing one.
+- Kept the Phaser game, static map, and per-agent containers alive across WebSocket snapshots. Reconciliation updates targets, labels, poses, and indicators without recreating the world or React components per tick.
+
+## Visual Pass V1 validation
+
+- Frontend deterministic presentation tests cover stable appearance, ten distinct seed-2026 combinations, every visual action state, and event categorization.
+- ESLint, TypeScript strict checking, and the Vite production build pass. Backend tests, Ruff, and mypy strict remain green with no backend source changes.
+- A real backend and frontend stayed connected over WebSocket while the browser observed all ten agents, movement, work, shopping, eating, rest, sleep, social approach/conversation, selection, zoom, drag, overview, follow, and transient affinity feedback.
+- Desktop validation at 1440×900 confirmed the full-map overview and technical sidebar. Vertical validation at 390×844 confirmed no horizontal overflow, preserved world proportions, navigable camera, direct agent selection, zoom, and follow.
+- No application errors were reported after final reload. The pre-existing Vite Phaser chunk-size warning and Starlette TestClient/httpx deprecation remain non-blocking.
+
+## Milestone 3B foundation retained
 
 - Added `SOCIALIZE` as the seventh explainable Utility AI candidate, including typed `NO_SOCIAL_PARTNER`, the selected target agent, proximity/affinity/novelty considerations, survival suppression, and bounded sociability influence.
 - Added backend-authoritative partner discovery and atomic two-agent reservations. Both participants approach one static rendezvous, begin together, converse for 30 simulated minutes, and complete exactly once.
@@ -93,6 +113,6 @@ Run the deterministic checks with:
 
 ## Resume point
 
-Milestone 3B and its affinity calibration are complete. Start a later session by checking the commit recorded below, confirming that `milestone-3b-social-foundation` still points to `3ac7a7e`, and checking a clean Git tree. Then read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Do not begin mood or formal social systems without an explicit request.
+Visual Pass V1 is complete over the calibrated Milestone 3B foundation. Start a later session by checking the commit recorded below, confirming both preserved milestone tags, and checking a clean Git tree. Then read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Do not begin a Director, automatic camera, audio, mood, formal social systems, or new mechanics without an explicit request.
 
-Final commit: this checkpoint is part of the Milestone 3B commit; use `git log -1` for its immutable hash.
+Final commit: this checkpoint is part of the Visual Pass V1 commit; use `git log -1` for its immutable hash.

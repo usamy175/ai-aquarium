@@ -1,124 +1,493 @@
 import Phaser from 'phaser';
 
-import type { AgentState, Location, WorldSnapshot } from '../types';
+import type { AgentState, Location, SocialInteraction, WorldEvent, WorldSnapshot } from '../types';
+import {
+  appearanceForAgent,
+  visualStateForAgent,
+  visualStateLabel,
+  type AgentAppearance,
+  type AgentVisualState,
+} from './visuals';
 
 interface AgentView {
   container: Phaser.GameObjects.Container;
+  body: Phaser.GameObjects.Container;
+  leftLeg: Phaser.GameObjects.Rectangle;
+  rightLeg: Phaser.GameObjects.Rectangle;
+  indicator: Phaser.GameObjects.Text;
   activity: Phaser.GameObjects.Text;
+  selection: Phaser.GameObjects.Ellipse;
   targetX: number;
   targetY: number;
+  state: AgentVisualState;
+  phaseOffset: number;
+}
+
+const INDICATORS: Partial<Record<AgentVisualState, string>> = {
+  EAT: '🍴',
+  REST: '◡',
+  SLEEP: 'Zz',
+  WORK: '⚒',
+  BUY_FOOD: '▣',
+  SOCIALIZE: '•••',
+};
+
+function colorValue(hex: string): number {
+  return Phaser.Display.Color.HexStringToColor(hex).color;
 }
 
 export class AquariumScene extends Phaser.Scene {
   private snapshot: WorldSnapshot;
   private readonly agentViews = new Map<string, AgentView>();
   private readonly onSelect: (agent: AgentState) => void;
+  private readonly onFollowChange: (enabled: boolean) => void;
+  private socialLayer?: Phaser.GameObjects.Graphics;
+  private selectedAgentId: string | null = null;
+  private minimumZoom = 1;
+  private dragPointer: { x: number; y: number } | null = null;
+  private readonly seenEventIds = new Set<string>();
 
-  constructor(snapshot: WorldSnapshot, onSelect: (agent: AgentState) => void) {
+  constructor(
+    snapshot: WorldSnapshot,
+    onSelect: (agent: AgentState) => void,
+    onFollowChange: (enabled: boolean) => void,
+  ) {
     super({ key: 'aquarium' });
     this.snapshot = snapshot;
     this.onSelect = onSelect;
+    this.onFollowChange = onFollowChange;
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor('#d8efe7');
+    this.cameras.main
+      .setBackgroundColor('#b9d9c1')
+      .setBounds(0, 0, this.snapshot.map_width, this.snapshot.map_height);
+    this.configureCamera();
+    this.scale.on('resize', () => this.configureCamera());
     this.drawMap();
+    this.socialLayer = this.add.graphics().setDepth(8);
+    for (const event of this.snapshot.events) this.seenEventIds.add(event.id);
     this.reconcileAgents();
+    this.bindCameraControls();
   }
 
-  update(_time: number, delta: number): void {
-    const smoothing = 1 - Math.exp(-delta / 160);
+  update(time: number, delta: number): void {
+    const smoothing = 1 - Math.exp(-delta / 150);
     for (const view of this.agentViews.values()) {
       view.container.x = Phaser.Math.Linear(view.container.x, view.targetX, smoothing);
       view.container.y = Phaser.Math.Linear(view.container.y, view.targetY, smoothing);
+      this.animateAgent(view, time);
     }
+    this.drawSocialConnections();
   }
 
   setSnapshot(snapshot: WorldSnapshot): void {
     this.snapshot = snapshot;
-    if (this.sys.isActive()) this.reconcileAgents();
+    if (!this.sys.isActive()) return;
+    this.reconcileAgents();
+    this.processVisualEvents(snapshot.events);
+  }
+
+  setSelectedAgent(agentId: string | null): void {
+    this.selectedAgentId = agentId;
+    for (const [id, view] of this.agentViews) {
+      const selected = id === agentId;
+      view.selection.setVisible(selected);
+      view.activity.setVisible(selected);
+      view.container.setDepth(selected ? 20 : 10 + view.container.y / 1_000);
+    }
+  }
+
+  focusAgent(agentId: string): void {
+    const view = this.agentViews.get(agentId);
+    if (!view) return;
+    this.setSelectedAgent(agentId);
+    this.cameras.main.stopFollow();
+    this.onFollowChange(false);
+    this.cameras.main.zoomTo(Math.max(this.cameras.main.zoom, 1.35), 280, 'Sine.easeOut');
+    this.cameras.main.pan(view.container.x, view.container.y, 320, 'Sine.easeInOut');
+  }
+
+  setFollowSelected(enabled: boolean): void {
+    const selectedView = this.selectedAgentId ? this.agentViews.get(this.selectedAgentId) : null;
+    if (enabled && selectedView && this.selectedAgentId) {
+      this.cameras.main.startFollow(selectedView.container, true, 0.08, 0.08);
+      this.onFollowChange(true);
+      return;
+    }
+    this.cameras.main.stopFollow();
+    this.onFollowChange(false);
+  }
+
+  zoomBy(amount: number): void {
+    const zoom = Phaser.Math.Clamp(this.cameras.main.zoom + amount, this.minimumZoom, 2.2);
+    this.cameras.main.zoomTo(zoom, 180, 'Sine.easeOut');
+  }
+
+  resetCamera(): void {
+    this.setFollowSelected(false);
+    this.cameras.main.zoomTo(this.minimumZoom, 220, 'Sine.easeOut');
+    this.cameras.main.pan(
+      this.snapshot.map_width / 2,
+      this.snapshot.map_height / 2,
+      220,
+      'Sine.easeOut',
+    );
+  }
+
+  private bindCameraControls(): void {
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.dragPointer = { x: pointer.x, y: pointer.y };
+    });
+    this.input.on('pointerup', () => {
+      this.dragPointer = null;
+    });
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (!pointer.isDown || !this.dragPointer) return;
+      this.cameras.main.stopFollow();
+      this.onFollowChange(false);
+      const deltaX = pointer.x - this.dragPointer.x;
+      const deltaY = pointer.y - this.dragPointer.y;
+      this.cameras.main.scrollX -= deltaX / this.cameras.main.zoom;
+      this.cameras.main.scrollY -= deltaY / this.cameras.main.zoom;
+      this.dragPointer = { x: pointer.x, y: pointer.y };
+    });
+    this.input.on('wheel', (
+      _pointer: Phaser.Input.Pointer,
+      _objects: Phaser.GameObjects.GameObject[],
+      _deltaX: number,
+      deltaY: number,
+    ) => this.zoomBy(deltaY > 0 ? -0.15 : 0.15));
+  }
+
+  private configureCamera(): void {
+    const camera = this.cameras.main;
+    const fitWidth = camera.width / this.snapshot.map_width;
+    const fitHeight = camera.height / this.snapshot.map_height;
+    this.minimumZoom = Math.min(1, Math.max(0.55, Math.min(fitWidth, fitHeight)));
+    if (camera.zoom < this.minimumZoom || camera.zoom === 1) camera.setZoom(this.minimumZoom);
+    camera.centerOn(this.snapshot.map_width / 2, this.snapshot.map_height / 2);
   }
 
   private drawMap(): void {
-    const graphics = this.add.graphics();
-    graphics.fillStyle(0xd8efe7, 1).fillRect(0, 0, this.snapshot.map_width, this.snapshot.map_height);
-    graphics.lineStyle(44, 0xb9d4ce, 1);
-    graphics.lineBetween(360, 0, 360, 640);
-    graphics.lineBetween(0, 360, 960, 360);
-    graphics.lineStyle(3, 0xe9f5f1, 0.75);
-    graphics.lineBetween(360, 0, 360, 640);
-    graphics.lineBetween(0, 360, 960, 360);
+    const graphics = this.add.graphics().setDepth(0);
+    graphics.fillStyle(0xb9d9c1, 1).fillRect(0, 0, this.snapshot.map_width, this.snapshot.map_height);
 
+    for (let x = 0; x < this.snapshot.map_width; x += 32) {
+      for (let y = 0; y < this.snapshot.map_height; y += 32) {
+        const shade = ((x / 32) + (y / 32)) % 2 === 0 ? 0xc4dfc8 : 0xbfdcc5;
+        graphics.fillStyle(shade, 0.26).fillRect(x, y, 32, 32);
+      }
+    }
+
+    graphics.fillStyle(0xe7d8b7, 1);
+    graphics.fillRoundedRect(338, 0, 48, 640, 18);
+    graphics.fillRoundedRect(0, 338, 960, 46, 18);
+    graphics.fillRoundedRect(360, 352, 310, 34, 14);
+    graphics.fillStyle(0xf5ead2, 0.72);
+    graphics.fillRoundedRect(349, 0, 6, 640, 3);
+    graphics.fillRoundedRect(0, 349, 960, 6, 3);
+
+    this.drawPlotBorders(graphics);
     for (const location of this.snapshot.locations) this.drawLocation(location);
+    this.drawDecorations(graphics);
+  }
 
-    for (let x = 415; x < 875; x += 72) {
-      graphics.fillStyle(0x5d9f78, 1).fillCircle(x, 550, 8);
-      graphics.fillStyle(0x89bd77, 1).fillCircle(x - 5, 542, 9);
-      graphics.fillCircle(x + 5, 542, 9);
+  private drawPlotBorders(graphics: Phaser.GameObjects.Graphics): void {
+    graphics.lineStyle(2, 0x789b75, 0.34);
+    for (const location of this.snapshot.locations.filter((item) => item.kind === 'HOME')) {
+      graphics.strokeRoundedRect(
+        location.x - 12,
+        location.y - 14,
+        location.width + 24,
+        location.height + 28,
+        12,
+      );
+    }
+  }
+
+  private drawDecorations(graphics: Phaser.GameObjects.Graphics): void {
+    const trees = [
+      [24, 30], [185, 38], [24, 165], [185, 165], [24, 292], [188, 306],
+      [410, 32], [455, 95], [520, 55], [920, 45], [922, 185], [910, 345],
+      [355, 500], [355, 595], [925, 485], [925, 590],
+    ];
+    for (const [x, y] of trees) {
+      graphics.fillStyle(0x725642, 1).fillRoundedRect(x - 3, y + 7, 6, 12, 2);
+      graphics.fillStyle(0x3e865d, 1).fillCircle(x, y, 11);
+      graphics.fillStyle(0x65a76f, 1).fillCircle(x - 6, y - 5, 8);
+      graphics.fillStyle(0x7fbd77, 1).fillCircle(x + 6, y - 4, 7);
+    }
+    for (let x = 420; x < 870; x += 76) {
+      graphics.fillStyle(0x5e8e66, 1).fillCircle(x, 604, 4);
+      graphics.fillStyle(0xf2cf62, 1).fillCircle(x - 3, 599, 3);
+      graphics.fillStyle(0xe77d78, 1).fillCircle(x + 4, 601, 3);
     }
   }
 
   private drawLocation(location: Location): void {
-    const color = Phaser.Display.Color.HexStringToColor(location.color).color;
+    if (location.kind === 'PARK') {
+      this.drawPark(location);
+      return;
+    }
+
+    const base = colorValue(location.color);
+    const { x, y, width, height } = location;
+    this.add.rectangle(x + 5, y + 8, width, height, 0x405a50, 0.2).setOrigin(0).setDepth(1);
+    this.add.rectangle(x, y, width, height, base, 1).setOrigin(0).setStrokeStyle(2, 0x33565a, 0.28).setDepth(2);
+
+    if (location.kind === 'HOME') this.drawHomeDetails(location);
+    if (location.kind === 'WORKPLACE') this.drawWorkplaceDetails(location);
+    if (location.kind === 'MARKET') this.drawMarketDetails(location);
+    if (location.kind === 'BANK') this.drawBankDetails(location);
+
     this.add
-      .rectangle(location.x, location.y, location.width, location.height, color, 0.92)
-      .setOrigin(0)
-      .setStrokeStyle(3, 0x173e48, 0.18);
-    this.add
-      .text(location.x + 12, location.y + 12, location.name, {
-        color: '#12323a',
-        fontFamily: 'Inter, Arial, sans-serif',
-        fontSize: '15px',
+      .text(x + width / 2, y - 9, location.name, {
+        color: '#173b42',
+        fontFamily: 'Manrope, Arial, sans-serif',
+        fontSize: '12px',
         fontStyle: 'bold',
+        backgroundColor: '#f8f1dcee',
+        padding: { x: 7, y: 3 },
       })
-      .setDepth(2);
+      .setOrigin(0.5)
+      .setDepth(5);
+  }
+
+  private drawHomeDetails(location: Location): void {
+    const { x, y, width, height } = location;
+    const details = this.add.graphics().setDepth(3);
+    details.fillStyle(0xb76552, 1).fillTriangle(x - 5, y + 17, x + width / 2, y - 15, x + width + 5, y + 17);
+    details.fillStyle(0x7a4d40, 1).fillRect(x + width / 2 - 9, y + height - 30, 18, 30);
+    details.fillStyle(0xdceff0, 1).fillRoundedRect(x + 18, y + 37, 22, 20, 3);
+    details.fillRoundedRect(x + width - 40, y + 37, 22, 20, 3);
+    details.lineStyle(2, 0x51757a, 0.55);
+    details.lineBetween(x + 29, y + 37, x + 29, y + 57);
+    details.lineBetween(x + width - 29, y + 37, x + width - 29, y + 57);
+  }
+
+  private drawWorkplaceDetails(location: Location): void {
+    const details = this.add.graphics().setDepth(3);
+    const { x, y, width } = location;
+    details.fillStyle(0x566d91, 1);
+    for (let index = 0; index < 5; index += 1) {
+      const start = x + index * (width / 5);
+      details.fillTriangle(start, y, start + width / 10, y - 18, start + width / 5, y);
+    }
+    for (let column = 0; column < 5; column += 1) {
+      details.fillStyle(0xc8e1e4, 1).fillRoundedRect(x + 22 + column * 51, y + 30, 29, 27, 3);
+    }
+    details.fillStyle(0x49606e, 1).fillRoundedRect(x + width / 2 - 16, y + 69, 32, 41, 3);
+  }
+
+  private drawMarketDetails(location: Location): void {
+    const details = this.add.graphics().setDepth(3);
+    const { x, y, width } = location;
+    details.fillStyle(0xf8e5c7, 1).fillRect(x + 8, y + 7, width - 16, 28);
+    for (let index = 0; index < 6; index += 1) {
+      details.fillStyle(index % 2 === 0 ? 0xe7655e : 0xffefd8, 1);
+      details.fillRect(x + 8 + index * 19, y + 7, 19, 30);
+    }
+    details.fillStyle(0x5a6e68, 1).fillRoundedRect(x + 52, y + 59, 28, 51, 3);
+    details.fillStyle(0xbfe1df, 1).fillRoundedRect(x + 14, y + 52, 26, 24, 3);
+    details.fillRoundedRect(x + 90, y + 52, 26, 24, 3);
+  }
+
+  private drawBankDetails(location: Location): void {
+    const details = this.add.graphics().setDepth(3);
+    const { x, y, width } = location;
+    details.fillStyle(0x3f7275, 1).fillTriangle(x + 8, y + 22, x + width / 2, y - 6, x + width - 8, y + 22);
+    details.fillStyle(0xd7eeeb, 1);
+    for (let column = 0; column < 4; column += 1) details.fillRoundedRect(x + 17 + column * 28, y + 29, 9, 55, 3);
+    details.fillStyle(0x31565d, 1).fillRoundedRect(x + 51, y + 70, 28, 40, 3);
+  }
+
+  private drawPark(location: Location): void {
+    const details = this.add.graphics().setDepth(1);
+    const { x, y, width, height } = location;
+    details.fillStyle(colorValue(location.color), 0.84).fillRoundedRect(x, y, width, height, 24);
+    details.lineStyle(3, 0x547d55, 0.35).strokeRoundedRect(x, y, width, height, 24);
+    details.fillStyle(0x77bdd0, 0.92).fillEllipse(x + width / 2, y + 92, 180, 74);
+    details.lineStyle(4, 0xd9eddb, 0.75).strokeEllipse(x + width / 2, y + 92, 190, 84);
+    details.fillStyle(0xd8c49a, 1).fillRoundedRect(x + 24, y + 138, 68, 8, 3);
+    details.fillStyle(0x7b6047, 1).fillRect(x + 29, y + 146, 5, 14).fillRect(x + 82, y + 146, 5, 14);
+    details.fillStyle(0xd8c49a, 1).fillRoundedRect(x + width - 92, y + 138, 68, 8, 3);
+    details.fillStyle(0x7b6047, 1).fillRect(x + width - 87, y + 146, 5, 14).fillRect(x + width - 34, y + 146, 5, 14);
+    this.add.text(x + 18, y + 15, location.name, {
+      color: '#214d3a', fontFamily: 'Manrope, Arial, sans-serif', fontSize: '13px', fontStyle: 'bold',
+      backgroundColor: '#f3f0d9dd', padding: { x: 7, y: 3 },
+    }).setDepth(5);
   }
 
   private reconcileAgents(): void {
+    const activeIds = new Set(this.snapshot.agents.map((agent) => agent.id));
+    for (const [id, view] of this.agentViews) {
+      if (!activeIds.has(id)) {
+        view.container.destroy(true);
+        this.agentViews.delete(id);
+      }
+    }
+
     for (const agent of this.snapshot.agents) {
+      const state = visualStateForAgent(agent);
       const existing = this.agentViews.get(agent.id);
       if (existing) {
         existing.targetX = agent.x;
         existing.targetY = agent.y;
-        existing.activity.setText(agent.activity);
+        existing.state = state;
+        existing.activity.setText(visualStateLabel(state));
+        this.updateIndicator(existing, agent);
         continue;
       }
+      this.agentViews.set(agent.id, this.createAgentView(agent, state));
+    }
+    this.setSelectedAgent(this.selectedAgentId);
+  }
 
-      const bodyColor = Phaser.Display.Color.HexStringToColor(agent.color).color;
-      const shadow = this.add.circle(2, 4, 11, 0x0b2630, 0.16);
-      const body = this.add.circle(0, 0, 11, bodyColor).setStrokeStyle(3, 0xffffff, 0.95);
-      const name = this.add
-        .text(0, -31, agent.name, {
-          color: '#082a34',
-          fontFamily: 'Inter, Arial, sans-serif',
-          fontSize: '13px',
-          fontStyle: 'bold',
-          backgroundColor: '#f5fffbdd',
-          padding: { x: 5, y: 2 },
-        })
-        .setOrigin(0.5);
-      const activity = this.add
-        .text(0, 20, agent.activity, {
-          color: '#31545b',
-          fontFamily: 'Inter, Arial, sans-serif',
-          fontSize: '9px',
-          backgroundColor: '#f5fffbcc',
-          padding: { x: 4, y: 2 },
-        })
-        .setOrigin(0.5);
-      const container = this.add.container(agent.x, agent.y, [shadow, body, name, activity]);
-      container.setSize(42, 58).setInteractive({ useHandCursor: true });
-      container.on('pointerdown', () => {
-        const latest = this.snapshot.agents.find((item) => item.id === agent.id);
-        if (latest) this.onSelect(latest);
-      });
-      container.setDepth(10);
-      this.agentViews.set(agent.id, {
-        container,
-        activity,
-        targetX: agent.x,
-        targetY: agent.y,
+  private createAgentView(agent: AgentState, state: AgentVisualState): AgentView {
+    const appearance = appearanceForAgent(this.snapshot.seed, agent.id);
+    const shadow = this.add.ellipse(0, 11, 27, 10, 0x18373b, 0.22);
+    const selection = this.add.ellipse(0, 9, 39, 19, 0xffd76b, 0.08).setStrokeStyle(2, 0xffd76b, 0.95).setVisible(agent.id === this.selectedAgentId);
+    const leftLeg = this.add.rectangle(-4, 6, 6, 13, colorValue(appearance.trousers)).setOrigin(0.5, 0);
+    const rightLeg = this.add.rectangle(4, 6, 6, 13, colorValue(appearance.trousers)).setOrigin(0.5, 0);
+    const torso = this.add.rectangle(0, -3, 21, 22, colorValue(appearance.shirt)).setStrokeStyle(1, 0xffffff, 0.36);
+    const head = this.add.circle(0, -20, 9, colorValue(appearance.skin)).setStrokeStyle(1, 0x5d4034, 0.2);
+    const body = this.add.container(0, 0, [leftLeg, rightLeg, torso, head, this.createHair(appearance), this.createAccessory(appearance)]);
+    const indicator = this.add.text(0, -46, '', {
+      color: '#17343b', fontFamily: 'Arial, sans-serif', fontSize: '13px', fontStyle: 'bold',
+      backgroundColor: '#fff8e8ee', padding: { x: 5, y: 3 },
+    }).setOrigin(0.5).setVisible(false);
+    const name = this.add.text(0, 25, agent.name, {
+      color: '#17343b', fontFamily: 'Manrope, Arial, sans-serif', fontSize: '11px', fontStyle: 'bold',
+      backgroundColor: '#fffdf1e8', padding: { x: 5, y: 2 },
+    }).setOrigin(0.5).setVisible(agent.id === this.selectedAgentId);
+    const activity = this.add.text(0, 40, visualStateLabel(state), {
+      color: '#456269', fontFamily: 'Manrope, Arial, sans-serif', fontSize: '8px',
+      backgroundColor: '#f7f0d6dc', padding: { x: 4, y: 1 },
+    }).setOrigin(0.5);
+    const container = this.add.container(agent.x, agent.y, [shadow, selection, body, indicator, name, activity]);
+    container.setSize(48, 72).setInteractive({ useHandCursor: true });
+    container.on('pointerdown', (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
+      event.stopPropagation();
+      const latest = this.snapshot.agents.find((item) => item.id === agent.id);
+      if (latest) {
+        this.onSelect(latest);
+        this.focusAgent(latest.id);
+      }
+    });
+    container.setDepth(10);
+    const view: AgentView = {
+      container, body, leftLeg, rightLeg, indicator, activity, selection,
+      targetX: agent.x, targetY: agent.y, state,
+      phaseOffset: (stablePhase(agent.id) % 1000) / 1000 * Math.PI * 2,
+    };
+    this.updateIndicator(view, agent);
+    return view;
+  }
+
+  private createHair(appearance: AgentAppearance): Phaser.GameObjects.Graphics {
+    const hair = this.add.graphics();
+    hair.fillStyle(colorValue(appearance.hair), 1);
+    if (appearance.hairStyle === 'crop') hair.fillCircle(0, -23, 9).fillRect(-9, -23, 18, 5);
+    if (appearance.hairStyle === 'wave') hair.fillCircle(-4, -25, 6).fillCircle(3, -25, 6).fillCircle(7, -21, 4);
+    if (appearance.hairStyle === 'tuft') hair.fillTriangle(-8, -22, -4, -31, 0, -23).fillTriangle(-1, -24, 5, -32, 8, -21);
+    if (appearance.hairStyle === 'bun') hair.fillCircle(0, -24, 9).fillRect(-9, -24, 18, 5).fillCircle(6, -31, 5);
+    return hair;
+  }
+
+  private createAccessory(appearance: AgentAppearance): Phaser.GameObjects.Graphics {
+    const item = this.add.graphics();
+    const accent = colorValue(appearance.accent);
+    if (appearance.accessory === 'glasses') {
+      item.lineStyle(1.5, 0x34434d, 1).strokeCircle(-4, -20, 3).strokeCircle(4, -20, 3);
+      item.lineBetween(-1, -20, 1, -20);
+    }
+    if (appearance.accessory === 'headband') item.fillStyle(accent, 1).fillRect(-8, -26, 16, 3);
+    if (appearance.accessory === 'cap') item.fillStyle(accent, 1).fillRoundedRect(-8, -29, 16, 7, 3).fillRect(3, -23, 9, 2);
+    if (appearance.accessory === 'scarf') item.fillStyle(accent, 1).fillRoundedRect(-10, -12, 20, 4, 2).fillRect(5, -9, 4, 9);
+    return item;
+  }
+
+  private updateIndicator(view: AgentView, agent: AgentState): void {
+    let indicator = INDICATORS[view.state] ?? '';
+    if (view.state === 'WALK' && agent.current_action !== 'WANDER') {
+      indicator = INDICATORS[agent.current_action as AgentVisualState] ?? '→';
+    }
+    view.indicator.setText(indicator).setVisible(indicator.length > 0);
+  }
+
+  private animateAgent(view: AgentView, time: number): void {
+    const pulse = time / 250 + view.phaseOffset;
+    view.body.setRotation(0).setScale(1).setY(0);
+    view.leftLeg.y = 0;
+    view.rightLeg.y = 0;
+    if (view.state === 'WALK') {
+      view.body.y = Math.sin(pulse * 1.8) * 1.2;
+      view.leftLeg.y = Math.sin(pulse * 2.4) * 2;
+      view.rightLeg.y = -Math.sin(pulse * 2.4) * 2;
+    } else if (view.state === 'SLEEP') {
+      view.body.rotation = -0.16;
+      view.body.y = 4 + Math.sin(pulse * 0.45) * 0.8;
+    } else if (view.state === 'REST') {
+      view.body.scaleY = 0.94 + Math.sin(pulse * 0.55) * 0.025;
+      view.body.y = 3;
+    } else if (view.state === 'EAT') view.body.y = Math.abs(Math.sin(pulse * 1.5)) * 1.7;
+    else if (view.state === 'WORK') view.body.rotation = Math.sin(pulse * 1.9) * 0.04;
+    else if (view.state === 'BUY_FOOD') view.body.rotation = Math.sin(pulse) * 0.045;
+    else if (view.state === 'SOCIALIZE') view.body.y = Math.sin(pulse * 1.1) * 1.3;
+    else view.body.scaleY = 1 + Math.sin(pulse * 0.45) * 0.015;
+  }
+
+  private drawSocialConnections(): void {
+    if (!this.socialLayer) return;
+    this.socialLayer.clear();
+    for (const interaction of this.snapshot.active_social_interactions) this.drawInteraction(interaction);
+  }
+
+  private drawInteraction(interaction: SocialInteraction): void {
+    if (!this.socialLayer) return;
+    const first = this.agentViews.get(interaction.initiator_id);
+    const second = this.agentViews.get(interaction.partner_id);
+    if (!first || !second) return;
+    const color = interaction.phase === 'CONVERSING' ? 0x46a995 : 0xd8994d;
+    this.socialLayer.lineStyle(2, color, 0.7).lineBetween(first.container.x, first.container.y - 4, second.container.x, second.container.y - 4);
+    this.socialLayer.lineStyle(2, color, 0.8).strokeCircle(first.container.x, first.container.y + 4, 19).strokeCircle(second.container.x, second.container.y + 4, 19);
+  }
+
+  private processVisualEvents(events: WorldEvent[]): void {
+    for (const event of events) {
+      if (this.seenEventIds.has(event.id)) continue;
+      this.seenEventIds.add(event.id);
+      if (event.type === 'AFFINITY_CHANGED') this.showAffinityFeedback(event);
+    }
+    if (this.seenEventIds.size > 300) {
+      const retained = new Set(events.map((event) => event.id));
+      this.seenEventIds.clear();
+      for (const id of retained) this.seenEventIds.add(id);
+    }
+  }
+
+  private showAffinityFeedback(event: WorldEvent): void {
+    const delta = Number(event.metadata.affinity_delta ?? 0);
+    if (delta === 0) return;
+    for (const agentId of event.agent_ids) {
+      const view = this.agentViews.get(agentId);
+      if (!view) continue;
+      const feedback = this.add.text(view.container.x, view.container.y - 52, delta > 0 ? '✦' : '×', {
+        color: delta > 0 ? '#2d9479' : '#c65353', fontFamily: 'Arial, sans-serif', fontSize: '18px', fontStyle: 'bold',
+      }).setOrigin(0.5).setDepth(20);
+      this.tweens.add({
+        targets: feedback, y: feedback.y - 22, alpha: 0, duration: 1_400, ease: 'Sine.easeOut',
+        onComplete: () => feedback.destroy(),
       });
     }
   }
+}
+
+function stablePhase(agentId: string): number {
+  let value = 0;
+  for (let index = 0; index < agentId.length; index += 1) {
+    value = (value * 31 + agentId.charCodeAt(index)) >>> 0;
+  }
+  return value;
 }

@@ -1,0 +1,103 @@
+import type { ActionStatus, ActionType, EventType } from '../types';
+
+export type HairStyle = 'crop' | 'wave' | 'tuft' | 'bun';
+export type Accessory = 'none' | 'glasses' | 'headband' | 'cap' | 'scarf';
+export type AgentVisualState =
+  | 'IDLE'
+  | 'WALK'
+  | 'EAT'
+  | 'REST'
+  | 'SLEEP'
+  | 'WORK'
+  | 'BUY_FOOD'
+  | 'SOCIALIZE';
+
+export interface AgentAppearance {
+  skin: string;
+  hair: string;
+  shirt: string;
+  trousers: string;
+  accent: string;
+  hairStyle: HairStyle;
+  accessory: Accessory;
+}
+
+export interface VisualStateInput {
+  current_action: ActionType;
+  action_status: ActionStatus;
+  x: number;
+  y: number;
+  target_x: number;
+  target_y: number;
+}
+
+export type EventCategory = 'world' | 'movement' | 'needs' | 'economy' | 'social';
+
+const skinTones = ['#f6d0ad', '#e8b98d', '#ca8f68', '#9b6249', '#734634'] as const;
+const hairColors = ['#2f211d', '#51352a', '#7a4d32', '#b36f3d', '#d1a45d', '#263447'] as const;
+const shirtColors = ['#e46166', '#e99b45', '#4e9fa8', '#557fc2', '#8165b6', '#4f9a68', '#ca638f'] as const;
+const trouserColors = ['#263b53', '#334f4a', '#4d405b', '#5a463d', '#3e4b68'] as const;
+const accentColors = ['#f6cf63', '#75d7c0', '#f38a7f', '#91b8ed', '#d9a3e8'] as const;
+const hairStyles: readonly HairStyle[] = ['crop', 'wave', 'tuft', 'bun'];
+const accessories: readonly Accessory[] = ['none', 'glasses', 'headband', 'cap', 'scarf'];
+
+export function stableVisualHash(value: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function pick<T>(values: readonly T[], hash: number, shift: number): T {
+  return values[(hash >>> shift) % values.length] as T;
+}
+
+export function appearanceForAgent(seed: number, agentId: string): AgentAppearance {
+  const hash = stableVisualHash(`${seed}:${agentId}:visual-v1`);
+  return {
+    skin: pick(skinTones, hash, 0),
+    hair: pick(hairColors, hash, 3),
+    shirt: pick(shirtColors, hash, 6),
+    trousers: pick(trouserColors, hash, 10),
+    accent: pick(accentColors, hash, 14),
+    hairStyle: pick(hairStyles, hash, 18),
+    accessory: pick(accessories, hash, 21),
+  };
+}
+
+export function visualStateForAgent(agent: VisualStateInput): AgentVisualState {
+  const distance = Math.hypot(agent.target_x - agent.x, agent.target_y - agent.y);
+  if (agent.action_status === 'MOVING_TO_TARGET' && distance > 3) return 'WALK';
+  if (agent.current_action === 'WANDER') return distance > 3 ? 'WALK' : 'IDLE';
+  return agent.current_action;
+}
+
+export function eventCategory(type: EventType): EventCategory {
+  if (type.startsWith('CONVERSATION') || type.startsWith('SOCIAL') || type === 'AFFINITY_CHANGED') {
+    return 'social';
+  }
+  if (type.includes('WORK') || type.includes('SALARY') || type.includes('FOOD_PURCHASE') || type === 'MONEY_LOW') {
+    return 'economy';
+  }
+  if (type.includes('HUNGER') || type.includes('ENERGY') || type.includes('EAT') || type.includes('SLEEP') || type.includes('REST') || type === 'FOOD_CONSUMED' || type === 'FOOD_LOW') {
+    return 'needs';
+  }
+  if (type === 'DESTINATION_CHOSEN' || type === 'AGENT_MOVED') return 'movement';
+  return 'world';
+}
+
+export function visualStateLabel(state: AgentVisualState): string {
+  const labels: Record<AgentVisualState, string> = {
+    IDLE: 'Observando',
+    WALK: 'Caminhando',
+    EAT: 'Comendo',
+    REST: 'Descansando',
+    SLEEP: 'Dormindo',
+    WORK: 'Trabalhando',
+    BUY_FOOD: 'Comprando',
+    SOCIALIZE: 'Conversando',
+  };
+  return labels[state];
+}

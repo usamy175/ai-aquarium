@@ -120,7 +120,11 @@ FastAPI routes only query the engine and serialize results. The WebSocket endpoi
 
 ### Frontend
 
-React owns dashboard layout, connection state, clock, event feed, and the selected-agent detail/debug panels. It renders the server-provided traits, seven decision candidates, current social partner/phase, symmetric affinities, and recent memories in Portuguese; it does not recalculate scores or relationships. Phaser owns canvas lifecycle and rendering. `AquariumScene` reconciles sprites against server snapshots and interpolates toward authoritative coordinates. It never advances agents independently.
+React owns dashboard layout, connection state, clock, categorized event feed, camera controls, and the selected-agent detail/debug panels. It renders the server-provided traits, seven decision candidates, current social partner/phase, symmetric affinities, and recent memories in Portuguese; it does not recalculate scores or relationships.
+
+Phaser owns canvas lifecycle and presentation. `AquariumScene` creates the illustrated map once, retains one composed character view per agent, reconciles those views against WebSocket snapshots, and interpolates only toward authoritative coordinates. `visuals.ts` derives a stable placeholder appearance from world seed plus agent ID and maps authoritative action/status fields to presentation states. Appearance never reads personality, money, needs, or social class. Walk cycles, action poses, indicators, social links, and short affinity feedback are visual effects only; they cannot complete actions or mutate domain state.
+
+The camera uses a resizable Phaser viewport over fixed world bounds. Desktop begins at the full-map view; narrow/vertical layouts preserve world proportions and expose a draggable viewport with bounded zoom, click-to-focus, and optional follow for the selected agent. These explicit focus primitives form a future presentation boundary for a Director, but no automatic camera policy exists in Visual Pass V1.
 
 ## Configuration
 
