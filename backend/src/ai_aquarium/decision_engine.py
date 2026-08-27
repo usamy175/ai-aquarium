@@ -1,12 +1,33 @@
-from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Protocol
 
-from ai_aquarium.domain import ActionType, AgentState, WorldTime
+from ai_aquarium.domain import (
+    ActionDecisionEvaluation,
+    ActionType,
+    AgentState,
+    DecisionConsideration,
+    DecisionEvaluation,
+    DecisionUnavailableReason,
+    WorldTime,
+)
 
-CRITICAL_ENERGY_THRESHOLD = 18.0
-NIGHT_SLEEP_ENERGY_THRESHOLD = 65.0
-HIGH_HUNGER_THRESHOLD = 78.0
-MODERATE_ENERGY_THRESHOLD = 42.0
+
+@dataclass(frozen=True)
+class UtilityParameters:
+    hunger_low: float = 25.0
+    hunger_high: float = 95.0
+    rest_fatigue_low: float = 20.0
+    rest_fatigue_high: float = 75.0
+    sleep_fatigue_low: float = 20.0
+    sleep_fatigue_high: float = 90.0
+    night_drowsiness_low: float = 15.0
+    night_drowsiness_high: float = 50.0
+    critical_fatigue_low: float = 70.0
+    critical_fatigue_high: float = 90.0
+    work_energy_low: float = 25.0
+    work_energy_high: float = 75.0
+    financial_target_cents: int = 7_200
+    wander_baseline: float = 0.2
 
 
 @dataclass(frozen=True)
@@ -15,61 +36,307 @@ class DecisionContext:
     food_available: bool
     can_afford_food: bool
     work_available: bool
+    work_urgency: float
+    food_package_price_cents: int
 
 
-DecisionPredicate = Callable[[AgentState, DecisionContext], bool]
-
-
-@dataclass(frozen=True)
-class DecisionRule:
+class UtilityCandidate(Protocol):
     action: ActionType
-    predicate: DecisionPredicate
+
+    def evaluate(
+        self,
+        agent: AgentState,
+        context: DecisionContext,
+        parameters: UtilityParameters,
+    ) -> ActionDecisionEvaluation: ...
 
 
-def _energy_is_critical(agent: AgentState, context: DecisionContext) -> bool:
-    return agent.energy <= CRITICAL_ENERGY_THRESHOLD
+def clamp(value: float) -> float:
+    return max(0.0, min(1.0, value))
 
 
-def _needs_night_sleep(agent: AgentState, context: DecisionContext) -> bool:
-    hour = context.world_time.hour
-    is_night = hour >= 22 or hour < 5
-    return is_night and agent.energy <= NIGHT_SLEEP_ENERGY_THRESHOLD
+def smoothstep(value: float, low: float, high: float) -> float:
+    if high <= low:
+        raise ValueError("smoothstep high must be greater than low")
+    normalized = clamp((value - low) / (high - low))
+    return normalized * normalized * (3 - 2 * normalized)
 
 
-def _is_hungry(agent: AgentState, context: DecisionContext) -> bool:
-    return context.food_available and agent.hunger >= HIGH_HUNGER_THRESHOLD
+def consideration(name: str, score: float, weight: float) -> DecisionConsideration:
+    return DecisionConsideration(name=name, score=clamp(score), weight=weight)
 
 
-def _needs_to_buy_food(agent: AgentState, context: DecisionContext) -> bool:
-    return (
-        agent.hunger >= HIGH_HUNGER_THRESHOLD
-        and not context.food_available
-        and context.can_afford_food
+def available_evaluation(
+    action: ActionType, considerations: list[DecisionConsideration]
+) -> ActionDecisionEvaluation:
+    total_weight = sum(item.weight for item in considerations)
+    score = sum(item.score * item.weight for item in considerations) / total_weight
+    return ActionDecisionEvaluation(
+        action=action,
+        available=True,
+        score=clamp(score),
+        considerations=considerations,
     )
 
 
-def _needs_rest(agent: AgentState, context: DecisionContext) -> bool:
-    return agent.energy <= MODERATE_ENERGY_THRESHOLD
-
-
-def _should_work(agent: AgentState, context: DecisionContext) -> bool:
-    return context.work_available
-
-
-class RuleBasedDecisionEngine:
-    """Small replaceable rule layer; actions remain unaware of selection policy."""
-
-    rules: tuple[DecisionRule, ...] = (
-        DecisionRule(ActionType.SLEEP, _energy_is_critical),
-        DecisionRule(ActionType.SLEEP, _needs_night_sleep),
-        DecisionRule(ActionType.EAT, _is_hungry),
-        DecisionRule(ActionType.BUY_FOOD, _needs_to_buy_food),
-        DecisionRule(ActionType.REST, _needs_rest),
-        DecisionRule(ActionType.WORK, _should_work),
+def unavailable_evaluation(
+    action: ActionType, reason: DecisionUnavailableReason
+) -> ActionDecisionEvaluation:
+    return ActionDecisionEvaluation(
+        action=action,
+        available=False,
+        unavailable_reason=reason,
     )
+
+
+def hunger_urgency(agent: AgentState, parameters: UtilityParameters) -> float:
+    return smoothstep(agent.hunger, parameters.hunger_low, parameters.hunger_high)
+
+
+def fatigue(agent: AgentState) -> float:
+    return 100.0 - agent.energy
+
+
+def rest_urgency(agent: AgentState, parameters: UtilityParameters) -> float:
+    return smoothstep(
+        fatigue(agent), parameters.rest_fatigue_low, parameters.rest_fatigue_high
+    )
+
+
+def sleep_urgency(
+    agent: AgentState, context: DecisionContext, parameters: UtilityParameters
+) -> float:
+    tiredness = fatigue(agent)
+    physical = smoothstep(
+        tiredness, parameters.sleep_fatigue_low, parameters.sleep_fatigue_high
+    )
+    is_night = context.world_time.hour >= 22 or context.world_time.hour < 5
+    circadian = (
+        smoothstep(
+            tiredness,
+            parameters.night_drowsiness_low,
+            parameters.night_drowsiness_high,
+        )
+        if is_night
+        else 0.0
+    )
+    return 0.6 * physical + 0.4 * circadian
+
+
+class EatCandidate:
+    action = ActionType.EAT
+
+    def evaluate(
+        self,
+        agent: AgentState,
+        context: DecisionContext,
+        parameters: UtilityParameters,
+    ) -> ActionDecisionEvaluation:
+        if not context.food_available:
+            return unavailable_evaluation(self.action, DecisionUnavailableReason.NO_FOOD)
+        return available_evaluation(
+            self.action,
+            [
+                consideration("hunger", hunger_urgency(agent, parameters), 0.8),
+                consideration("energy_readiness", agent.energy / 100, 0.2),
+            ],
+        )
+
+
+class BuyFoodCandidate:
+    action = ActionType.BUY_FOOD
+
+    def evaluate(
+        self,
+        agent: AgentState,
+        context: DecisionContext,
+        parameters: UtilityParameters,
+    ) -> ActionDecisionEvaluation:
+        if context.food_available:
+            return unavailable_evaluation(
+                self.action, DecisionUnavailableReason.FOOD_ALREADY_AVAILABLE
+            )
+        if not context.can_afford_food:
+            return unavailable_evaluation(
+                self.action, DecisionUnavailableReason.INSUFFICIENT_FUNDS
+            )
+        affordability = clamp(
+            agent.money_cents / max(1, context.food_package_price_cents)
+        )
+        return available_evaluation(
+            self.action,
+            [
+                consideration("hunger", hunger_urgency(agent, parameters), 0.75),
+                consideration("stock_shortage", 1.0, 0.1),
+                consideration("affordability", affordability, 0.15),
+            ],
+        )
+
+
+class RestCandidate:
+    action = ActionType.REST
+
+    def evaluate(
+        self,
+        agent: AgentState,
+        context: DecisionContext,
+        parameters: UtilityParameters,
+    ) -> ActionDecisionEvaluation:
+        is_night = context.world_time.hour >= 22 or context.world_time.hour < 5
+        return available_evaluation(
+            self.action,
+            [
+                consideration("fatigue", rest_urgency(agent, parameters), 0.85),
+                consideration("daytime_fit", 0.3 if is_night else 0.9, 0.15),
+            ],
+        )
+
+
+class SleepCandidate:
+    action = ActionType.SLEEP
+
+    def evaluate(
+        self,
+        agent: AgentState,
+        context: DecisionContext,
+        parameters: UtilityParameters,
+    ) -> ActionDecisionEvaluation:
+        tiredness = fatigue(agent)
+        is_night = context.world_time.hour >= 22 or context.world_time.hour < 5
+        physical_fatigue = smoothstep(
+            tiredness,
+            parameters.sleep_fatigue_low,
+            parameters.sleep_fatigue_high,
+        )
+        circadian_pressure = (
+            smoothstep(
+                tiredness,
+                parameters.night_drowsiness_low,
+                parameters.night_drowsiness_high,
+            )
+            if is_night
+            else 0.0
+        )
+        critical_pressure = smoothstep(
+            tiredness,
+            parameters.critical_fatigue_low,
+            parameters.critical_fatigue_high,
+        )
+        return available_evaluation(
+            self.action,
+            [
+                consideration(
+                    "physical_fatigue",
+                    physical_fatigue,
+                    0.45,
+                ),
+                consideration(
+                    "sleep_pressure",
+                    max(circadian_pressure, critical_pressure),
+                    0.55,
+                ),
+            ],
+        )
+
+
+class WorkCandidate:
+    action = ActionType.WORK
+
+    def evaluate(
+        self,
+        agent: AgentState,
+        context: DecisionContext,
+        parameters: UtilityParameters,
+    ) -> ActionDecisionEvaluation:
+        if not context.work_available:
+            return unavailable_evaluation(
+                self.action, DecisionUnavailableReason.OUTSIDE_WORK_WINDOW
+            )
+        energy_readiness = smoothstep(
+            agent.energy, parameters.work_energy_low, parameters.work_energy_high
+        )
+        hunger_readiness = 1.0 - 0.7 * hunger_urgency(agent, parameters)
+        financial_need = 1.0 - clamp(
+            agent.money_cents / max(1, parameters.financial_target_cents)
+        )
+        financial_motivation = 0.25 + 0.75 * financial_need
+        return available_evaluation(
+            self.action,
+            [
+                consideration("schedule", context.work_urgency, 0.35),
+                consideration("energy_readiness", energy_readiness, 0.25),
+                consideration("hunger_readiness", hunger_readiness, 0.15),
+                consideration("financial_need", financial_motivation, 0.25),
+            ],
+        )
+
+
+class WanderCandidate:
+    action = ActionType.WANDER
+
+    def evaluate(
+        self,
+        agent: AgentState,
+        context: DecisionContext,
+        parameters: UtilityParameters,
+    ) -> ActionDecisionEvaluation:
+        strongest_need = max(
+            hunger_urgency(agent, parameters),
+            rest_urgency(agent, parameters),
+            sleep_urgency(agent, context, parameters),
+        )
+        is_night = context.world_time.hour >= 22 or context.world_time.hour < 5
+        return available_evaluation(
+            self.action,
+            [
+                consideration("needs_calm", 1.0 - strongest_need, 0.65),
+                consideration(
+                    "schedule_free",
+                    0.0 if context.work_available else (0.2 if is_night else 1.0),
+                    0.3,
+                ),
+                consideration("fallback", parameters.wander_baseline, 0.05),
+            ],
+        )
+
+
+class UtilityDecisionEngine:
+    """Scores available action candidates without executing or mutating them."""
+
+    def __init__(self, parameters: UtilityParameters | None = None) -> None:
+        self.parameters = parameters or UtilityParameters()
+        self.candidates: tuple[UtilityCandidate, ...] = (
+            SleepCandidate(),
+            EatCandidate(),
+            BuyFoodCandidate(),
+            RestCandidate(),
+            WorkCandidate(),
+            WanderCandidate(),
+        )
+
+    def evaluate(
+        self, agent: AgentState, context: DecisionContext
+    ) -> DecisionEvaluation:
+        evaluations = [
+            candidate.evaluate(agent, context, self.parameters)
+            for candidate in self.candidates
+        ]
+        available = [evaluation for evaluation in evaluations if evaluation.available]
+        if not available:
+            raise RuntimeError("Utility AI has no available action candidate")
+        chosen = available[0]
+        chosen_score = chosen.score
+        if chosen_score is None:
+            raise RuntimeError("available Utility AI candidate has no score")
+        for evaluation in available[1:]:
+            if evaluation.score is not None and evaluation.score > chosen_score:
+                chosen = evaluation
+                chosen_score = evaluation.score
+        return DecisionEvaluation(
+            evaluated_at=context.world_time.total_minutes,
+            actions=evaluations,
+            chosen_action=chosen.action,
+        )
 
     def select(self, agent: AgentState, context: DecisionContext) -> ActionType:
-        for rule in self.rules:
-            if rule.predicate(agent, context):
-                return rule.action
-        return ActionType.WANDER
+        return self.evaluate(agent, context).chosen_action

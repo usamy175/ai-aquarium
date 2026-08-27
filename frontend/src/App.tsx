@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { AquariumCanvas } from './aquarium/AquariumCanvas';
-import type { AgentState, ConnectionStatus, WorldEvent, WorldTime } from './types';
+import type {
+  AgentState,
+  ConnectionStatus,
+  DecisionUnavailableReason,
+  WorldEvent,
+  WorldTime,
+} from './types';
 import { useWorldSocket } from './useWorldSocket';
 
 const statusLabels: Record<ConnectionStatus, string> = {
@@ -22,6 +28,30 @@ const actionStatusLabels = {
   WAITING_TO_START: 'Aguardando início',
   IN_PROGRESS: 'Em andamento',
 } as const;
+
+const unavailableReasonLabels: Record<DecisionUnavailableReason, string> = {
+  NO_FOOD: 'Sem comida no inventário',
+  FOOD_ALREADY_AVAILABLE: 'Já possui comida',
+  INSUFFICIENT_FUNDS: 'Dinheiro insuficiente',
+  OUTSIDE_WORK_WINDOW: 'Fora do horário de trabalho',
+};
+
+const considerationLabels: Record<string, string> = {
+  hunger: 'fome',
+  energy_readiness: 'energia',
+  stock_shortage: 'estoque vazio',
+  affordability: 'poder de compra',
+  fatigue: 'cansaço',
+  daytime_fit: 'período do dia',
+  physical_fatigue: 'fadiga física',
+  sleep_pressure: 'pressão de sono',
+  schedule: 'horário',
+  hunger_readiness: 'saciedade',
+  financial_need: 'necessidade financeira',
+  needs_calm: 'necessidades calmas',
+  schedule_free: 'agenda livre',
+  fallback: 'base',
+};
 
 function formatTime(time: WorldTime): string {
   return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
@@ -159,7 +189,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo observável · v0.1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo observável · v0.2</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -180,7 +210,7 @@ export default function App() {
         <aside className="sidebar">
           <section className="resident-card">
             <div className="section-title">
-              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M2.4</span>
+              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M2D</span>
             </div>
             {selectedAgent ? (
               <div className="resident-details">
@@ -231,6 +261,48 @@ export default function App() {
                   <span>Trabalho <strong>{selectedWorkplace?.name ?? selectedAgent.workplace_id}</strong></span>
                   <span>Horário <strong>{formatMinuteOfDay(selectedAgent.work_start_minute)}–{formatMinuteOfDay(selectedAgent.work_end_minute)}</strong></span>
                   <span>Salário <strong>{formatMoney(selectedAgent.salary_cents)}/jornada</strong></span>
+                </div>
+                <div className="decision-panel" aria-label="Avaliação da Utility AI">
+                  <div className="decision-title">
+                    <div><span>Utility AI</span><strong>Como a ação foi escolhida</strong></div>
+                    <em>{selectedAgent.last_decision ? 'última avaliação' : 'aguardando'}</em>
+                  </div>
+                  {selectedAgent.last_decision ? (
+                    <div className="decision-list">
+                      {[...selectedAgent.last_decision.actions]
+                        .sort((left, right) => {
+                          if (left.available !== right.available) return left.available ? -1 : 1;
+                          return (right.score ?? -1) - (left.score ?? -1);
+                        })
+                        .map((candidate) => {
+                          const chosen = candidate.action === selectedAgent.last_decision?.chosen_action;
+                          return (
+                            <article
+                              className={`decision-item${chosen ? ' chosen' : ''}${candidate.available ? '' : ' unavailable'}`}
+                              key={candidate.action}
+                            >
+                              <div className="decision-candidate">
+                                <strong>{actionLabels[candidate.action]}</strong>
+                                <span>
+                                  {chosen ? 'escolhida · ' : ''}
+                                  {candidate.score === null ? 'indisponível' : `${Math.round(candidate.score * 100)}%`}
+                                </span>
+                              </div>
+                              {candidate.score !== null && (
+                                <div className="decision-score"><span style={{ width: `${candidate.score * 100}%` }} /></div>
+                              )}
+                              <small>
+                                {candidate.unavailable_reason
+                                  ? unavailableReasonLabels[candidate.unavailable_reason]
+                                  : candidate.considerations
+                                    .map((item) => `${considerationLabels[item.name] ?? item.name} ${Math.round(item.score * 100)}%`)
+                                    .join(' · ')}
+                              </small>
+                            </article>
+                          );
+                        })}
+                    </div>
+                  ) : <p>A primeira avaliação aparecerá quando o agente estiver livre.</p>}
                 </div>
                 <div className="coordinate-row">
                   <span>posição x <strong>{Math.round(selectedAgent.x)}</strong></span>

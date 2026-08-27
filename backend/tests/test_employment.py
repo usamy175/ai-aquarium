@@ -4,7 +4,7 @@ import pytest
 
 from ai_aquarium.actions import ActionConflictError, ActionExecutor
 from ai_aquarium.config import Settings
-from ai_aquarium.decision_engine import DecisionContext, RuleBasedDecisionEngine
+from ai_aquarium.decision_engine import DecisionContext, UtilityDecisionEngine
 from ai_aquarium.domain import (
     ActionStatus,
     ActionType,
@@ -118,9 +118,11 @@ def test_work_selection_respects_need_priority_and_avoids_money_deadlock(
         food_available=food_units > 0,
         can_afford_food=money_cents >= 3_600,
         work_available=work_available,
+        work_urgency=0.65 if work_available else 0,
+        food_package_price_cents=3_600,
     )
 
-    assert RuleBasedDecisionEngine().select(resident, context) == expected
+    assert UtilityDecisionEngine().select(resident, context) == expected
 
 
 def test_work_schedule_resets_on_the_next_day() -> None:

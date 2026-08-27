@@ -46,6 +46,19 @@ class EmploymentService:
             return day
         return None
 
+    def work_urgency(self, agent: AgentState, world_time: WorldTime) -> float:
+        """Return a continuous urgency inside the already-valid work window."""
+        if self.available_work_day(agent, world_time) is None:
+            return 0.0
+        minute_of_day = (
+            world_time.total_minutes - (world_time.day - 1) * MINUTES_PER_DAY
+        )
+        departure = agent.work_start_minute - self.policy.commute_lead_minutes
+        ramp_minutes = max(1, agent.work_start_minute - departure)
+        normalized = max(0.0, min(1.0, (minute_of_day - departure) / ramp_minutes))
+        eased = normalized * normalized * (3 - 2 * normalized)
+        return 0.65 + 0.35 * eased
+
     @staticmethod
     def shift_start_total(agent: AgentState, work_day: int) -> float:
         return (work_day - 1) * MINUTES_PER_DAY + agent.work_start_minute

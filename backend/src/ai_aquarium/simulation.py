@@ -7,7 +7,7 @@ from contextlib import suppress
 from ai_aquarium.actions import ActionEvent, ActionExecutor
 from ai_aquarium.clock import WorldClock
 from ai_aquarium.config import Settings
-from ai_aquarium.decision_engine import DecisionContext, RuleBasedDecisionEngine
+from ai_aquarium.decision_engine import DecisionContext, UtilityDecisionEngine
 from ai_aquarium.domain import (
     ActionStatus,
     ActionType,
@@ -59,7 +59,7 @@ class SimulationEngine:
         self.action_executor = ActionExecutor(
             self.resource_service, self.employment_service
         )
-        self.decision_engine = RuleBasedDecisionEngine()
+        self.decision_engine = UtilityDecisionEngine()
         persisted = repository.load(settings.recent_event_limit)
         if persisted is None:
             self.seed = settings.seed
@@ -209,20 +209,23 @@ class SimulationEngine:
         interval_end: float,
     ) -> None:
         if agent.current_action == ActionType.WANDER:
+            world_time = self.clock.snapshot()
+            work_day = self.employment_service.available_work_day(agent, world_time)
             context = DecisionContext(
-                world_time=self.clock.snapshot(),
+                world_time=world_time,
                 food_available=self.action_executor.is_available(agent, ActionType.EAT),
                 can_afford_food=self.action_executor.is_available(
                     agent, ActionType.BUY_FOOD
                 ),
-                work_available=(
-                    self.employment_service.available_work_day(
-                        agent, self.clock.snapshot()
-                    )
-                    is not None
+                work_available=work_day is not None,
+                work_urgency=self.employment_service.work_urgency(agent, world_time),
+                food_package_price_cents=(
+                    self.resource_service.policy.package_price_cents
                 ),
             )
-            selected_action = self.decision_engine.select(agent, context)
+            evaluation = self.decision_engine.evaluate(agent, context)
+            agent.last_decision = evaluation
+            selected_action = evaluation.chosen_action
             if selected_action != ActionType.WANDER:
                 self._start_action(agent, selected_action, interval_end)
                 return

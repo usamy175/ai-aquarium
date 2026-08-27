@@ -105,6 +105,22 @@ h1, h2, h3, p { margin: 0; }
 .employment-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; padding: 12px; border: 1px solid rgba(130,182,180,.14); border-radius: 8px; background: rgba(130,182,180,.04); }
 .employment-box span { display: grid; gap: 4px; color: #6f9298; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
 .employment-box strong { color: #c8dcda; font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.decision-panel { margin-top: 14px; padding: 12px; border: 1px solid rgba(255,128,110,.18); border-radius: 9px; background: rgba(8,29,35,.42); }
+.decision-title, .decision-candidate { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.decision-title div { display: grid; gap: 3px; }
+.decision-title span, .decision-title em { color: #668991; font-size: 8px; font-style: normal; text-transform: uppercase; letter-spacing: .09em; }
+.decision-title strong { color: #dbe9e8; font-size: 10px; }
+.decision-list { display: grid; gap: 6px; margin-top: 10px; }
+.decision-item { display: grid; gap: 4px; padding: 7px 8px; border: 1px solid rgba(196,227,224,.08); border-radius: 6px; background: rgba(196,227,224,.025); }
+.decision-item.chosen { border-color: rgba(255,128,110,.5); background: rgba(255,128,110,.08); box-shadow: inset 2px 0 var(--coral); }
+.decision-item.unavailable { opacity: .55; }
+.decision-candidate strong { color: #bfd4d5; font-size: 9px; }
+.decision-candidate span { color: #82aaa9; font-family: 'DM Mono', monospace; font-size: 8px; }
+.decision-item.chosen .decision-candidate span { color: var(--coral); }
+.decision-score { height: 3px; overflow: hidden; border-radius: 3px; background: rgba(196,227,224,.08); }
+.decision-score span { display: block; height: 100%; border-radius: inherit; background: var(--mint); }
+.decision-item.chosen .decision-score span { background: var(--coral); }
+.decision-item small, .decision-panel > p { color: #668991; font-size: 8px; line-height: 1.45; }
 .pulse-icon { width: 9px; height: 9px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 6px rgba(255,128,110,.08); }
 .event-feed { margin-top: 17px; max-height: 404px; overflow: auto; padding-right: 5px; scrollbar-width: thin; scrollbar-color: #244750 transparent; }
 .event-item { position: relative; display: grid; grid-template-columns: 38px 1fr; gap: 10px; padding: 11px 0; border-top: 1px solid rgba(204,234,231,.08); }

@@ -4,7 +4,7 @@ import pytest
 
 from ai_aquarium.actions import ACTION_SPECS, ActionConflictError, ActionExecutor
 from ai_aquarium.config import Settings
-from ai_aquarium.decision_engine import DecisionContext, RuleBasedDecisionEngine
+from ai_aquarium.decision_engine import DecisionContext, UtilityDecisionEngine
 from ai_aquarium.domain import (
     ActionStatus,
     ActionType,
@@ -143,7 +143,7 @@ def test_incompatible_actions_cannot_overlap() -> None:
         (20, 80, 12, ActionType.WANDER),
     ],
 )
-def test_rule_based_selection_uses_ordered_need_thresholds(
+def test_utility_selection_responds_to_need_pressure(
     hunger: float, energy: float, hour: int, expected: ActionType
 ) -> None:
     agent = make_agent(hunger=hunger, energy=energy)
@@ -152,9 +152,11 @@ def test_rule_based_selection_uses_ordered_need_thresholds(
         food_available=True,
         can_afford_food=True,
         work_available=False,
+        work_urgency=0,
+        food_package_price_cents=3_600,
     )
 
-    assert RuleBasedDecisionEngine().select(agent, context) == expected
+    assert UtilityDecisionEngine().select(agent, context) == expected
 
 
 @pytest.mark.asyncio

@@ -19,7 +19,7 @@ Acceptance criteria:
 
 ## Milestone 2 — Necessidades e rotina
 
-Status: in progress. Needs, recovery actions, food resources, and deterministic employment were completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
+Status: in progress. Needs, recovery actions, food resources, deterministic employment, and the Milestone 2D Utility AI slice were completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
 
 - [x] Add persistent hunger and energy with simulated-time progression and bounds.
 - [x] Emit structured high-hunger and low-energy threshold events.
@@ -34,9 +34,12 @@ Status: in progress. Needs, recovery actions, food resources, and deterministic 
 - [x] Add deterministic persistent jobs, schedules, workplace travel, and timed `WORK`.
 - [x] Add one idempotent integer-cent salary payment per completed daily shift.
 - [x] Close the sustainable food-money-work loop and validate it for 30 simulated days.
+- [x] Replace ordered selection rules with deterministic Utility AI candidates and normalized continuous scoring for the six existing actions.
+- [x] Expose typed candidate scores, considerations, chosen action, and unavailable reasons as transient snapshot observability.
+- [x] Add a Portuguese selected-agent debug panel for the latest Utility AI evaluation.
+- [x] Preserve timed-action commitment and validate determinism, impossible-action exclusion, restart consistency, and 30/100-day stability.
 - [ ] Add mood and sociability decay/recovery.
 - Add opening hours and richer routine constraints.
-- Introduce explicit action candidates and Utility AI scorers.
 - [ ] Add visit actions and optionally reconsider initial balances after further balancing.
 - Add economic and need-related event types.
 - Add a development-only Reset World flow.

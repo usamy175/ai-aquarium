@@ -27,6 +27,13 @@ class ActionStatus(StrEnum):
     IN_PROGRESS = "IN_PROGRESS"
 
 
+class DecisionUnavailableReason(StrEnum):
+    NO_FOOD = "NO_FOOD"
+    FOOD_ALREADY_AVAILABLE = "FOOD_ALREADY_AVAILABLE"
+    INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
+    OUTSIDE_WORK_WINDOW = "OUTSIDE_WORK_WINDOW"
+
+
 class EventType(StrEnum):
     WORLD_STARTED = "WORLD_STARTED"
     WORLD_RESUMED = "WORLD_RESUMED"
@@ -82,6 +89,55 @@ class Location(BaseModel):
 MoneyCents = Annotated[int, Field(ge=0)]
 
 
+class DecisionConsideration(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    score: float = Field(ge=0, le=1)
+    weight: float = Field(gt=0)
+
+
+class ActionDecisionEvaluation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    action: ActionType
+    available: bool
+    score: float | None = Field(default=None, ge=0, le=1)
+    considerations: list[DecisionConsideration] = Field(default_factory=list)
+    unavailable_reason: DecisionUnavailableReason | None = None
+
+    @model_validator(mode="after")
+    def validate_availability(self) -> Self:
+        if self.available:
+            if self.score is None or self.unavailable_reason is not None:
+                raise ValueError("available decisions require a score and no reason")
+        elif self.score is not None or self.unavailable_reason is None:
+            raise ValueError("unavailable decisions require a reason and no score")
+        return self
+
+
+class DecisionEvaluation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    evaluated_at: float = Field(ge=0)
+    actions: list[ActionDecisionEvaluation]
+    chosen_action: ActionType
+
+    @model_validator(mode="after")
+    def validate_complete_selection(self) -> Self:
+        actions = [evaluation.action for evaluation in self.actions]
+        if len(actions) != len(set(actions)) or set(actions) != set(ActionType):
+            raise ValueError("decision evaluation must contain every action exactly once")
+        chosen = next(
+            evaluation
+            for evaluation in self.actions
+            if evaluation.action == self.chosen_action
+        )
+        if not chosen.available:
+            raise ValueError("chosen action must be available")
+        return self
+
+
 class AgentState(BaseModel):
     id: str
     name: str
@@ -114,6 +170,7 @@ class AgentState(BaseModel):
     action_duration_minutes: float | None = Field(default=None, gt=0)
     action_progress: float = Field(default=0.0, ge=0, le=1)
     action_effect_applied: bool = False
+    last_decision: DecisionEvaluation | None = None
 
     @model_validator(mode="after")
     def validate_work_schedule(self) -> Self:

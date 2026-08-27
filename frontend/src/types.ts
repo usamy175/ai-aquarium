@@ -2,6 +2,31 @@ export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 export type LocationKind = 'HOME' | 'WORKPLACE' | 'MARKET' | 'BANK' | 'PARK';
 export type ActionType = 'WANDER' | 'WORK' | 'BUY_FOOD' | 'EAT' | 'REST' | 'SLEEP';
 export type ActionStatus = 'MOVING_TO_TARGET' | 'WAITING_TO_START' | 'IN_PROGRESS';
+export type DecisionUnavailableReason =
+  | 'NO_FOOD'
+  | 'FOOD_ALREADY_AVAILABLE'
+  | 'INSUFFICIENT_FUNDS'
+  | 'OUTSIDE_WORK_WINDOW';
+
+export interface DecisionConsideration {
+  name: string;
+  score: number;
+  weight: number;
+}
+
+export interface ActionDecisionEvaluation {
+  action: ActionType;
+  available: boolean;
+  score: number | null;
+  considerations: DecisionConsideration[];
+  unavailable_reason: DecisionUnavailableReason | null;
+}
+
+export interface DecisionEvaluation {
+  evaluated_at: number;
+  actions: ActionDecisionEvaluation[];
+  chosen_action: ActionType;
+}
 
 export interface WorldTime {
   day: number;
@@ -52,6 +77,7 @@ export interface AgentState {
   action_duration_minutes: number | null;
   action_progress: number;
   action_effect_applied: boolean;
+  last_decision: DecisionEvaluation | null;
 }
 
 export type EventType =

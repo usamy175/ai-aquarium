@@ -4,7 +4,7 @@ import pytest
 
 from ai_aquarium.actions import ActionExecutor
 from ai_aquarium.config import Settings
-from ai_aquarium.decision_engine import DecisionContext, RuleBasedDecisionEngine
+from ai_aquarium.decision_engine import DecisionContext, UtilityDecisionEngine
 from ai_aquarium.domain import ActionStatus, ActionType, AgentState, EventType, WorldTime
 from ai_aquarium.employment import EmploymentService, WorkPolicy
 from ai_aquarium.persistence import WorldRepository
@@ -119,9 +119,11 @@ def test_selection_distinguishes_food_and_affordability(
         food_available=resources.can_eat(resident),
         can_afford_food=resources.can_buy_food(resident),
         work_available=False,
+        work_urgency=0,
+        food_package_price_cents=policy().package_price_cents,
     )
 
-    assert RuleBasedDecisionEngine().select(resident, context) == expected
+    assert UtilityDecisionEngine().select(resident, context) == expected
 
 
 def test_buy_effect_and_events_are_applied_only_once() -> None:

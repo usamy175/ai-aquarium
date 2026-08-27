@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 2.4: persistent needs, food resources, and deterministic daily employment with idempotent salary payment.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 2D: persistent needs, food resources, deterministic employment, and explainable deterministic Utility AI over the six existing actions.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -12,7 +12,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/clock.py`: simulation time; no wall-clock business rules.
 - `backend/src/ai_aquarium/events.py`: structured event creation.
 - `backend/src/ai_aquarium/needs.py`: pure hunger/energy progression and threshold detection.
-- `backend/src/ai_aquarium/decision_engine.py`: isolated ordered rules for initial action selection.
+- `backend/src/ai_aquarium/decision_engine.py`: pure Utility AI candidates, considerations, normalized scoring, and deterministic selection.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
 - `backend/src/ai_aquarium/employment.py`: work-window schedule math and idempotent daily salary payment.
@@ -69,7 +69,7 @@ cd frontend; npm run dev
 2. Add tests for clock, simulation decisions, events, deterministic behavior, and persistence changes.
 3. Keep the event schema stable; additive metadata is preferred over breaking changes.
 4. Do not duplicate authoritative state in the frontend. Interpolation is visual only.
-5. Do not couple future LLM adapters to the simulation loop. They must implement the same future decision-provider boundary as rule-based scoring.
+5. Do not couple future LLM adapters to the simulation loop. They must implement the same future decision-provider boundary as Utility AI scoring.
 6. Hunger is a pressure value (0 satisfied, 100 critical); energy is a resource value (100 rested, 0 exhausted). Advance both from simulated minutes, never wall-clock minutes.
 7. Action selection belongs in `decision_engine.py`; action lifecycle/effects belong in `actions.py`; orchestration and event publication belong in `simulation.py`.
 8. Timed actions are mutually exclusive and use simulated-minute timestamps. `SLEEP` may be `MOVING_TO_TARGET` before becoming `IN_PROGRESS` at home.
@@ -77,3 +77,6 @@ cd frontend; npm run dev
 10. `BUY_FOOD` must reach the market before execution. Purchases have fixed prices and unlimited market supply until later milestones explicitly expand the economy.
 11. `WORK` must reach the assigned workplace, may wait there for the scheduled start, and pays only after completing that day's shift.
 12. `last_paid_work_day` is the durable salary idempotency key. Do not infer work completion or payment from wall-clock time.
+13. Utility candidates only evaluate availability and score considerations. They never move agents, mutate needs/resources, pay salary, or publish events.
+14. Keep Utility parameters centralized, scores normalized to 0–1, unavailable reasons explicit, and tie-breaking stable by candidate order.
+15. `last_decision` is transient observability state. Do not persist decision histories or emit per-tick decision events; timed actions remain committed until completion.
