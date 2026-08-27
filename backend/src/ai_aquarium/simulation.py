@@ -14,6 +14,7 @@ from ai_aquarium.domain import (
     WorldSnapshot,
 )
 from ai_aquarium.events import EventFactory
+from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.world import (
     MAP_HEIGHT,
@@ -116,8 +117,21 @@ class SimulationEngine:
 
     async def step(self, real_seconds: float) -> WorldSnapshot:
         async with self._lock:
+            simulated_minutes = real_seconds * self.settings.minutes_per_real_second
             self.clock.advance(real_seconds, self.settings.minutes_per_real_second)
             for agent in self.agents:
+                alerts = advance_agent_needs(
+                    agent,
+                    simulated_minutes,
+                    hunger_increase_per_minute=(
+                        self.settings.hunger_increase_per_sim_minute
+                    ),
+                    energy_decrease_per_minute=(
+                        self.settings.energy_decrease_per_sim_minute
+                    ),
+                )
+                for alert in alerts:
+                    self._emit_need_alert(agent, alert)
                 self._move_agent(agent, real_seconds)
             self._elapsed_since_save += real_seconds
             if self._elapsed_since_save >= self.settings.save_interval_seconds:
@@ -165,6 +179,20 @@ class SimulationEngine:
         agent.destination_id = location.id
         agent.activity = f"Indo para {location.name}"
         self._emit_destination(agent)
+
+    def _emit_need_alert(self, agent: AgentState, alert: NeedAlert) -> None:
+        self._emit(
+            alert.event_type,
+            agent=agent,
+            metadata={
+                "agent_name": agent.name,
+                "need": alert.need,
+                "previous_value": round(alert.previous_value, 2),
+                "current_value": round(alert.current_value, 2),
+                "threshold": alert.threshold,
+            },
+            importance=45,
+        )
 
     async def _run(self) -> None:
         last_tick = time.monotonic()

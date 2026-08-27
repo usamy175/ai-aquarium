@@ -32,9 +32,17 @@ export interface AgentState {
   destination_id: string | null;
   home_id: string;
   journey_index: number;
+  hunger: number;
+  energy: number;
 }
 
-export type EventType = 'WORLD_STARTED' | 'WORLD_RESUMED' | 'DESTINATION_CHOSEN' | 'AGENT_MOVED';
+export type EventType =
+  | 'WORLD_STARTED'
+  | 'WORLD_RESUMED'
+  | 'DESTINATION_CHOSEN'
+  | 'AGENT_MOVED'
+  | 'HUNGER_HIGH'
+  | 'ENERGY_LOW';
 
 export interface WorldEvent {
   id: string;

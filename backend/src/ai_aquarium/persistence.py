@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Float, Integer, String, Text, create_engine, delete, select
+from sqlalchemy import Float, Integer, String, Text, create_engine, delete, inspect, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from ai_aquarium.domain import AgentState, EventType, WorldEvent, WorldTime
@@ -39,6 +39,8 @@ class AgentRow(Base):
     destination_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     home_id: Mapped[str] = mapped_column(String(40), nullable=False)
     journey_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hunger: Mapped[float] = mapped_column(Float, nullable=False, default=20.0)
+    energy: Mapped[float] = mapped_column(Float, nullable=False, default=80.0)
 
 
 class EventRow(Base):
@@ -75,6 +77,25 @@ class WorldRepository:
                 Path(database_path).parent.mkdir(parents=True, exist_ok=True)
         self._engine = create_engine(database_url, connect_args=connect_args)
         Base.metadata.create_all(self._engine)
+        self._migrate_agent_needs()
+
+    def _migrate_agent_needs(self) -> None:
+        """Add Milestone 2 need columns to existing Milestone 1 SQLite worlds."""
+
+        if self._engine.dialect.name != "sqlite":
+            return
+        columns = {column["name"] for column in inspect(self._engine).get_columns("agents")}
+        additions = {
+            "hunger": "FLOAT NOT NULL DEFAULT 20.0",
+            "energy": "FLOAT NOT NULL DEFAULT 80.0",
+        }
+        with self._engine.begin() as connection:
+            for name, definition in additions.items():
+                if name not in columns:
+                    connection.exec_driver_sql(
+                        f"ALTER TABLE agents ADD COLUMN {name} {definition}"
+                    )
+            connection.exec_driver_sql("PRAGMA optimize")
 
     def load(self, recent_event_limit: int = 80) -> PersistedWorld | None:
         with Session(self._engine) as session:
@@ -142,6 +163,8 @@ class WorldRepository:
         row.destination_id = agent.destination_id
         row.home_id = agent.home_id
         row.journey_index = agent.journey_index
+        row.hunger = agent.hunger
+        row.energy = agent.energy
 
     @staticmethod
     def _agent_from_row(row: AgentRow) -> AgentState:
@@ -159,6 +182,8 @@ class WorldRepository:
             destination_id=row.destination_id,
             home_id=row.home_id,
             journey_index=row.journey_index,
+            hunger=row.hunger,
+            energy=row.energy,
         )
 
     @staticmethod

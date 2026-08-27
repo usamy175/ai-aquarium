@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 1: observable movement, accelerated time, structured events, persistence, and real-time browser synchronization.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 2.1: the observable Milestone 1 world plus persistent hunger and energy.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -11,6 +11,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/domain.py`: typed domain snapshots and enums.
 - `backend/src/ai_aquarium/clock.py`: simulation time; no wall-clock business rules.
 - `backend/src/ai_aquarium/events.py`: structured event creation.
+- `backend/src/ai_aquarium/needs.py`: pure hunger/energy progression and threshold detection.
 - `backend/src/ai_aquarium/world.py`: deterministic initial world and destinations.
 - `backend/src/ai_aquarium/simulation.py`: authoritative tick loop and orchestration.
 - `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
@@ -65,4 +66,4 @@ cd frontend; npm run dev
 3. Keep the event schema stable; additive metadata is preferred over breaking changes.
 4. Do not duplicate authoritative state in the frontend. Interpolation is visual only.
 5. Do not couple future LLM adapters to the simulation loop. They must implement the same future decision-provider boundary as rule-based scoring.
-
+6. Hunger is a pressure value (0 satisfied, 100 critical); energy is a resource value (100 rested, 0 exhausted). Advance both from simulated minutes, never wall-clock minutes.

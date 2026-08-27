@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 from ai_aquarium.clock import WorldClock
@@ -32,3 +33,36 @@ def test_repository_round_trip(tmp_path: Path) -> None:
     assert loaded.total_minutes == 365
     assert loaded.agents[0] == agents[0]
     assert loaded.events == [event]
+
+
+def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
+    database_path = tmp_path / "legacy.db"
+    connection = sqlite3.connect(database_path)
+    connection.execute(
+        """
+        CREATE TABLE agents (
+            id VARCHAR(40) PRIMARY KEY,
+            name VARCHAR(80) NOT NULL,
+            age INTEGER NOT NULL,
+            x FLOAT NOT NULL,
+            y FLOAT NOT NULL,
+            target_x FLOAT NOT NULL,
+            target_y FLOAT NOT NULL,
+            speed FLOAT NOT NULL,
+            color VARCHAR(16) NOT NULL,
+            activity VARCHAR(160) NOT NULL,
+            destination_id VARCHAR(40),
+            home_id VARCHAR(40) NOT NULL,
+            journey_index INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    WorldRepository(f"sqlite:///{database_path.as_posix()}")
+
+    migrated = sqlite3.connect(database_path)
+    columns = {row[1] for row in migrated.execute("PRAGMA table_info(agents)")}
+    migrated.close()
+    assert {"hunger", "energy"}.issubset(columns)

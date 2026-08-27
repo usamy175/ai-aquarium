@@ -15,10 +15,14 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         with TestClient(app) as client:
             health = client.get("/api/health")
             world = client.get("/api/world")
+            with client.websocket_connect("/ws") as websocket:
+                websocket_world = websocket.receive_json()["data"]
 
         assert health.status_code == 200
         assert health.json()["agents"] == 10
         assert world.status_code == 200
         assert len(world.json()["agents"]) == 10
+        assert {"hunger", "energy"}.issubset(world.json()["agents"][0])
+        assert {"hunger", "energy"}.issubset(websocket_world["agents"][0])
     finally:
         os.environ.pop("AQUARIUM_DATABASE_URL", None)

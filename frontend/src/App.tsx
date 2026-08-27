@@ -21,7 +21,30 @@ function describeEvent(event: WorldEvent): string {
       return `${agentName} seguiu para ${String(event.metadata.destination_name ?? 'outro local')}`;
     case 'AGENT_MOVED':
       return `${agentName} chegou a ${String(event.metadata.location_name ?? 'seu destino')}`;
+    case 'HUNGER_HIGH':
+      return `${agentName} está com muita fome`;
+    case 'ENERGY_LOW':
+      return `${agentName} está ficando sem energia`;
   }
+}
+
+function NeedMeter({ label, value, kind }: { label: string; value: number; kind: 'hunger' | 'energy' }) {
+  const roundedValue = Math.round(value);
+  return (
+    <div className={`need-meter ${kind}`}>
+      <div className="need-label"><span>{label}</span><strong>{roundedValue}</strong></div>
+      <div
+        className="need-track"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={roundedValue}
+      >
+        <span style={{ width: `${roundedValue}%` }} />
+      </div>
+    </div>
+  );
 }
 
 export default function App() {
@@ -79,7 +102,7 @@ export default function App() {
         <aside className="sidebar">
           <section className="resident-card">
             <div className="section-title">
-              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M1</span>
+              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">M2.1</span>
             </div>
             {selectedAgent ? (
               <div className="resident-details">
@@ -90,6 +113,10 @@ export default function App() {
                   <div><h3>{selectedAgent.name}</h3><p>{selectedAgent.age} anos</p></div>
                 </div>
                 <div className="activity-box"><span>Atividade atual</span><strong>{selectedAgent.activity}</strong></div>
+                <div className="needs-grid" aria-label="Necessidades do morador">
+                  <NeedMeter label="Fome" value={selectedAgent.hunger} kind="hunger" />
+                  <NeedMeter label="Energia" value={selectedAgent.energy} kind="energy" />
+                </div>
                 <div className="coordinate-row">
                   <span>posição x <strong>{Math.round(selectedAgent.x)}</strong></span>
                   <span>posição y <strong>{Math.round(selectedAgent.y)}</strong></span>

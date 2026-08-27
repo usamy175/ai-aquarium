@@ -23,5 +23,7 @@ class Settings(BaseSettings):
     minutes_per_real_second: float = Field(default=5.0, gt=0)
     tick_seconds: float = Field(default=0.2, gt=0, le=5)
     save_interval_seconds: float = Field(default=2.0, gt=0)
+    hunger_increase_per_sim_minute: float = Field(default=0.035, ge=0)
+    energy_decrease_per_sim_minute: float = Field(default=0.025, ge=0)
     recent_event_limit: int = Field(default=80, ge=10, le=500)
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]

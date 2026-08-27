@@ -16,6 +16,8 @@ class EventType(StrEnum):
     WORLD_RESUMED = "WORLD_RESUMED"
     DESTINATION_CHOSEN = "DESTINATION_CHOSEN"
     AGENT_MOVED = "AGENT_MOVED"
+    HUNGER_HIGH = "HUNGER_HIGH"
+    ENERGY_LOW = "ENERGY_LOW"
 
 
 class WorldTime(BaseModel):
@@ -58,6 +60,8 @@ class AgentState(BaseModel):
     destination_id: str | None = None
     home_id: str
     journey_index: int = Field(default=0, ge=0)
+    hunger: float = Field(default=20.0, ge=0, le=100)
+    energy: float = Field(default=80.0, ge=0, le=100)
 
 
 class WorldEvent(BaseModel):

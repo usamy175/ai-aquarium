@@ -176,6 +176,8 @@ def create_agents(seed: int, locations: list[Location]) -> list[AgentState]:
             color=AGENT_COLORS[index],
             activity="Escolhendo destino",
             home_id=home.id,
+            hunger=rng.uniform(10, 30),
+            energy=rng.uniform(70, 95),
         )
         location, target_x, target_y = choose_destination(locations, seed, agent)
         agent.destination_id = location.id

@@ -19,7 +19,12 @@ Acceptance criteria:
 
 ## Milestone 2 — Necessidades e rotina
 
-- Add hunger, energy, mood, and sociability decay/recovery.
+Status: in progress. First slice completed on 2026-08-27; see [CHECKPOINT.md](CHECKPOINT.md).
+
+- [x] Add persistent hunger and energy with simulated-time progression and bounds.
+- [x] Emit structured high-hunger and low-energy threshold events.
+- [x] Synchronize hunger and energy to the selected-agent interface in real time.
+- [ ] Add mood and sociability decay/recovery.
 - Add homes, employment, food inventory, money, salaries, and opening hours.
 - Introduce explicit action candidates and Utility AI scorers.
 - Implement go home, sleep, work, buy food, eat, rest, and visit actions.

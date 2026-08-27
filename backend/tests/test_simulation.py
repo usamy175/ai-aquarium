@@ -47,3 +47,38 @@ async def test_arrival_emits_structured_event(tmp_path: Path) -> None:
     agent_events = [event for event in snapshot.events if event.agent_ids == [agent.id]]
     assert agent_events[0].type == EventType.DESTINATION_CHOSEN
     assert agent_events[1].type == EventType.AGENT_MOVED
+
+
+@pytest.mark.asyncio
+async def test_step_updates_needs_and_broadcasts_them(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{(tmp_path / 'sync.db').as_posix()}"
+    engine = SimulationEngine(settings_for(tmp_path / "sync.db"), WorldRepository(database_url))
+    queue = engine.subscribe()
+    before = engine.agents[0].model_copy(deep=True)
+
+    snapshot = await engine.step(12)
+    envelope = await queue.get()
+
+    assert snapshot.agents[0].hunger > before.hunger
+    assert snapshot.agents[0].energy < before.energy
+    assert envelope.data.agents[0].hunger == snapshot.agents[0].hunger
+    assert envelope.data.agents[0].energy == snapshot.agents[0].energy
+
+
+@pytest.mark.asyncio
+async def test_need_threshold_crossings_become_structured_events(tmp_path: Path) -> None:
+    database_url = f"sqlite:///{(tmp_path / 'thresholds.db').as_posix()}"
+    engine = SimulationEngine(
+        settings_for(tmp_path / "thresholds.db"), WorldRepository(database_url)
+    )
+    agent = engine.agents[0]
+    agent.hunger = 74.9
+    agent.energy = 25.1
+
+    snapshot = await engine.step(1)
+    event_types = {
+        event.type for event in snapshot.events if event.agent_ids == [agent.id]
+    }
+
+    assert EventType.HUNGER_HIGH in event_types
+    assert EventType.ENERGY_LOW in event_types
