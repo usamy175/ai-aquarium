@@ -1,118 +1,78 @@
-# Checkpoint — Visual Pass V1
+# Checkpoint — Mundo V2
 
-Date: 2026-08-27
-Visual-pass base: `94c18befafea2dc6bcbe5790ae58cdf12586d09e` (`fix: calibrate milestone 3b social affinity`), preserved by tag `milestone-3b-calibrated`.
-Implementation base: `fcb6b9b766c5d76e61b9eb975e7c38be28813885` (`feat: add persistent personality to utility ai`)
-Calibration baseline: `3ac7a7e222c091f9aad46b2b6631971226423a34`, preserved by tag `milestone-3b-social-foundation`.
-Scope status: Visual Pass V1 implementation and browser validation complete; no simulation behavior changed.
+Date: 2026-08-28
+Implementation base: `6c30a96f1a849cef90bb340feed30bc4c1c1f96a` (`feat: complete visual pass v1`).
+Calibrated social base: `94c18befafea2dc6bcbe5790ae58cdf12586d09e`, preserved by tag `milestone-3b-calibrated`.
+Social-foundation baseline: `3ac7a7e222c091f9aad46b2b6631971226423a34`, preserved by tag `milestone-3b-social-foundation`.
+Scope status: Mundo V2 implementation, long-run calibration, live application validation, documentation, and browser presentation are complete.
 
-## Visual Pass V1 completed
+## Completed world expansion
 
-- Replaced plain agent circles with small composed residents built from reusable Phaser primitives. Skin, hair, clothing, accent, hairstyle, and accessory are deterministic from world seed and stable agent ID; all ten seed-2026 residents receive distinct combinations.
-- Added visual states for idle, walking, eating, resting, sleeping, working, buying food, and socializing. Movement and action state continue to come exclusively from authoritative snapshots.
-- Added restrained contextual indicators, highlighted active conversation pairs, and transient positive/negative affinity feedback sourced from new `AFFINITY_CHANGED` events only.
-- Reworked the nine existing locations without changing coordinates or pathing: houses have roofs/windows/doors, Ateliê Central has a workshop silhouette, Mercado Coral an awning, Banco Azul columns, and Praça das Águas a pond and benches. Paths, plots, trees, and planting details are decorative.
-- Added deterministic composed avatars to the selected-resident panel while preserving needs, resources, employment, personality, relationships, memories, and Utility AI debugging.
-- Categorized the existing event feed into city, movement, needs, routine/economy, and social presentation, with a restrained importance treatment. Event data and descriptions remain intact.
-- Added reusable camera primitives: drag to pan, wheel/buttons to zoom, click an agent to select/focus, overview reset, and optional follow. The resizable viewport preserves world proportions on desktop and vertical layouts and provides a clean future boundary for a Director without implementing one.
-- Kept the Phaser game, static map, and per-agent containers alive across WebSocket snapshots. Reconciliation updates targets, labels, poses, and indicators without recreating the world or React components per tick.
+- Expanded the deterministic map from 960×640 to 1,240×720 while preserving all nine original location IDs and routes.
+- Added Café Aurora, Escritório Azul, and Oficina Rubi, bringing the world to 12 locations.
+- Added explicit location categories and functions. Behavior uses functions rather than names or visuals: five locations provide `WORKPLACE`, Mercado Coral also provides `FOOD_RETAIL`, homes provide `RESIDENCE`, Praça das Águas provides `SOCIAL`, and Banco Azul provides `SERVICE`.
+- Added distinct Phaser presentations for the café, office, workshop, market, and atelier. The renderer remains snapshot-only and has no simulation authority.
 
-## Visual Pass V1 validation
+## Employment V2
 
-- Frontend deterministic presentation tests cover stable appearance, ten distinct seed-2026 combinations, every visual action state, and event categorization.
-- ESLint, TypeScript strict checking, and the Vite production build pass. Backend tests, Ruff, and mypy strict remain green with no backend source changes.
-- A real backend and frontend stayed connected over WebSocket while the browser observed all ten agents, movement, work, shopping, eating, rest, sleep, social approach/conversation, selection, zoom, drag, overview, follow, and transient affinity feedback.
-- Desktop validation at 1440×900 confirmed the full-map overview and technical sidebar. Vertical validation at 390×844 confirmed no horizontal overflow, preserved world proportions, navigable camera, direct agent selection, zoom, and follow.
-- No application errors were reported after final reload. The pre-existing Vite Phaser chunk-size warning and Starlette TestClient/httpx deprecation remain non-blocking.
+The seed-2026 assignment is deterministic from the world seed and stable agent IDs, independent of personality and input order:
 
-## Milestone 3B foundation retained
+| Agents | Profession | Workplace | Schedule | Salary |
+| --- | --- | --- | --- | --- |
+| Ana, Felipe, João | Market clerk (`Atendente de mercado`) | Mercado Coral | 08:00–16:00 | R$ 13.00/shift |
+| Bruno, Elisa | Artisan (`Artesão`) | Ateliê Central | 09:00–17:00 | R$ 13.00/shift |
+| Diana, Hugo | Barista | Café Aurora | 08:30–16:30 | R$ 12.00/shift |
+| Caio, Iara | Office assistant (`Assistente administrativo`) | Escritório Azul | 10:00–18:00 | R$ 15.00/shift |
+| Giovana | Mechanic (`Mecânico`) | Oficina Rubi | 11:00–19:00 | R$ 16.00/shift |
 
-- Added `SOCIALIZE` as the seventh explainable Utility AI candidate, including typed `NO_SOCIAL_PARTNER`, the selected target agent, proximity/affinity/novelty considerations, survival suppression, and bounded sociability influence.
-- Added backend-authoritative partner discovery and atomic two-agent reservations. Both participants approach one static rendezvous, begin together, converse for 30 simulated minutes, and complete exactly once.
-- Added general and pair cooldowns, deterministic seeded tie-breaking, work/need/availability exclusions, and restart normalization for complete or partial reservations.
-- Added one symmetric relationship record per unordered pair, affinity clamped to −100..100, deterministic positive/neutral/negative outcomes, interaction counts, recency, and an idempotent last-interaction key.
-- Added typed bounded per-agent conversation memories. Each completion creates exactly one memory for each participant; only the configured 12 most recent are retained.
-- Added structured `SOCIAL_APPROACH_STARTED`, `CONVERSATION_STARTED`, `CONVERSATION_FINISHED`, and `AFFINITY_CHANGED` events containing both agent IDs and additive metadata.
-- Added SQLite tables for relationships, active interactions, and memories plus additive agent reservation/cooldown columns. Social state, agents, and events save transactionally.
-- Updated HTTP/WebSocket snapshots and the Portuguese selected-resident panel with current partner/phase, affinity list, recent memories, event descriptions, and the social candidate target. Phaser remains rendering-only.
-- Expanded long-run validation with conversations per agent/pair, distinct partners, affinity distribution, participation concentration, sociability correlation, reservation consistency, and social-action age.
+- `employment_version=2` is persisted through an additive SQLite migration.
+- A legacy agent in `WANDER` migrates immediately. An agent already committed to `WORK` completes the original workplace, schedule, and payment before migrating, preventing mid-shift contract changes.
+- Work commute/start/finish/salary events expose additive profession, workplace, schedule, salary, and employment-version metadata.
+- Food purchases target the structured `FOOD_RETAIL` capability, so adding other commerce locations does not turn them into implicit markets.
 
-## Automated validation
+## Calibration rationale
 
-- Backend: 93 tests pass. Coverage includes deterministic partner choice, centered generated-population compatibility, symmetric compatibility/affinity, cooldown/availability, personality counterfactuals, survival priority, coordinated timing, positive and negative outcomes, bounded memories, duplicate-completion prevention, SQLite round-trip, approach/conversation restart, HTTP, and WebSocket schema.
-- Ruff passes for backend source, tests, and scripts; mypy strict passes for backend source.
-- ESLint, TypeScript strict checking, and the Vite production build pass.
-- Known non-blocking warnings: Starlette's TestClient/httpx deprecation and the pre-existing Vite Phaser chunk-size warning.
-- Live HTTP returned ten agents and seven decision candidates including `SOCIALIZE`; a real WebSocket returned the same `world_update` contract.
-- Live SQLite reported `integrity_check=ok`, no foreign-key violations, and persisted one symmetric relationship plus its two agent memories after a completed conversation.
-- Browser validation confirmed the M3B panel, live clock/connection, positive and negative affinity rendering, conversation counts, recent memories, and seven Utility candidates. No application warning/error appeared after the final reload; two older captured messages were limited to the Vite development hot-reload socket and did not affect the simulation WebSocket.
+Initial V2 runs showed that R$ 10–11 daily wages had no margin against the existing R$ 12 daily food package cadence. This could legitimately drive an agent to zero money and critical hunger without any accounting or social deadlock. The smallest sustainable correction retained the R$ 12 barista salary, moved that shift to 08:30–16:30 so the fixed sleep window does not systematically miss it, and set the market salary to R$ 13. The artisan, office, and mechanic schedules/salaries remain differentiated.
+
+No social candidate, partner-selection weight, cooldown, affinity formula, compatibility baseline, memory rule, or conversation duration changed. Mundo V2 therefore changes encounter geography and coworker repetition, not the Milestone 3B social model.
 
 ## Deterministic simulations (seed 2026)
 
-The original `3ac7a7e` results below are retained as the comparison baseline. The calibrated results follow them.
+### 30 days
 
-### 30 simulated days
+- 257 completed shifts/payments and 82 purchases; workplace shifts: market 70, atelier 52, café 51, office 54, workshop 30.
+- Maximum hunger 86.45, minimum energy 41.50, minimum money R$ 34.00; no critical need or zero balance.
+- 219 conversations and all 45 pairs represented, with 1–14 conversations per pair and sociability/conversation correlation `0.8638`.
+- 55 coworker conversations and 164 cross-workplace conversations.
+- Affinity range −12.93..+6.98, mean −0.41: 21 positive, 0 neutral, and 24 negative pairs.
+- Zero duplicate salaries, invalid decisions/resources, deadlocks, committed/social interruptions, stuck social actions, or missing core completions.
 
-- 230 conversations completed; all ten agents participated and every one of the 45 possible pairs conversed.
-- Per-agent conversations ranged 35–63; every agent had nine distinct partners. The busiest pair represented only 5.22% of conversations.
-- Final affinity ranged −3.35 to +20.63: 38 positive, 2 neutral, and 5 negative pair records; mean +4.14.
-- Sociability versus completed conversations was +0.9212 (descriptive correlation over ten agents).
-- Social action age peaked at 40 simulated minutes; there were zero invalid reservations, committed-action interruptions, duplicate salaries, invalid decisions, or invalid resource states.
-- Core loop remained healthy: hunger 0–85.78, energy 44.75–100, minimum money 2,400 cents, 237 shifts/payments, 80 purchases, and conserved money/food.
+### 100 days
 
-### 100 simulated days
+- 846 completed shifts/payments and 270 purchases; workplace shifts: market 237, atelier 170, café 162, office 178, workshop 99.
+- Maximum hunger 86.45, minimum energy 40.87, minimum money R$ 27.00; no critical need or zero balance.
+- 618 conversations and all 45 pairs represented, with 2–38 conversations per pair and sociability/conversation correlation `0.9552`.
+- 168 coworker conversations and 450 cross-workplace conversations.
+- Affinity range −30.27..+22.43, mean −0.59: 21 positive, 0 neutral, and 24 negative pairs.
+- Zero duplicate salaries, invalid decisions/resources, deadlocks, committed/social interruptions, active interactions at the final tick, stuck social actions, or missing core completions.
 
-- 687 conversations completed; all 45 pairs remained represented. Per-agent totals ranged 98–199 and the busiest pair share fell to 4.51%.
-- Final affinity ranged −3.74 to +46.41: 40 positive, 1 neutral, and 4 negative pair records; mean +12.19.
-- Sociability versus completed conversations remained +0.9103.
-- One valid approach was active at the arbitrary final tick; maximum observed social age was 45 minutes and there were zero inconsistent or stuck reservations.
-- Resource conservation, salary idempotency, need bounds, and action commitment passed: energy bottomed at 43.75, with 787 shifts/payments and 267 purchases. Two agents temporarily reached zero money and later reached hunger 100. The calibration investigation traced the zero balances to valid package purchases and the critical hunger to a deterministic sleep/work-window phase: after sleeping past the 10:00 latest work start for repeated days, the affected agents could not replenish money. Neither agent kept socializing once hunger exceeded 75. This was not an accounting, idempotency, or social-action deadlock, but the positively biased social trajectory helped expose the scheduling/affordability path.
+Compared with calibrated Milestone 3B at 100 days, Mundo V2 completed 32 fewer conversations (618 versus 650) while retaining all-pair coverage. Repeated coworkers and the expanded geography produced a deeper negative tail and more varied encounter frequency. The correlation with sociability rose from 0.9250 to 0.9552. Shifts increased from 804 to 846, purchases remained 270, maximum hunger improved from 87.67 to 86.45, minimum energy moved from 44.37 to 40.87 but remained healthy, and minimum money improved from R$ 12.00 to R$ 27.00.
 
-## Calibration investigation
+## Final validation
 
-- The raw compatibility formula was structurally positive for generated personalities. Across seeds 1–1000 (45,000 unordered pairs), mean compatibility was `+0.342024`; 96.96% of pairs were positive and only 3.04% negative. For seed 2026, all 45 pairs were positive, with mean `+0.3460` and range `+0.1097..+0.6443`.
-- Component analysis identified compatibility as the dominant positive drift (`2.0 × compatibility` per outcome). Generosity and sociability tones were small, while the prior-affinity term was symmetric and only reinforced the sign already accumulated.
-- Social memories are retained for observability and persistence but are not read by outcome scoring or partner selection. General/pair cooldowns are sign-neutral. Affinity has a 20% partner-selection weight, but novelty (30%), distance (35%), pair cooldown, and deterministic ties kept every pair represented and prevented concentration.
-- Controlled negative outcomes already deepened across repeated interactions, so negative relationships had mathematical room. Generated populations rarely supplied negative compatibility pressure because the raw zero point was misplaced.
-- The minimal correction subtracts the fixed `0.342` expected-pair baseline from raw compatibility. It changes neither component weights nor pair ordering, cooldowns, encounter frequency, action duration, Utility AI, economy, persistence, events, or transport contracts. Across seeds 1–100 after correction, generated compatibility is centered and retains substantial positive and negative populations.
+- Backend: 104 tests pass; Ruff passes; mypy strict passes for all 16 source files.
+- Frontend: 4 deterministic presentation tests pass; ESLint, TypeScript strict, and the Vite production build pass.
+- Live HTTP reports `status=ok` and snapshot version `0.2` with 10 agents, 12 locations, five workplaces, and five professions.
+- A real WebSocket returns `world_update` with the same versioned snapshot and reconnects after a backend restart.
+- Live SQLite reports `integrity_check=ok`, zero foreign-key violations, and durable agents, events, relationships, and interactions.
+- Browser validation confirmed the expanded map, distinct new workplace identities, live clock, market/atelier/café/office/workshop employment data, staggered routines, selection, and WebSocket updates with no application console errors.
+- The browser pass found and fixed two presentation defects only: the map panel no longer stretches to the full technical-sidebar height, and the camera hint no longer intercepts clicks on residents behind it.
+- Known non-blocking warnings remain the Starlette TestClient/httpx deprecation and the Vite Phaser bundle-size warning.
 
-## Calibrated deterministic simulations (seed 2026)
+## Intentional boundaries and resume point
 
-### 30 simulated days
+- No friendship/enmity labels, romance, mood, social class, advanced economy, additional companies, groups, Director, audio, LLM, or external API was added.
+- Location schedules/opening hours beyond work shifts, finite market stock, careers, promotions, rent, and broader economic production remain future work.
+- The fixed staffing catalog is intentionally sized for ten agents; population scaling needs a separately designed allocator.
 
-- 226 conversations completed; all 45 pairs interacted, with 1–10 conversations per pair and 36–64 per agent. The busiest pair represented 4.42% of conversations.
-- Final affinity distribution: 20 positive, 1 neutral, and 24 negative; ordered range `−6.37..+9.94`, mean `+0.23` (baseline: 38/2/5, `−3.35..+20.63`, mean `+4.14`).
-- Outcome deltas: 96 positive, 37 neutral, and 93 negative. Mean modeled contributions per conversation were compatibility `−0.0075`, generosity `+0.0160`, sociability `+0.0204`, prior affinity `+0.0014`; observed mean delta was `+0.0458`.
-- Sociability/conversation correlation was `+0.9065`. Hunger peaked at `85.78`, energy bottomed at `44.62`, and minimum money was 2,400 cents.
-- 244 work shifts/payments and 82 purchases completed. There were zero duplicate salaries, invalid resource states, committed/social interruptions, invalid reservations, stuck social actions, or agents without a core action completion.
-
-### 100 simulated days
-
-- 650 conversations completed; all 45 pairs interacted, with 3–25 conversations per pair and 96–185 per agent. The busiest pair represented 3.85% of conversations.
-- Final affinity distribution: 23 positive, 0 neutral, and 22 negative; ordered range `−14.35..+27.59`, mean `+1.29` (baseline: 40/1/4, `−3.74..+46.41`, mean `+12.19`). The negative tail deepened rather than collapsing toward zero.
-- Outcome deltas: 289 positive, 103 neutral, and 258 negative. Mean modeled contributions per conversation were compatibility `−0.0102`, generosity `+0.0135`, sociability `+0.0234`, prior affinity `+0.0048`; observed mean delta was `+0.0894`.
-- Sociability/conversation correlation was `+0.9250`. Hunger peaked at `87.67`, energy bottomed at `44.37`, and minimum money was 1,200 cents; no agent reached zero money or critical hunger.
-- 804 work shifts/payments and 270 purchases completed. Money and food conserved exactly, with zero duplicate salaries, invalid resource states, committed/social interruptions, invalid reservations, active interactions at the final tick, stuck social actions, or agents without a core action completion.
-
-The calibrated trajectory remains deterministic and sustainable for this seed. Its improved resource result is an emergent consequence of the corrected social trajectory, not an economy retune; the minimal economy and rigid work/sleep windows can still produce seed- or phase-sensitive scarcity and remain a known future calibration boundary.
-
-Run the deterministic checks with:
-
-```powershell
-.\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py --days 30 --compact
-.\.venv\Scripts\python.exe backend\scripts\simulate_long_run.py --days 100 --compact
-```
-
-## Intentional boundaries
-
-- No mood or social-need meter.
-- No formal friendship, enmity, romance, family, gossip, groups, reputation, promises, favors, or social obligations.
-- No market, job, career, balance, or other economy expansion.
-- No LLM, external API, or streaming integration.
-- Affinity is a symmetric numeric history only; memories are compact structured facts, not generated prose.
-
-## Resume point
-
-Visual Pass V1 is complete over the calibrated Milestone 3B foundation. Start a later session by checking the commit recorded below, confirming both preserved milestone tags, and checking a clean Git tree. Then read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file. Do not begin a Director, automatic camera, audio, mood, formal social systems, or new mechanics without an explicit request.
-
-Final commit: this checkpoint is part of the Visual Pass V1 commit; use `git log -1` for its immutable hash.
+Resume from the dedicated Mundo V2 commit recorded by `git log -1`. Confirm a clean Git tree and the preserved `milestone-3b-calibrated` tag, then read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before beginning any later slice.

@@ -1,8 +1,90 @@
+import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import floor
 
 from ai_aquarium.clock import MINUTES_PER_DAY
-from ai_aquarium.domain import AgentState, WorldTime
+from ai_aquarium.domain import ActionType, AgentState, WorldTime
+
+EMPLOYMENT_VERSION = 2
+
+
+@dataclass(frozen=True)
+class JobDefinition:
+    id: str
+    profession: str
+    workplace_id: str
+    work_start_minute: int
+    work_end_minute: int
+    salary_cents: int
+
+
+JOB_DEFINITIONS: tuple[JobDefinition, ...] = (
+    JobDefinition("artisan", "Artesão", "workplace", 9 * 60, 17 * 60, 1_300),
+    JobDefinition("market-clerk", "Atendente de mercado", "market", 8 * 60, 16 * 60, 1_300),
+    JobDefinition("barista", "Barista", "cafe-aurora", 8 * 60 + 30, 16 * 60 + 30, 1_200),
+    JobDefinition(
+        "office-assistant",
+        "Assistente administrativo",
+        "office-blue",
+        10 * 60,
+        18 * 60,
+        1_500,
+    ),
+    JobDefinition("mechanic", "Mecânico", "workshop-ruby", 11 * 60, 19 * 60, 1_600),
+)
+
+JOB_SLOT_IDS: tuple[str, ...] = (
+    "market-clerk",
+    "artisan",
+    "barista",
+    "office-assistant",
+    "market-clerk",
+    "artisan",
+    "barista",
+    "office-assistant",
+    "market-clerk",
+    "mechanic",
+)
+JOBS_BY_ID = {job.id: job for job in JOB_DEFINITIONS}
+
+
+def _employment_order(seed: int, agent_id: str) -> bytes:
+    return hashlib.sha256(f"{seed}:{agent_id}:employment-v2".encode()).digest()
+
+
+def generate_employment(
+    seed: int, agent_ids: Sequence[str]
+) -> dict[str, JobDefinition]:
+    """Assign centralized job slots without reading personality or mutable state."""
+
+    ordered_ids = sorted(set(agent_ids), key=lambda agent_id: _employment_order(seed, agent_id))
+    return {
+        agent_id: JOBS_BY_ID[JOB_SLOT_IDS[index % len(JOB_SLOT_IDS)]]
+        for index, agent_id in enumerate(ordered_ids)
+    }
+
+
+def apply_employment(agent: AgentState, job: JobDefinition) -> None:
+    agent.profession = job.profession
+    agent.workplace_id = job.workplace_id
+    agent.work_start_minute = job.work_start_minute
+    agent.work_end_minute = job.work_end_minute
+    agent.salary_cents = job.salary_cents
+    agent.employment_version = EMPLOYMENT_VERSION
+
+
+def migrate_employment(
+    agent: AgentState, assignments: dict[str, JobDefinition]
+) -> bool:
+    """Upgrade a legacy job once doing so cannot alter a committed work shift."""
+
+    if agent.employment_version >= EMPLOYMENT_VERSION:
+        return False
+    if agent.current_action == ActionType.WORK:
+        return False
+    apply_employment(agent, assignments[agent.id])
+    return True
 
 
 @dataclass(frozen=True)

@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   appearanceForAgent,
   eventCategory,
+  locationVisualStyle,
   stableVisualHash,
   visualStateForAgent,
 } from '../src/aquarium/visuals.ts';
@@ -38,4 +39,12 @@ test('event categories remain presentation-only groupings', () => {
   assert.equal(eventCategory('HUNGER_HIGH'), 'needs');
   assert.equal(eventCategory('AGENT_MOVED'), 'movement');
   assert.equal(eventCategory('WORLD_STARTED'), 'world');
+});
+
+test('world v2 workplaces keep distinct structured visual identities', () => {
+  assert.equal(locationVisualStyle({ kind: 'CAFE', category: 'COMMERCE' }), 'cafe');
+  assert.equal(locationVisualStyle({ kind: 'OFFICE', category: 'OFFICE' }), 'office');
+  assert.equal(locationVisualStyle({ kind: 'WORKSHOP', category: 'WORKSHOP' }), 'workshop');
+  assert.equal(locationVisualStyle({ kind: 'MARKET', category: 'COMMERCE' }), 'market');
+  assert.equal(locationVisualStyle({ kind: 'WORKPLACE', category: 'WORKSHOP' }), 'atelier');
 });

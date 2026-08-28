@@ -1,5 +1,26 @@
 export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
-export type LocationKind = 'HOME' | 'WORKPLACE' | 'MARKET' | 'BANK' | 'PARK';
+export type LocationKind =
+  | 'HOME'
+  | 'WORKPLACE'
+  | 'MARKET'
+  | 'BANK'
+  | 'PARK'
+  | 'CAFE'
+  | 'OFFICE'
+  | 'WORKSHOP';
+export type LocationCategory =
+  | 'RESIDENCE'
+  | 'COMMERCE'
+  | 'OFFICE'
+  | 'WORKSHOP'
+  | 'SOCIAL'
+  | 'SERVICE';
+export type LocationFunction =
+  | 'RESIDENCE'
+  | 'WORKPLACE'
+  | 'FOOD_RETAIL'
+  | 'SOCIAL'
+  | 'SERVICE';
 export type ActionType = 'WANDER' | 'WORK' | 'BUY_FOOD' | 'EAT' | 'REST' | 'SLEEP' | 'SOCIALIZE';
 export type ActionStatus = 'MOVING_TO_TARGET' | 'WAITING_TO_START' | 'IN_PROGRESS';
 export type SocialInteractionPhase = 'APPROACHING' | 'CONVERSING';
@@ -96,6 +117,8 @@ export interface Location {
   id: string;
   name: string;
   kind: LocationKind;
+  category: LocationCategory;
+  functions: LocationFunction[];
   x: number;
   y: number;
   width: number;
@@ -126,6 +149,7 @@ export interface AgentState {
   work_start_minute: number;
   work_end_minute: number;
   salary_cents: number;
+  employment_version: number;
   current_work_day: number | null;
   last_paid_work_day: number;
   current_action: ActionType;

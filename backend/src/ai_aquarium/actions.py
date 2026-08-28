@@ -187,17 +187,28 @@ class ActionExecutor:
 
         resource_events = self._apply_completion_effect(agent)
         agent.action_effect_applied = True
+        finished_metadata: dict[str, str | int | float | bool | None] = {
+            "action": agent.current_action.value,
+            "agent_name": agent.name,
+            "hunger": round(agent.hunger, 2),
+            "energy": round(agent.energy, 2),
+            "duration_minutes": duration,
+            "work_day": agent.current_work_day,
+        }
+        if agent.current_action == ActionType.WORK:
+            finished_metadata.update(
+                {
+                    "profession": agent.profession,
+                    "workplace_id": agent.workplace_id,
+                    "work_start_minute": agent.work_start_minute,
+                    "work_end_minute": agent.work_end_minute,
+                    "salary_cents": agent.salary_cents,
+                }
+            )
         finished_events = [
             ActionEvent(
                 event_type=event_type,
-                metadata={
-                    "action": agent.current_action.value,
-                    "agent_name": agent.name,
-                    "hunger": round(agent.hunger, 2),
-                    "energy": round(agent.energy, 2),
-                    "duration_minutes": duration,
-                    "work_day": agent.current_work_day,
-                },
+                metadata=finished_metadata,
                 importance=40,
             )
             for event_type in spec.finished_events
@@ -326,6 +337,9 @@ class ActionExecutor:
                 "action": ActionType.WORK.value,
                 "agent_name": agent.name,
                 "profession": agent.profession,
+                "workplace_id": agent.workplace_id,
+                "work_start_minute": agent.work_start_minute,
+                "work_end_minute": agent.work_end_minute,
                 "work_day": payment.work_day,
                 "money_before_cents": payment.money_before_cents,
                 "salary_cents": payment.salary_cents,

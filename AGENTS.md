@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 3B: deterministic bilateral conversations, symmetric affinity, and bounded structured social memory.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Mundo V2: a larger deterministic town with five workplaces and professions built over the calibrated Milestone 3B social foundation.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -17,8 +17,8 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, and bounded memories.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
-- `backend/src/ai_aquarium/employment.py`: work-window schedule math and idempotent daily salary payment.
-- `backend/src/ai_aquarium/world.py`: deterministic initial world and destinations.
+- `backend/src/ai_aquarium/employment.py`: versioned deterministic job assignment, work-window schedule math, legacy migration, and idempotent daily salary payment.
+- `backend/src/ai_aquarium/world.py`: deterministic versioned map, structured location capabilities, agents, and destinations.
 - `backend/src/ai_aquarium/simulation.py`: authoritative tick loop and orchestration.
 - `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
 - `backend/src/ai_aquarium/api.py`: thin HTTP/WebSocket transport.
@@ -92,3 +92,6 @@ cd frontend; npm run dev
 22. Social memories are typed, bounded per agent, and persisted atomically with agents, relationships, interactions, and events.
 23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Formal friendship, enmity, romance, mood, gossip, groups, and social obligations remain out of scope.
 24. Personality compatibility is centered against the fixed expected-pair baseline before affecting affinity. Preserve that neutral meaning and deterministic pair ordering; memories and cooldowns must not become implicit outcome modifiers.
+25. Location behavior is selected from structured `LocationFunction` capabilities. Do not infer food retail or employment behavior from display names or visual categories.
+26. Mundo V2 employment is deterministic from the world seed and stable agent IDs, independent of personality and input order. Preserve the fixed staffing mix unless a later scoped calibration explicitly changes it.
+27. Legacy employment migration must finish an active persisted `WORK` action under its original contract before adopting the current employment version. Never change workplace, schedule, or salary mid-shift.

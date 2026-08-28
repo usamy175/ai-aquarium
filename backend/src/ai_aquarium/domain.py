@@ -10,6 +10,26 @@ class LocationKind(StrEnum):
     MARKET = "MARKET"
     BANK = "BANK"
     PARK = "PARK"
+    CAFE = "CAFE"
+    OFFICE = "OFFICE"
+    WORKSHOP = "WORKSHOP"
+
+
+class LocationCategory(StrEnum):
+    RESIDENCE = "RESIDENCE"
+    COMMERCE = "COMMERCE"
+    OFFICE = "OFFICE"
+    WORKSHOP = "WORKSHOP"
+    SOCIAL = "SOCIAL"
+    SERVICE = "SERVICE"
+
+
+class LocationFunction(StrEnum):
+    RESIDENCE = "RESIDENCE"
+    WORKPLACE = "WORKPLACE"
+    FOOD_RETAIL = "FOOD_RETAIL"
+    SOCIAL = "SOCIAL"
+    SERVICE = "SERVICE"
 
 
 class ActionType(StrEnum):
@@ -102,6 +122,8 @@ class Location(BaseModel):
     id: str
     name: str
     kind: LocationKind
+    category: LocationCategory
+    functions: tuple[LocationFunction, ...]
     x: float
     y: float
     width: float = Field(gt=0)
@@ -275,6 +297,7 @@ class AgentState(BaseModel):
     work_start_minute: int = Field(default=8 * 60, ge=0, lt=24 * 60)
     work_end_minute: int = Field(default=16 * 60, gt=0, le=24 * 60)
     salary_cents: MoneyCents = 1_200
+    employment_version: int = Field(default=1, ge=1)
     current_work_day: int | None = Field(default=None, ge=1)
     last_paid_work_day: int = Field(default=0, ge=0)
     current_action: ActionType = ActionType.WANDER
@@ -313,7 +336,7 @@ class WorldEvent(BaseModel):
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.1"
+    version: str = "0.2"
     seed: int
     time: WorldTime
     map_width: int

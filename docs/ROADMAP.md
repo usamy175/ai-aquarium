@@ -78,6 +78,23 @@ Status: complete. This pass changes representation only and leaves Milestone 3B 
 
 No new action, need, location, profession, relationship state, dialogue, Director behavior, camera automation, audio, or simulation rule is part of this pass.
 
+## Mundo V2 — Workplaces and professions
+
+Status: complete. This slice expands the existing town and routine model without adding a new milestone or changing Milestone 3B social formulas.
+
+- [x] Expand the deterministic map from 960×640 to 1,240×720 while retaining all nine original location IDs.
+- [x] Add Café Aurora, Escritório Azul, and Oficina Rubi, bringing the town to 12 structured locations and five workplaces.
+- [x] Separate visual location categories from behavioral functions; Mercado Coral is both a workplace and the sole food retailer.
+- [x] Add a deterministic five-job catalog with staggered schedules and integer-cent salaries.
+- [x] Staff the seed-2026 world with three market clerks, two artisans, two baristas, two office assistants, and one mechanic.
+- [x] Persist `employment_version` additively and migrate legacy jobs safely without changing a committed shift mid-action.
+- [x] Enrich work lifecycle events and the selected-resident panel with profession, workplace, schedule, salary, and location category.
+- [x] Render distinct café, office, workshop, market, and atelier identities while keeping the backend authoritative.
+- [x] Validate deterministic assignment, path reachability, restart behavior, salary idempotency, HTTP/WebSocket synchronization, SQLite integrity, and the real browser presentation.
+- [x] Validate sustainable deterministic 30/100-day runs with zero duplicate payments, deadlocks, interruptions, or inconsistent state.
+
+The final seed-2026 100-day run completed 846 shifts, 270 purchases, and 618 conversations. Every one of the 45 social pairs interacted; 168 conversations were between coworkers and 450 crossed workplace boundaries. Hunger peaked at 86.45, energy bottomed at 40.87, and minimum money was 2,700 cents. No social scoring or encounter rule was altered for this slice.
+
 ## Milestone 4 — Emergência
 
 - Add competing goals and longer action chains.

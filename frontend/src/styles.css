@@ -54,13 +54,13 @@ h1, h2, h3, p { margin: 0; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 18px; padding: 24px 0 18px; }
 .world-panel, .resident-card, .event-card { border: 1px solid var(--line); background: var(--panel); backdrop-filter: blur(14px); border-radius: 18px; }
-.world-panel { min-width: 0; padding: 20px; }
+.world-panel { align-self: start; min-width: 0; padding: 20px; }
 .panel-heading, .section-title { display: flex; align-items: center; justify-content: space-between; }
 .panel-heading { padding: 2px 2px 17px; }
 .panel-heading h2, .section-title h2 { font-size: 19px; letter-spacing: -.03em; }
 .population { color: #78999f; font-size: 11px; letter-spacing: .04em; }
 .population strong { color: var(--mint); font-family: 'DM Mono', monospace; font-size: 16px; margin-right: 5px; }
-.map-frame { position: relative; overflow: hidden; min-height: 620px; border: 1px solid rgba(193,230,225,.12); border-radius: 13px; background: #b9d9c1; box-shadow: inset 0 0 80px rgba(10,51,58,.09), 0 18px 50px rgba(2,18,25,.18); }
+.map-frame { position: relative; overflow: hidden; height: 620px; border: 1px solid rgba(193,230,225,.12); border-radius: 13px; background: #b9d9c1; box-shadow: inset 0 0 80px rgba(10,51,58,.09), 0 18px 50px rgba(2,18,25,.18); }
 .aquarium-stage, .aquarium-canvas, .aquarium-canvas canvas { width: 100% !important; height: 100% !important; min-height: 620px; display: block; }
 .aquarium-stage { position: relative; }
 .aquarium-canvas canvas { cursor: grab; }
@@ -72,7 +72,7 @@ h1, h2, h3, p { margin: 0; }
 .camera-controls button:disabled { cursor: default; opacity: .38; }
 .camera-controls .camera-reset, .camera-controls .camera-follow { font-size: 8px; text-transform: uppercase; letter-spacing: .06em; }
 .camera-controls .camera-follow.active { border-color: rgba(105,214,178,.55); color: var(--mint); background: rgba(105,214,178,.13); }
-.camera-hint { position: absolute; z-index: 6; top: 59px; right: 14px; padding: 5px 8px; border-radius: 6px; color: #45666b; background: rgba(255,250,232,.84); font-family: 'DM Mono', monospace; font-size: 8px; letter-spacing: .02em; }
+.camera-hint { position: absolute; z-index: 6; top: 59px; right: 14px; pointer-events: none; padding: 5px 8px; border-radius: 6px; color: #45666b; background: rgba(255,250,232,.84); font-family: 'DM Mono', monospace; font-size: 8px; letter-spacing: .02em; }
 .map-legend { position: absolute; z-index: 5; bottom: 13px; left: 13px; display: flex; gap: 12px; padding: 8px 11px; background: rgba(7,31,38,.88); border: 1px solid rgba(255,255,255,.08); border-radius: 9px; backdrop-filter: blur(8px); }
 .map-legend span { display: flex; align-items: center; gap: 6px; color: #adc1c3; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
 .map-legend i { width: 7px; height: 7px; border-radius: 2px; }
@@ -128,6 +128,7 @@ h1, h2, h3, p { margin: 0; }
 .employment-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; padding: 12px; border: 1px solid rgba(130,182,180,.14); border-radius: 8px; background: rgba(130,182,180,.04); }
 .employment-box span { display: grid; gap: 4px; color: #6f9298; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
 .employment-box strong { color: #c8dcda; font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.employment-box small { color: #668991; font-size: 8px; letter-spacing: .05em; }
 .personality-box { margin-top: 14px; padding: 12px; border: 1px solid rgba(130,182,180,.14); border-radius: 8px; background: rgba(130,182,180,.04); }
 .personality-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; }
 .personality-heading span { color: #dbe9e8; font-size: 10px; font-weight: 700; }
@@ -205,7 +206,8 @@ footer { display: flex; justify-content: space-between; color: #526f76; font-fam
   .connection-pill { grid-column: 2; grid-row: 1; }
   .workspace { padding-top: 14px; }.world-panel { padding: 12px; }
   .sidebar { grid-template-columns: 1fr; }
-  .map-frame, .aquarium-stage, .aquarium-canvas, .aquarium-canvas canvas, .world-loading { min-height: 480px; }
+  .map-frame { height: 480px; }
+  .aquarium-stage, .aquarium-canvas, .aquarium-canvas canvas, .world-loading { min-height: 480px; }
   .camera-controls { top: 9px; right: 9px; }
   .camera-controls .camera-reset { display: none; }
   .camera-hint { top: auto; right: 10px; bottom: 50px; max-width: 145px; text-align: right; }

@@ -7,7 +7,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ai_aquarium.config import Settings
-from ai_aquarium.domain import ActionType, EventType
+from ai_aquarium.domain import ActionType, EventType, LocationFunction
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.simulation import SimulationEngine
 
@@ -69,6 +69,11 @@ async def run(days: int = 30) -> dict[str, object]:
         completions_by_agent: dict[str, Counter[str]] = defaultdict(Counter)
         conversations_by_agent: Counter[str] = Counter()
         conversation_pairs: Counter[str] = Counter()
+        conversations_by_location: Counter[str] = Counter()
+        workplace_conversation_cohorts: Counter[str] = Counter()
+        same_workplace_conversations: Counter[str] = Counter()
+        workplace_pairs: dict[str, set[str]] = defaultdict(set)
+        cross_workplace_conversations: Counter[str] = Counter()
         partners_by_agent: dict[str, set[str]] = defaultdict(set)
         conversation_delta_signs: Counter[str] = Counter()
         social_component_totals: dict[str, float] = defaultdict(float)
@@ -105,6 +110,9 @@ async def run(days: int = 30) -> dict[str, object]:
         purchased_units = consumed_units = purchase_cost_cents = 0
         minimum_money_cents = maximum_money_cents = settings.initial_agent_money_cents
         salary_income_cents = 0
+        salary_income_by_agent: Counter[str] = Counter()
+        salary_income_by_workplace: Counter[str] = Counter()
+        shifts_by_workplace: Counter[str] = Counter()
         paid_work_days: set[tuple[str, int]] = set()
         duplicate_salary_payments = 0
         agents_that_reached_zero_money: set[str] = set()
@@ -121,6 +129,11 @@ async def run(days: int = 30) -> dict[str, object]:
         decision_changes: Counter[str] = Counter()
         step_minutes = settings.minutes_per_real_second
         agents_by_id = {agent.id: agent for agent in engine.agents}
+        valid_workplace_ids = {
+            location.id
+            for location in engine.locations
+            if LocationFunction.WORKPLACE in location.functions
+        }
 
         for _ in range(days * 24 * 12):
             snapshot = await engine.step(1)
@@ -141,11 +154,18 @@ async def run(days: int = 30) -> dict[str, object]:
                 if event.type == EventType.FOOD_CONSUMED:
                     consumed_units += int(event.metadata["quantity"])
                 if event.type == EventType.SALARY_RECEIVED and event.agent_ids:
-                    salary_income_cents += int(event.metadata["salary_cents"])
+                    salary_cents = int(event.metadata["salary_cents"])
+                    salary_income_cents += salary_cents
+                    salary_income_by_agent[event.agent_ids[0]] += salary_cents
+                    salary_income_by_workplace[
+                        str(event.metadata["workplace_id"])
+                    ] += salary_cents
                     payment_key = (event.agent_ids[0], int(event.metadata["work_day"]))
                     if payment_key in paid_work_days:
                         duplicate_salary_payments += 1
                     paid_work_days.add(payment_key)
+                if event.type == EventType.WORK_FINISHED:
+                    shifts_by_workplace[str(event.metadata["workplace_id"])] += 1
                 if event.agent_ids and event.type in {
                     EventType.FOOD_PURCHASED,
                     EventType.EATING_FINISHED,
@@ -162,6 +182,7 @@ async def run(days: int = 30) -> dict[str, object]:
                     first_id, second_id = sorted(event.agent_ids)
                     pair = f"{first_id}:{second_id}"
                     conversation_pairs[pair] += 1
+                    conversations_by_location[event.location_id or "outside"] += 1
                     conversations_by_agent[first_id] += 1
                     conversations_by_agent[second_id] += 1
                     partners_by_agent[first_id].add(second_id)
@@ -171,6 +192,14 @@ async def run(days: int = 30) -> dict[str, object]:
                     affinity_before = float(event.metadata["affinity_before"])
                     first = agents_by_id[first_id]
                     second = agents_by_id[second_id]
+                    if first.workplace_id == second.workplace_id:
+                        workplace_conversation_cohorts["same_workplace"] += 1
+                        same_workplace_conversations[first.workplace_id] += 1
+                        workplace_pairs[first.workplace_id].add(pair)
+                    else:
+                        workplace_conversation_cohorts["cross_workplace"] += 1
+                        cross_workplace_conversations[first.workplace_id] += 1
+                        cross_workplace_conversations[second.workplace_id] += 1
                     generosity_tone = (
                         (
                             first.personality.generosity
@@ -245,6 +274,8 @@ async def run(days: int = 30) -> dict[str, object]:
                     or agent.last_paid_work_day > snapshot.time.day
                     or agent.money_cents < 0
                     or agent.food_units < 0
+                    or agent.workplace_id not in valid_workplace_ids
+                    or agent.employment_version != 2
                 ):
                     invalid_state_observations += 1
 
@@ -356,6 +387,14 @@ async def run(days: int = 30) -> dict[str, object]:
         per_agent_metrics = {
             agent_id: {
                 "personality": agents_by_id[agent_id].personality.model_dump(),
+                "employment": {
+                    "profession": agents_by_id[agent_id].profession,
+                    "workplace_id": agents_by_id[agent_id].workplace_id,
+                    "work_start_minute": agents_by_id[agent_id].work_start_minute,
+                    "work_end_minute": agents_by_id[agent_id].work_end_minute,
+                    "salary_cents": agents_by_id[agent_id].salary_cents,
+                    "salary_received_cents": salary_income_by_agent[agent_id],
+                },
                 "choices": dict(sorted(decisions_by_agent[agent_id].items())),
                 "choice_entropy": normalized_entropy(decisions_by_agent[agent_id]),
                 "decision_changes": decision_changes[agent_id],
@@ -454,6 +493,47 @@ async def run(days: int = 30) -> dict[str, object]:
             if total_conversations
             else 0.0
         )
+        locations_by_id = {location.id: location for location in engine.locations}
+        workplace_ids = sorted({agent.workplace_id for agent in engine.agents})
+        workplace_metrics = {
+            workplace_id: {
+                "name": locations_by_id[workplace_id].name,
+                "staff": sorted(
+                    agent.id
+                    for agent in engine.agents
+                    if agent.workplace_id == workplace_id
+                ),
+                "professions": sorted(
+                    {
+                        agent.profession
+                        for agent in engine.agents
+                        if agent.workplace_id == workplace_id
+                    }
+                ),
+                "completed_work_shifts": shifts_by_workplace[workplace_id],
+                "salary_income_cents": salary_income_by_workplace[workplace_id],
+                "completed_food_purchases": sum(
+                    completions_by_agent[agent.id][EventType.FOOD_PURCHASED.value]
+                    for agent in engine.agents
+                    if agent.workplace_id == workplace_id
+                ),
+                "conversations_at_location": conversations_by_location[workplace_id],
+                "same_workplace_conversations": same_workplace_conversations[
+                    workplace_id
+                ],
+                "same_workplace_pairs": len(workplace_pairs[workplace_id]),
+                "cross_workplace_conversation_participations": (
+                    cross_workplace_conversations[workplace_id]
+                ),
+            }
+            for workplace_id in workplace_ids
+        }
+        ranked_pairs = sorted(
+            conversation_pairs.items(), key=lambda item: (-item[1], item[0])
+        )
+        rare_pairs = sorted(
+            conversation_pairs.items(), key=lambda item: (item[1], item[0])
+        )[:5]
         summary: dict[str, object] = {
             "simulated_days": days,
             "agents": len(engine.agents),
@@ -499,6 +579,19 @@ async def run(days: int = 30) -> dict[str, object]:
                 "completed_conversations": total_conversations,
                 "conversations_by_pair": dict(sorted(conversation_pairs.items())),
                 "conversations_by_agent": dict(sorted(conversations_by_agent.items())),
+                "conversations_by_location": dict(
+                    sorted(conversations_by_location.items())
+                ),
+                "workplace_cohorts": {
+                    "same_workplace_conversations": workplace_conversation_cohorts[
+                        "same_workplace"
+                    ],
+                    "cross_workplace_conversations": workplace_conversation_cohorts[
+                        "cross_workplace"
+                    ],
+                },
+                "frequent_pairs": dict(ranked_pairs[:5]),
+                "rare_pairs": dict(rare_pairs),
                 "distinct_partners_by_agent": {
                     agent_id: len(partners_by_agent[agent_id])
                     for agent_id in sorted(agents_by_id)
@@ -549,14 +642,16 @@ async def run(days: int = 30) -> dict[str, object]:
                 "agents_without_core_completion": [
                     agent.id
                     for agent in engine.agents
-                    if any(
-                        completions_by_agent[agent.id][event_type.value] == 0
-                        for event_type in (
-                            EventType.EATING_FINISHED,
-                            EventType.SLEEP_FINISHED,
-                            EventType.WORK_FINISHED,
-                            EventType.CONVERSATION_FINISHED,
+                    if (
+                        any(
+                            completions_by_agent[agent.id][event_type.value] == 0
+                            for event_type in (
+                                EventType.EATING_FINISHED,
+                                EventType.SLEEP_FINISHED,
+                                EventType.WORK_FINISHED,
+                            )
                         )
+                        or conversations_by_agent[agent.id] == 0
                     )
                 ],
                 "per_agent_action_time_minutes": {
@@ -592,6 +687,7 @@ async def run(days: int = 30) -> dict[str, object]:
                 "duplicate_salary_payments": duplicate_salary_payments,
                 "invalid_state_observations": invalid_state_observations,
             },
+            "workplaces": workplace_metrics,
         }
         await engine.stop()
 
@@ -685,6 +781,7 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
         "per_agent": {
             agent_id: {
                 "personality": values["personality"],
+                "employment": values["employment"],
                 "choices": values["choices"],
                 "choice_entropy": values["choice_entropy"],
                 "decision_changes": values["decision_changes"],
@@ -702,6 +799,7 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
         },
         "needs": summary["needs"],
         "resource_totals": summary["resource_totals"],
+        "workplaces": summary["workplaces"],
         "behavior": summary["behavior"],
     }
 

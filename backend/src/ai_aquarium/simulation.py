@@ -14,13 +14,18 @@ from ai_aquarium.domain import (
     AgentState,
     EventType,
     Location,
-    LocationKind,
+    LocationFunction,
     SocialInteractionPhase,
     WebSocketEnvelope,
     WorldEvent,
     WorldSnapshot,
 )
-from ai_aquarium.employment import EmploymentService, WorkPolicy
+from ai_aquarium.employment import (
+    EmploymentService,
+    WorkPolicy,
+    generate_employment,
+    migrate_employment,
+)
 from ai_aquarium.events import EventFactory
 from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
@@ -71,9 +76,6 @@ class SimulationEngine:
                 self.locations,
                 initial_money_cents=settings.initial_agent_money_cents,
                 initial_food_units=settings.initial_agent_food_units,
-                work_start_minute=settings.work_start_minute,
-                work_end_minute=settings.work_end_minute,
-                work_salary_cents=settings.work_salary_cents,
             )
             self.events: deque[WorldEvent] = deque(maxlen=settings.recent_event_limit)
             self.event_factory = EventFactory()
@@ -89,6 +91,11 @@ class SimulationEngine:
             self.event_factory = EventFactory(persisted.event_sequence)
             self._unpersisted_events = []
             self._emit(EventType.WORLD_RESUMED, importance=45)
+
+        self._employment_assignments = generate_employment(
+            self.seed, [agent.id for agent in self.agents]
+        )
+        self._validate_employment_locations()
 
         self.social_system = SocialSystem(
             self.seed,
@@ -113,15 +120,20 @@ class SimulationEngine:
         for agent in self.agents:
             if agent.id in social_resets:
                 self.action_executor.begin_wander(agent, self.clock.total_minutes)
+                self._migrate_employment(agent)
                 self._assign_wander_destination(agent, increment_journey=True)
                 continue
             if agent.current_action == ActionType.SOCIALIZE:
+                self._migrate_employment(agent)
                 continue
             was_reset = self.action_executor.normalize_persisted_state(
                 agent, self.clock.total_minutes
             )
             if was_reset:
+                self._migrate_employment(agent)
                 self._assign_wander_destination(agent, increment_journey=True)
+                continue
+            self._migrate_employment(agent)
 
         self._lock = asyncio.Lock()
         self._subscribers: set[asyncio.Queue[WebSocketEnvelope]] = set()
@@ -353,7 +365,7 @@ class SimulationEngine:
                 self._location_by_id(agent.home_id)
                 if action == ActionType.SLEEP
                 else (
-                    self._location_by_kind(LocationKind.MARKET)
+                    self._location_by_function(LocationFunction.FOOD_RETAIL)
                     if action == ActionType.BUY_FOOD
                     else self._location_by_id(agent.workplace_id)
                 )
@@ -603,6 +615,10 @@ class SimulationEngine:
                 "profession": agent.profession,
                 "work_day": agent.current_work_day,
                 "workplace_id": agent.workplace_id,
+                "workplace_name": self._location_by_id(agent.workplace_id).name,
+                "work_start_minute": agent.work_start_minute,
+                "work_end_minute": agent.work_end_minute,
+                "salary_cents": agent.salary_cents,
             },
             importance=32,
         )
@@ -643,7 +659,18 @@ class SimulationEngine:
 
     def _begin_wander(self, agent: AgentState, world_minutes: float) -> None:
         self.action_executor.begin_wander(agent, world_minutes)
+        self._migrate_employment(agent)
         self._assign_wander_destination(agent, increment_journey=True)
+
+    def _migrate_employment(self, agent: AgentState) -> bool:
+        return migrate_employment(agent, self._employment_assignments)
+
+    def _validate_employment_locations(self) -> None:
+        locations = {location.id: location for location in self.locations}
+        for job in self._employment_assignments.values():
+            location = locations.get(job.workplace_id)
+            if location is None or LocationFunction.WORKPLACE not in location.functions:
+                raise ValueError(f"invalid workplace configured for {job.id}")
 
     def _assign_wander_destination(
         self, agent: AgentState, *, increment_journey: bool
@@ -685,8 +712,10 @@ class SimulationEngine:
     def _location_by_id(self, location_id: str) -> Location:
         return next(location for location in self.locations if location.id == location_id)
 
-    def _location_by_kind(self, kind: LocationKind) -> Location:
-        return next(location for location in self.locations if location.kind == kind)
+    def _location_by_function(self, function: LocationFunction) -> Location:
+        return next(
+            location for location in self.locations if function in location.functions
+        )
 
     @staticmethod
     def _contains(location: Location, x: float, y: float) -> bool:

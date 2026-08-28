@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from ai_aquarium.actions import ActionConflictError, ActionExecutor
+from ai_aquarium.clock import WorldClock
 from ai_aquarium.config import Settings
 from ai_aquarium.decision_engine import DecisionContext, UtilityDecisionEngine
 from ai_aquarium.domain import (
@@ -10,9 +11,18 @@ from ai_aquarium.domain import (
     ActionType,
     AgentState,
     EventType,
+    SocialInteractionPhase,
     WorldTime,
 )
-from ai_aquarium.employment import EmploymentService, WorkPolicy
+from ai_aquarium.employment import (
+    EMPLOYMENT_VERSION,
+    JOB_DEFINITIONS,
+    EmploymentService,
+    JobDefinition,
+    WorkPolicy,
+    apply_employment,
+    generate_employment,
+)
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
 from ai_aquarium.simulation import SimulationEngine
@@ -80,6 +90,10 @@ def at_time(day: int, hour: int, minute: int = 0) -> WorldTime:
     )
 
 
+def at_minute(day: int, minute_of_day: int) -> WorldTime:
+    return at_time(day, minute_of_day // 60, minute_of_day % 60)
+
+
 @pytest.mark.parametrize(
     (
         "hunger",
@@ -139,6 +153,28 @@ def test_work_schedule_resets_on_the_next_day() -> None:
     assert employment.available_work_day(resident, at_time(2, 11)) is None
 
 
+@pytest.mark.parametrize("job", JOB_DEFINITIONS, ids=lambda job: job.id)
+def test_each_job_uses_its_own_schedule_and_salary(job: JobDefinition) -> None:
+    resident = make_agent(money_cents=0)
+    apply_employment(resident, job)
+    employment = EmploymentService(WorkPolicy(60, 120))
+
+    assert employment.available_work_day(
+        resident, at_minute(1, resident.work_start_minute - 60)
+    ) == 1
+    assert employment.available_work_day(
+        resident, at_minute(1, resident.work_start_minute + 60)
+    ) == 1
+    assert employment.available_work_day(
+        resident, at_minute(1, resident.work_end_minute)
+    ) is None
+    resident.current_work_day = 1
+    payment = employment.pay_salary(resident)
+    assert payment.applied is True
+    assert payment.salary_cents == resident.salary_cents
+    assert resident.money_cents == resident.salary_cents
+
+
 def test_salary_payment_is_idempotent_for_the_same_work_day() -> None:
     resident = make_agent(money_cents=0)
     resident.current_work_day = 3
@@ -185,11 +221,13 @@ async def test_worker_travels_to_work_completes_shift_and_receives_salary(
     midway = await engine.step(39)
     finished = await engine.step(39)
     worker = finished.agents[0]
-    workplace = next(location for location in engine.locations if location.id == "workplace")
+    workplace = next(
+        location for location in engine.locations if location.id == resident.workplace_id
+    )
 
     assert selected.agents[0].current_action == ActionType.WORK
     assert selected.agents[0].action_status == ActionStatus.MOVING_TO_TARGET
-    assert selected.agents[0].destination_id == "workplace"
+    assert selected.agents[0].destination_id == resident.workplace_id
     assert selected_envelope.data.agents[0].current_action == ActionType.WORK
     assert selected_envelope.data.agents[0].profession == resident.profession
     assert arrived.agents[0].action_status == ActionStatus.IN_PROGRESS
@@ -218,7 +256,10 @@ async def test_worker_travels_to_work_completes_shift_and_receives_salary(
     )
     assert salary_event.metadata["work_day"] == 1
     assert salary_event.metadata["money_before_cents"] == initial_money
-    assert salary_event.metadata["money_after_cents"] == initial_money + 1_200
+    assert salary_event.metadata["money_after_cents"] == (
+        initial_money + resident.salary_cents
+    )
+    assert salary_event.metadata["workplace_id"] == resident.workplace_id
     assert salary_event.metadata["duration_minutes"] == 390
     await engine.stop()
 
@@ -228,7 +269,9 @@ async def test_early_worker_waits_until_shift_start(tmp_path: Path) -> None:
     settings = make_settings(tmp_path / "early.db")
     engine = SimulationEngine(settings, WorldRepository(settings.database_url))
     resident = engine.agents[0]
-    workplace = next(location for location in engine.locations if location.id == "workplace")
+    workplace = next(
+        location for location in engine.locations if location.id == resident.workplace_id
+    )
     resident.x = workplace.x + 30
     resident.y = workplace.y + 30
     resident.target_x = resident.x
@@ -243,7 +286,7 @@ async def test_early_worker_waits_until_shift_start(tmp_path: Path) -> None:
     assert waiting.agents[0].action_status == ActionStatus.WAITING_TO_START
     assert waiting.agents[0].action_progress == 0
     assert started.agents[0].action_status == ActionStatus.IN_PROGRESS
-    assert started.agents[0].action_execution_started_at == 8 * 60
+    assert started.agents[0].action_execution_started_at == resident.work_start_minute
     work_starts = [
         event
         for event in started.events
@@ -252,6 +295,78 @@ async def test_early_worker_waits_until_shift_start(tmp_path: Path) -> None:
     ]
     assert len(work_starts) == 1
     await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_market_distinguishes_worker_and_food_customer(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path / "market-roles.db")
+    engine = SimulationEngine(settings, WorldRepository(settings.database_url))
+    worker = next(agent for agent in engine.agents if agent.workplace_id == "market")
+    customer = next(agent for agent in engine.agents if agent.workplace_id != "market")
+    worker.hunger = 90
+    worker.energy = 90
+    worker.money_cents = 0
+    worker.food_units = 0
+    customer.hunger = 90
+    customer.energy = 90
+    customer.money_cents = 7_200
+    customer.food_units = 0
+
+    snapshot = await engine.step(12)
+    worker_view = next(agent for agent in snapshot.agents if agent.id == worker.id)
+    customer_view = next(agent for agent in snapshot.agents if agent.id == customer.id)
+
+    assert worker_view.current_action == ActionType.WORK
+    assert customer_view.current_action == ActionType.BUY_FOOD
+    assert worker_view.destination_id == "market"
+    assert customer_view.destination_id == "market"
+    assert worker_view.current_work_day == 1
+    assert customer_view.current_work_day is None
+    await engine.stop()
+
+
+@pytest.mark.asyncio
+async def test_coworkers_can_start_and_resume_socializing_at_their_workplace(
+    tmp_path: Path,
+) -> None:
+    settings = make_settings(tmp_path / "workplace-social.db")
+    engine = SimulationEngine(settings, WorldRepository(settings.database_url))
+    engine.clock = WorldClock(20 * 60)
+    coworkers = [agent for agent in engine.agents if agent.workplace_id == "market"][:2]
+    market = next(location for location in engine.locations if location.id == "market")
+    for index, agent in enumerate(coworkers):
+        agent.x = market.x + 45 + index * 4
+        agent.y = market.y + 55
+        agent.target_x = agent.x
+        agent.target_y = agent.y
+        agent.hunger = 10
+        agent.energy = 95
+        agent.personality = agent.personality.model_copy(update={"sociability": 100})
+    for agent in engine.agents:
+        if agent not in coworkers:
+            agent.social_cooldown_until = 10_000
+
+    snapshot = await engine.step(0.2)
+    socializing = [
+        agent for agent in snapshot.agents if agent.id in {item.id for item in coworkers}
+    ]
+    assert all(agent.current_action == ActionType.SOCIALIZE for agent in socializing)
+    assert len(snapshot.active_social_interactions) == 1
+    interaction = snapshot.active_social_interactions[0]
+    assert interaction.location_id == "market"
+    assert interaction.phase == SocialInteractionPhase.APPROACHING
+    await engine.stop()
+
+    resumed = SimulationEngine(settings, WorldRepository(settings.database_url))
+    restored = resumed.snapshot()
+    assert len(restored.active_social_interactions) == 1
+    assert restored.active_social_interactions[0].location_id == "market"
+    assert all(
+        agent.current_action == ActionType.SOCIALIZE
+        for agent in restored.agents
+        if agent.id in {item.id for item in coworkers}
+    )
+    await resumed.stop()
 
 
 @pytest.mark.asyncio
@@ -283,7 +398,9 @@ async def test_restart_mid_shift_pays_exactly_once_and_does_not_repay(
     settings = make_settings(tmp_path / "shift-restart.db")
     engine = SimulationEngine(settings, WorldRepository(settings.database_url))
     resident = engine.agents[0]
-    workplace = next(location for location in engine.locations if location.id == "workplace")
+    workplace = next(
+        location for location in engine.locations if location.id == resident.workplace_id
+    )
     resident.x = workplace.x + 30
     resident.y = workplace.y + 30
     resident.target_x = resident.x
@@ -319,3 +436,57 @@ async def test_restart_mid_shift_pays_exactly_once_and_does_not_repay(
     await paid.step(1)
     assert paid.agents[0].money_cents == initial_money + worker.salary_cents
     await paid.stop()
+
+
+@pytest.mark.asyncio
+async def test_legacy_job_migration_waits_for_active_shift_completion(
+    tmp_path: Path,
+) -> None:
+    settings = make_settings(tmp_path / "legacy-shift.db")
+    engine = SimulationEngine(settings, WorldRepository(settings.database_url))
+    resident = engine.agents[0]
+    resident.profession = "Profissão legada"
+    resident.workplace_id = "workplace"
+    resident.work_start_minute = 6 * 60
+    resident.work_end_minute = 16 * 60
+    resident.salary_cents = 1_200
+    resident.employment_version = 1
+    resident.current_action = ActionType.WORK
+    resident.action_status = ActionStatus.IN_PROGRESS
+    resident.action_started_at = 6 * 60
+    resident.action_execution_started_at = 6 * 60
+    resident.action_duration_minutes = 10 * 60
+    resident.current_work_day = 1
+    resident.money_cents = 0
+    await engine.stop()
+
+    resumed = SimulationEngine(settings, WorldRepository(settings.database_url))
+    legacy_worker = resumed.agents[0]
+    assert legacy_worker.current_action == ActionType.WORK
+    assert legacy_worker.profession == "Profissão legada"
+    assert legacy_worker.employment_version == 1
+
+    completed = await resumed.step(120)
+    migrated = completed.agents[0]
+    expected = generate_employment(
+        resumed.seed, [agent.id for agent in resumed.agents]
+    )[migrated.id]
+    assert migrated.current_action != ActionType.WORK
+    assert migrated.money_cents == 1_200
+    assert migrated.last_paid_work_day == 1
+    assert migrated.employment_version == EMPLOYMENT_VERSION
+    assert (migrated.profession, migrated.workplace_id, migrated.salary_cents) == (
+        expected.profession,
+        expected.workplace_id,
+        expected.salary_cents,
+    )
+    salary_events = [
+        event
+        for event in completed.events
+        if event.type == EventType.SALARY_RECEIVED
+        and event.agent_ids == [migrated.id]
+    ]
+    assert len(salary_events) == 1
+    assert salary_events[0].metadata["profession"] == "Profissão legada"
+    assert salary_events[0].metadata["salary_cents"] == 1_200
+    await resumed.stop()

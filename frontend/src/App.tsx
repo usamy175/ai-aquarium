@@ -6,6 +6,7 @@ import type {
   AgentState,
   ConnectionStatus,
   DecisionUnavailableReason,
+  LocationCategory,
   PersonalityTrait,
   WorldEvent,
   WorldTime,
@@ -75,6 +76,15 @@ const eventCategoryLabels: Record<EventCategory, string> = {
   needs: 'Necessidade',
   economy: 'Rotina',
   social: 'Social',
+};
+
+const locationCategoryLabels: Record<LocationCategory, string> = {
+  RESIDENCE: 'Moradia',
+  COMMERCE: 'Comércio',
+  OFFICE: 'Escritório',
+  WORKSHOP: 'Oficina',
+  SOCIAL: 'Social',
+  SERVICE: 'Serviço',
 };
 
 function formatSignedPercent(value: number): string {
@@ -270,7 +280,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo observável · v0.3B · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo V2 · base social 3B · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -288,7 +298,7 @@ export default function App() {
             )}
             <div className="map-legend">
               <span><i className="legend-home" /> Casas</span>
-              <span><i className="legend-service" /> Serviços</span>
+              <span><i className="legend-service" /> Trabalho & comércio</span>
               <span><i className="legend-park" /> Praça</span>
             </div>
           </div>
@@ -348,7 +358,11 @@ export default function App() {
                 </div>
                 <div className="employment-box" aria-label="Emprego do morador">
                   <span>Profissão <strong>{selectedAgent.profession}</strong></span>
-                  <span>Trabalho <strong>{selectedWorkplace?.name ?? selectedAgent.workplace_id}</strong></span>
+                  <span>
+                    Trabalho
+                    <strong>{selectedWorkplace?.name ?? selectedAgent.workplace_id}</strong>
+                    {selectedWorkplace && <small>{locationCategoryLabels[selectedWorkplace.category]}</small>}
+                  </span>
                   <span>Horário <strong>{formatMinuteOfDay(selectedAgent.work_start_minute)}–{formatMinuteOfDay(selectedAgent.work_end_minute)}</strong></span>
                   <span>Salário <strong>{formatMoney(selectedAgent.salary_cents)}/jornada</strong></span>
                 </div>

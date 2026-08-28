@@ -34,6 +34,7 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
             "work_start_minute",
             "work_end_minute",
             "salary_cents",
+            "employment_version",
             "current_work_day",
             "last_paid_work_day",
             "current_action",
@@ -50,6 +51,7 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         }
         assert action_fields.issubset(world.json()["agents"][0])
         assert action_fields.issubset(websocket_world["agents"][0])
+        assert {"category", "functions"}.issubset(websocket_world["locations"][0])
         personality_fields = {
             "sociability",
             "ambition",

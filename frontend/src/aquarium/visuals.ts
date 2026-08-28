@@ -1,4 +1,4 @@
-import type { ActionStatus, ActionType, EventType } from '../types';
+import type { ActionStatus, ActionType, EventType, Location } from '../types';
 
 export type HairStyle = 'crop' | 'wave' | 'tuft' | 'bun';
 export type Accessory = 'none' | 'glasses' | 'headband' | 'cap' | 'scarf';
@@ -32,6 +32,15 @@ export interface VisualStateInput {
 }
 
 export type EventCategory = 'world' | 'movement' | 'needs' | 'economy' | 'social';
+export type LocationVisualStyle =
+  | 'home'
+  | 'atelier'
+  | 'market'
+  | 'bank'
+  | 'park'
+  | 'cafe'
+  | 'office'
+  | 'workshop';
 
 const skinTones = ['#f6d0ad', '#e8b98d', '#ca8f68', '#9b6249', '#734634'] as const;
 const hairColors = ['#2f211d', '#51352a', '#7a4d32', '#b36f3d', '#d1a45d', '#263447'] as const;
@@ -86,6 +95,19 @@ export function eventCategory(type: EventType): EventCategory {
   }
   if (type === 'DESTINATION_CHOSEN' || type === 'AGENT_MOVED') return 'movement';
   return 'world';
+}
+
+export function locationVisualStyle(
+  location: Pick<Location, 'kind' | 'category'>,
+): LocationVisualStyle {
+  if (location.kind === 'HOME') return 'home';
+  if (location.kind === 'MARKET') return 'market';
+  if (location.kind === 'BANK') return 'bank';
+  if (location.kind === 'PARK') return 'park';
+  if (location.kind === 'CAFE') return 'cafe';
+  if (location.kind === 'OFFICE' || location.category === 'OFFICE') return 'office';
+  if (location.kind === 'WORKSHOP') return 'workshop';
+  return 'atelier';
 }
 
 export function visualStateLabel(state: AgentVisualState): string {

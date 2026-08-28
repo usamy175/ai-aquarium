@@ -2,10 +2,13 @@ import sqlite3
 from pathlib import Path
 
 from ai_aquarium.clock import WorldClock
+from ai_aquarium.config import Settings
 from ai_aquarium.domain import EventType
+from ai_aquarium.employment import EMPLOYMENT_VERSION, generate_employment
 from ai_aquarium.events import EventFactory
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.personality import generate_personalities
+from ai_aquarium.simulation import SimulationEngine
 from ai_aquarium.world import create_agents, create_locations
 
 
@@ -81,6 +84,7 @@ def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
         "work_start_minute",
         "work_end_minute",
         "salary_cents",
+        "employment_version",
         "current_work_day",
         "last_paid_work_day",
         "current_action",
@@ -222,3 +226,29 @@ def test_legacy_agents_receive_seeded_personalities_on_migration(
         )
         for agent_id, *_ in rows
     ]
+
+    engine = SimulationEngine(
+        Settings(database_url=f"sqlite:///{database_path.as_posix()}"),
+        WorldRepository(f"sqlite:///{database_path.as_posix()}"),
+    )
+    jobs = generate_employment(77, [agent.id for agent in engine.agents])
+    assert all(agent.employment_version == EMPLOYMENT_VERSION for agent in engine.agents)
+    assert all(
+        (
+            agent.profession,
+            agent.workplace_id,
+            agent.work_start_minute,
+            agent.work_end_minute,
+            agent.salary_cents,
+        )
+        == (
+            jobs[agent.id].profession,
+            jobs[agent.id].workplace_id,
+            jobs[agent.id].work_start_minute,
+            jobs[agent.id].work_end_minute,
+            jobs[agent.id].salary_cents,
+        )
+        for agent in engine.agents
+    )
+    assert engine.agents[0].personality == expected[engine.agents[0].id]
+    engine.repository.close()

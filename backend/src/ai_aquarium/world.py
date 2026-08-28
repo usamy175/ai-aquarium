@@ -1,11 +1,18 @@
 import hashlib
 import random
 
-from ai_aquarium.domain import AgentState, Location, LocationKind
+from ai_aquarium.domain import (
+    AgentState,
+    Location,
+    LocationCategory,
+    LocationFunction,
+    LocationKind,
+)
+from ai_aquarium.employment import EMPLOYMENT_VERSION, generate_employment
 from ai_aquarium.personality import generate_personalities
 
-MAP_WIDTH = 960
-MAP_HEIGHT = 640
+MAP_WIDTH = 1_240
+MAP_HEIGHT = 720
 
 AGENT_NAMES = [
     "Ana",
@@ -33,15 +40,14 @@ AGENT_COLORS = [
     "#8854d0",
 ]
 
-PROFESSIONS = ["Artesão", "Assistente", "Operador", "Organizador"]
-
-
 def create_locations() -> list[Location]:
     return [
         Location(
             id="home-1",
             name="Casa Aurora",
             kind=LocationKind.HOME,
+            category=LocationCategory.RESIDENCE,
+            functions=(LocationFunction.RESIDENCE,),
             x=45,
             y=55,
             width=125,
@@ -52,6 +58,8 @@ def create_locations() -> list[Location]:
             id="home-2",
             name="Casa Ipê",
             kind=LocationKind.HOME,
+            category=LocationCategory.RESIDENCE,
+            functions=(LocationFunction.RESIDENCE,),
             x=205,
             y=55,
             width=125,
@@ -62,6 +70,8 @@ def create_locations() -> list[Location]:
             id="home-3",
             name="Casa Lago",
             kind=LocationKind.HOME,
+            category=LocationCategory.RESIDENCE,
+            functions=(LocationFunction.RESIDENCE,),
             x=45,
             y=185,
             width=125,
@@ -72,6 +82,8 @@ def create_locations() -> list[Location]:
             id="home-4",
             name="Casa Sol",
             kind=LocationKind.HOME,
+            category=LocationCategory.RESIDENCE,
+            functions=(LocationFunction.RESIDENCE,),
             x=205,
             y=185,
             width=125,
@@ -82,6 +94,8 @@ def create_locations() -> list[Location]:
             id="home-5",
             name="Casa Cedro",
             kind=LocationKind.HOME,
+            category=LocationCategory.RESIDENCE,
+            functions=(LocationFunction.RESIDENCE,),
             x=45,
             y=315,
             width=125,
@@ -92,6 +106,8 @@ def create_locations() -> list[Location]:
             id="workplace",
             name="Ateliê Central",
             kind=LocationKind.WORKPLACE,
+            category=LocationCategory.WORKSHOP,
+            functions=(LocationFunction.WORKPLACE,),
             x=610,
             y=55,
             width=280,
@@ -102,6 +118,8 @@ def create_locations() -> list[Location]:
             id="market",
             name="Mercado Coral",
             kind=LocationKind.MARKET,
+            category=LocationCategory.COMMERCE,
+            functions=(LocationFunction.WORKPLACE, LocationFunction.FOOD_RETAIL),
             x=610,
             y=215,
             width=130,
@@ -112,6 +130,8 @@ def create_locations() -> list[Location]:
             id="bank",
             name="Banco Azul",
             kind=LocationKind.BANK,
+            category=LocationCategory.SERVICE,
+            functions=(LocationFunction.SERVICE,),
             x=760,
             y=215,
             width=130,
@@ -122,11 +142,49 @@ def create_locations() -> list[Location]:
             id="park",
             name="Praça das Águas",
             kind=LocationKind.PARK,
+            category=LocationCategory.SOCIAL,
+            functions=(LocationFunction.SOCIAL,),
             x=390,
             y=390,
             width=500,
             height=190,
             color="#8FC28B",
+        ),
+        Location(
+            id="cafe-aurora",
+            name="Café Aurora",
+            kind=LocationKind.CAFE,
+            category=LocationCategory.COMMERCE,
+            functions=(LocationFunction.WORKPLACE,),
+            x=970,
+            y=55,
+            width=210,
+            height=110,
+            color="#D79A6B",
+        ),
+        Location(
+            id="office-blue",
+            name="Escritório Azul",
+            kind=LocationKind.OFFICE,
+            category=LocationCategory.OFFICE,
+            functions=(LocationFunction.WORKPLACE,),
+            x=970,
+            y=215,
+            width=210,
+            height=130,
+            color="#789DC5",
+        ),
+        Location(
+            id="workshop-ruby",
+            name="Oficina Rubi",
+            kind=LocationKind.WORKSHOP,
+            category=LocationCategory.WORKSHOP,
+            functions=(LocationFunction.WORKPLACE,),
+            x=970,
+            y=405,
+            width=210,
+            height=125,
+            color="#C06C72",
         ),
     ]
 
@@ -150,7 +208,11 @@ def point_inside(
 def choose_destination(
     locations: list[Location], seed: int, agent: AgentState
 ) -> tuple[Location, float, float]:
-    public_locations = [location for location in locations if location.kind != LocationKind.HOME]
+    public_locations = [
+        location
+        for location in locations
+        if LocationFunction.RESIDENCE not in location.functions
+    ]
     home = next(location for location in locations if location.id == agent.home_id)
     candidates = [home, *public_locations]
     rng = random.Random(_stable_seed(f"{seed}:{agent.id}:destination:{agent.journey_index}"))
@@ -165,19 +227,18 @@ def create_agents(
     *,
     initial_money_cents: int = 7_200,
     initial_food_units: int = 0,
-    work_start_minute: int = 8 * 60,
-    work_end_minute: int = 16 * 60,
-    work_salary_cents: int = 1_200,
 ) -> list[AgentState]:
     rng = random.Random(seed)
     homes = [location for location in locations if location.kind == LocationKind.HOME]
     agent_ids = [f"agent-{index + 1:02d}" for index in range(len(AGENT_NAMES))]
     personalities = generate_personalities(seed, agent_ids)
+    employment = generate_employment(seed, agent_ids)
     agents: list[AgentState] = []
     for index, name in enumerate(AGENT_NAMES):
         agent_id = agent_ids[index]
         home = homes[index % len(homes)]
         x, y = point_inside(home, seed, agent_id, 0)
+        job = employment[agent_id]
         agent = AgentState(
             id=agent_id,
             name=name,
@@ -195,11 +256,12 @@ def create_agents(
             money_cents=initial_money_cents,
             food_units=initial_food_units,
             personality=personalities[agent_id],
-            profession=PROFESSIONS[index % len(PROFESSIONS)],
-            workplace_id="workplace",
-            work_start_minute=work_start_minute,
-            work_end_minute=work_end_minute,
-            salary_cents=work_salary_cents,
+            profession=job.profession,
+            workplace_id=job.workplace_id,
+            work_start_minute=job.work_start_minute,
+            work_end_minute=job.work_end_minute,
+            salary_cents=job.salary_cents,
+            employment_version=EMPLOYMENT_VERSION,
         )
         location, target_x, target_y = choose_destination(locations, seed, agent)
         agent.destination_id = location.id

@@ -82,6 +82,7 @@ class AgentRow(Base):
     work_start_minute: Mapped[int] = mapped_column(Integer, nullable=False, default=480)
     work_end_minute: Mapped[int] = mapped_column(Integer, nullable=False, default=960)
     salary_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=1_200)
+    employment_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     current_work_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_paid_work_day: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     current_action: Mapped[str] = mapped_column(
@@ -242,6 +243,7 @@ class WorldRepository:
             ),
             "work_end_minute": f"INTEGER NOT NULL DEFAULT {self._work_end_minute}",
             "salary_cents": f"INTEGER NOT NULL DEFAULT {self._work_salary_cents}",
+            "employment_version": "INTEGER NOT NULL DEFAULT 1",
             "current_work_day": "INTEGER",
             "last_paid_work_day": "INTEGER NOT NULL DEFAULT 0",
             "current_action": "VARCHAR(32) NOT NULL DEFAULT 'WANDER'",
@@ -416,6 +418,7 @@ class WorldRepository:
         row.work_start_minute = agent.work_start_minute
         row.work_end_minute = agent.work_end_minute
         row.salary_cents = agent.salary_cents
+        row.employment_version = agent.employment_version
         row.current_work_day = agent.current_work_day
         row.last_paid_work_day = agent.last_paid_work_day
         row.current_action = agent.current_action.value
@@ -461,6 +464,7 @@ class WorldRepository:
             work_start_minute=row.work_start_minute,
             work_end_minute=row.work_end_minute,
             salary_cents=row.salary_cents,
+            employment_version=row.employment_version,
             current_work_day=row.current_work_day,
             last_paid_work_day=row.last_paid_work_day,
             current_action=ActionType(row.current_action),
