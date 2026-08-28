@@ -8,6 +8,7 @@ import type {
   DecisionUnavailableReason,
   LocationCategory,
   PersonalityTrait,
+  RelationshipState,
   WorldEvent,
   WorldTime,
 } from './types';
@@ -70,6 +71,12 @@ const personalityLabels: Record<PersonalityTrait, string> = {
   generosity: 'Generosidade',
 };
 
+const relationshipStateLabels: Record<RelationshipState, string> = {
+  NEUTRAL: 'Neutra',
+  FRIEND: 'Amizade',
+  RIVAL: 'Rivalidade',
+};
+
 const eventCategoryLabels: Record<EventCategory, string> = {
   world: 'Cidade',
   movement: 'Trajeto',
@@ -105,6 +112,13 @@ function formatMinuteOfDay(totalMinutes: number): string {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+function formatSocialTimestamp(totalMinutes: number | null): string {
+  if (totalMinutes === null) return 'sem encontro';
+  const wholeMinutes = Math.floor(totalMinutes);
+  const minuteOfDay = wholeMinutes % (24 * 60);
+  return `dia ${Math.floor(wholeMinutes / (24 * 60)) + 1}, ${formatMinuteOfDay(minuteOfDay)}`;
 }
 
 function describeEvent(event: WorldEvent): string {
@@ -165,6 +179,14 @@ function describeEvent(event: WorldEvent): string {
       const direction = delta > 0 ? 'se aproximaram' : delta < 0 ? 'se desentenderam' : 'mantiveram a afinidade';
       return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} ${direction}`;
     }
+    case 'FRIENDSHIP_FORMED':
+      return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} se tornaram amigos`;
+    case 'FRIENDSHIP_ENDED':
+      return `A amizade entre ${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} esfriou`;
+    case 'RIVALRY_FORMED':
+      return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} desenvolveram uma rivalidade`;
+    case 'RIVALRY_ENDED':
+      return `A rivalidade entre ${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} perdeu força`;
   }
 }
 
@@ -280,7 +302,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo V2 · base social 3B · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo V2 · vínculos sociais 3C · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -394,11 +416,19 @@ export default function App() {
                           : relationship.agent_a;
                         return (
                           <div className="relationship-item" key={`${relationship.agent_a}-${relationship.agent_b}`}>
-                            <span>{agentName(otherId)}</span>
+                            <span className="relationship-name">
+                              {agentName(otherId)}
+                              <b className={`relationship-state state-${relationship.state.toLowerCase()}`}>
+                                {relationshipStateLabels[relationship.state]}
+                              </b>
+                            </span>
                             <i className={relationship.affinity > 0 ? 'positive' : relationship.affinity < 0 ? 'negative' : ''}>
                               {relationship.affinity > 0 ? '+' : ''}{relationship.affinity.toFixed(1).replace('.', ',')}
                             </i>
-                            <small>{relationship.interaction_count} {relationship.interaction_count === 1 ? 'conversa' : 'conversas'}</small>
+                            <small>
+                              {relationship.interaction_count} {relationship.interaction_count === 1 ? 'conversa' : 'conversas'}
+                              <em>{formatSocialTimestamp(relationship.last_interaction_at)}</em>
+                            </small>
                           </div>
                         );
                       })}

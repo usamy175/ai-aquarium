@@ -7,6 +7,7 @@ from ai_aquarium.domain import (
     ActionStatus,
     ActionType,
     AgentState,
+    RelationshipState,
     SocialInteraction,
     SocialInteractionPhase,
     SocialMemory,
@@ -15,6 +16,7 @@ from ai_aquarium.domain import (
 )
 
 COMPATIBILITY_NEUTRAL_BASELINE = 0.342
+RELATIONSHIP_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,22 @@ class SocialParameters:
     partner_hunger_limit: float = 75.0
     partner_energy_limit: float = 30.0
     affinity_delta_limit: float = 4.0
+    friend_formation_affinity: float = 10.0
+    rival_formation_affinity: float = -10.0
+    bond_minimum_interactions: int = 6
+    bond_minimum_age_minutes: float = 7 * 24 * 60.0
+    bond_recent_memory_limit: int = 6
+    bond_minimum_directional_memories: int = 3
+    bond_consistency_ratio: float = 2 / 3
+    bond_minimum_recent_net_delta: float = 1.5
+    friend_release_affinity: float = 4.0
+    rival_release_affinity: float = -4.0
+    bond_minimum_duration_minutes: float = 2 * 24 * 60.0
+    bond_release_opposing_memories: int = 2
+    bond_release_consistency_ratio: float = 0.5
+    bond_release_net_delta: float = 0.75
+    friend_partner_bonus: float = 0.06
+    rival_partner_penalty: float = 0.04
 
 
 @dataclass(frozen=True)
@@ -39,6 +57,29 @@ class SocialOpportunity:
     distance_score: float
     affinity_score: float
     novelty_score: float
+    relationship_state: RelationshipState
+    bond_modifier: float
+
+
+@dataclass(frozen=True)
+class BondEvidence:
+    observation_count: int
+    positive_count: int
+    neutral_count: int
+    negative_count: int
+    net_affinity_delta: float
+    earliest_at: float | None
+    latest_at: float | None
+
+
+@dataclass(frozen=True)
+class RelationshipTransition:
+    previous_state: RelationshipState
+    current_state: RelationshipState
+    changed_at: float
+    interaction_id: str
+    evidence: BondEvidence
+    previous_state_changed_at: float | None
 
 
 @dataclass(frozen=True)
@@ -50,6 +91,9 @@ class SocialOutcome:
     affinity_after: float
     compatibility: float
     significance: int
+    relationship_state_before: RelationshipState
+    relationship_state_after: RelationshipState
+    transition: RelationshipTransition | None
 
 
 def _stable_unit(value: str) -> float:
@@ -153,6 +197,41 @@ class SocialSystem:
             for _, interaction in sorted(self.active_interactions.items())
         ]
 
+    def migrate_legacy_relationships(
+        self,
+        agents: Sequence[AgentState],
+        world_minutes: float,
+    ) -> None:
+        """Derive conservative V2 bond state from bounded persisted history."""
+
+        agents_by_id = {agent.id: agent for agent in agents}
+        for relationship in self.relationships.values():
+            if relationship.relationship_version >= RELATIONSHIP_VERSION:
+                continue
+            first = agents_by_id.get(relationship.agent_a)
+            second = agents_by_id.get(relationship.agent_b)
+            if first is None or second is None:
+                relationship.relationship_version = RELATIONSHIP_VERSION
+                continue
+            evidence = self._bond_evidence(first, second)
+            relationship.first_interaction_at = (
+                evidence.earliest_at
+                if evidence.earliest_at is not None
+                else relationship.last_interaction_at
+            )
+            evaluation_time = relationship.last_interaction_at or world_minutes
+            relationship.state = self._formation_state(
+                relationship,
+                evidence,
+                evaluation_time,
+            )
+            if relationship.state != RelationshipState.NEUTRAL:
+                relationship.state_changed_at = evaluation_time
+                relationship.last_state_change_interaction_id = (
+                    relationship.last_interaction_id
+                )
+            relationship.relationship_version = RELATIONSHIP_VERSION
+
     def choose_partner(
         self,
         initiator: AgentState,
@@ -195,6 +274,11 @@ class SocialSystem:
                 )
             variety = 1.0 / (1.0 + relationship.interaction_count * 0.25)
             novelty_score = 0.55 * recency + 0.45 * variety
+            bond_modifier = self._partner_bond_modifier(
+                relationship.state,
+                novelty_score=novelty_score,
+                recency_score=recency,
+            )
             time_bucket = int(
                 world_minutes / max(1.0, self.parameters.general_cooldown_minutes)
             )
@@ -206,6 +290,7 @@ class SocialSystem:
                 + 0.20 * affinity_score
                 + 0.30 * novelty_score
                 + 0.15 * tie_breaker
+                + bond_modifier
             )
             opportunities.append(
                 SocialOpportunity(
@@ -214,6 +299,8 @@ class SocialSystem:
                     distance_score=_clamp(distance_score, 0.0, 1.0),
                     affinity_score=_clamp(affinity_score, 0.0, 1.0),
                     novelty_score=_clamp(novelty_score, 0.0, 1.0),
+                    relationship_state=relationship.state,
+                    bond_modifier=bond_modifier,
                 )
             )
         if not opportunities:
@@ -319,7 +406,11 @@ class SocialSystem:
                 affinity_after=relationship.affinity,
                 compatibility=round(social_compatibility(first, second), 4),
                 significance=0,
+                relationship_state_before=relationship.state,
+                relationship_state_after=relationship.state,
+                transition=None,
             )
+        relationship_state_before = relationship.state
         affinity_before = relationship.affinity
         compatibility = social_compatibility(first, second)
         delta = self._affinity_delta(
@@ -334,15 +425,39 @@ class SocialSystem:
         actual_delta = round(affinity_after - affinity_before, 2)
         relationship.affinity = round(affinity_after, 2)
         relationship.interaction_count += 1
+        if relationship.first_interaction_at is None:
+            relationship.first_interaction_at = world_minutes
         relationship.last_interaction_at = world_minutes
         relationship.last_interaction_id = interaction.id
+        relationship.relationship_version = RELATIONSHIP_VERSION
         self.relationships[pair_key(first.id, second.id)] = relationship
         significance = min(
             100,
             round(20 + abs(actual_delta) * 14 + abs(compatibility) * 12),
         )
-        self._remember(first, second.id, interaction.id, world_minutes, actual_delta, significance)
-        self._remember(second, first.id, interaction.id, world_minutes, actual_delta, significance)
+        self._remember(
+            first,
+            second.id,
+            interaction.id,
+            world_minutes,
+            actual_delta,
+            significance,
+        )
+        self._remember(
+            second,
+            first.id,
+            interaction.id,
+            world_minutes,
+            actual_delta,
+            significance,
+        )
+        transition = self.update_relationship_state(
+            relationship,
+            first,
+            second,
+            world_minutes=world_minutes,
+            interaction_id=interaction.id,
+        )
         cooldown_until = world_minutes + self.parameters.general_cooldown_minutes
         first.social_cooldown_until = cooldown_until
         second.social_cooldown_until = cooldown_until
@@ -357,6 +472,9 @@ class SocialSystem:
             affinity_after=relationship.affinity,
             compatibility=round(compatibility, 4),
             significance=significance,
+            relationship_state_before=relationship_state_before,
+            relationship_state_after=relationship.state,
+            transition=transition,
         )
 
     def normalize(self, agents: Sequence[AgentState], world_minutes: float) -> set[str]:
@@ -455,6 +573,178 @@ class SocialSystem:
             and agent.hunger < self.parameters.partner_hunger_limit
             and agent.energy > self.parameters.partner_energy_limit
         )
+
+    def _partner_bond_modifier(
+        self,
+        state: RelationshipState,
+        *,
+        novelty_score: float,
+        recency_score: float,
+    ) -> float:
+        if state == RelationshipState.FRIEND:
+            diminishing_factor = 0.35 + 0.65 * novelty_score
+            return self.parameters.friend_partner_bonus * diminishing_factor
+        if state == RelationshipState.RIVAL:
+            reconciliation_factor = 1.0 - 0.65 * recency_score
+            return -self.parameters.rival_partner_penalty * reconciliation_factor
+        return 0.0
+
+    def _bond_evidence(
+        self,
+        first: AgentState,
+        second: AgentState,
+    ) -> BondEvidence:
+        ordered = sorted((first, second), key=lambda agent: agent.id)
+        first_memories = [
+            memory
+            for memory in ordered[0].social_memories
+            if memory.other_agent_id == ordered[1].id
+        ]
+        second_memories = [
+            memory
+            for memory in ordered[1].social_memories
+            if memory.other_agent_id == ordered[0].id
+        ]
+        source = (
+            first_memories
+            if len(first_memories) >= len(second_memories)
+            else second_memories
+        )
+        recent = sorted(
+            source,
+            key=lambda memory: (memory.world_timestamp, memory.id),
+            reverse=True,
+        )[: self.parameters.bond_recent_memory_limit]
+        timestamps = [memory.world_timestamp for memory in recent]
+        deltas = [memory.affinity_delta for memory in recent]
+        return BondEvidence(
+            observation_count=len(recent),
+            positive_count=sum(delta > 0 for delta in deltas),
+            neutral_count=sum(delta == 0 for delta in deltas),
+            negative_count=sum(delta < 0 for delta in deltas),
+            net_affinity_delta=round(sum(deltas), 2),
+            earliest_at=min(timestamps) if timestamps else None,
+            latest_at=max(timestamps) if timestamps else None,
+        )
+
+    def _formation_state(
+        self,
+        relationship: SocialRelationship,
+        evidence: BondEvidence,
+        world_minutes: float,
+    ) -> RelationshipState:
+        first_interaction_at = relationship.first_interaction_at
+        if first_interaction_at is None:
+            return RelationshipState.NEUTRAL
+        if relationship.interaction_count < self.parameters.bond_minimum_interactions:
+            return RelationshipState.NEUTRAL
+        if (
+            world_minutes - first_interaction_at
+            < self.parameters.bond_minimum_age_minutes
+        ):
+            return RelationshipState.NEUTRAL
+        if evidence.observation_count == 0:
+            return RelationshipState.NEUTRAL
+        positive_ratio = evidence.positive_count / evidence.observation_count
+        negative_ratio = evidence.negative_count / evidence.observation_count
+        if (
+            relationship.affinity >= self.parameters.friend_formation_affinity
+            and evidence.positive_count
+            >= self.parameters.bond_minimum_directional_memories
+            and positive_ratio >= self.parameters.bond_consistency_ratio
+            and evidence.net_affinity_delta
+            >= self.parameters.bond_minimum_recent_net_delta
+        ):
+            return RelationshipState.FRIEND
+        if (
+            relationship.affinity <= self.parameters.rival_formation_affinity
+            and evidence.negative_count
+            >= self.parameters.bond_minimum_directional_memories
+            and negative_ratio >= self.parameters.bond_consistency_ratio
+            and evidence.net_affinity_delta
+            <= -self.parameters.bond_minimum_recent_net_delta
+        ):
+            return RelationshipState.RIVAL
+        return RelationshipState.NEUTRAL
+
+    def update_relationship_state(
+        self,
+        relationship: SocialRelationship,
+        first: AgentState,
+        second: AgentState,
+        *,
+        world_minutes: float,
+        interaction_id: str,
+    ) -> RelationshipTransition | None:
+        """Evaluate one completed interaction against centralized bond rules."""
+
+        if relationship.last_state_change_interaction_id == interaction_id:
+            return None
+        evidence = self._bond_evidence(first, second)
+        previous_state = relationship.state
+        previous_state_changed_at = relationship.state_changed_at
+        current_state = previous_state
+        if previous_state == RelationshipState.NEUTRAL:
+            current_state = self._formation_state(
+                relationship,
+                evidence,
+                world_minutes,
+            )
+        elif self._bond_can_dissolve(relationship, evidence, world_minutes):
+            current_state = RelationshipState.NEUTRAL
+        if current_state == previous_state:
+            return None
+        relationship.state = current_state
+        relationship.state_changed_at = world_minutes
+        relationship.last_state_change_interaction_id = interaction_id
+        return RelationshipTransition(
+            previous_state=previous_state,
+            current_state=current_state,
+            changed_at=world_minutes,
+            interaction_id=interaction_id,
+            evidence=evidence,
+            previous_state_changed_at=previous_state_changed_at,
+        )
+
+    def _bond_can_dissolve(
+        self,
+        relationship: SocialRelationship,
+        evidence: BondEvidence,
+        world_minutes: float,
+    ) -> bool:
+        state_changed_at = relationship.state_changed_at
+        if state_changed_at is None:
+            return False
+        if (
+            world_minutes - state_changed_at
+            < self.parameters.bond_minimum_duration_minutes
+        ):
+            return False
+        if evidence.observation_count == 0:
+            return False
+        if relationship.state == RelationshipState.FRIEND:
+            opposing_ratio = evidence.negative_count / evidence.observation_count
+            return (
+                relationship.affinity <= self.parameters.friend_release_affinity
+                and evidence.negative_count
+                >= self.parameters.bond_release_opposing_memories
+                and opposing_ratio
+                >= self.parameters.bond_release_consistency_ratio
+                and evidence.net_affinity_delta
+                <= -self.parameters.bond_release_net_delta
+            )
+        if relationship.state == RelationshipState.RIVAL:
+            opposing_ratio = evidence.positive_count / evidence.observation_count
+            return (
+                relationship.affinity >= self.parameters.rival_release_affinity
+                and evidence.positive_count
+                >= self.parameters.bond_release_opposing_memories
+                and opposing_ratio
+                >= self.parameters.bond_release_consistency_ratio
+                and evidence.net_affinity_delta
+                >= self.parameters.bond_release_net_delta
+            )
+        return False
 
     def _affinity_delta(
         self,

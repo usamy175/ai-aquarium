@@ -7,7 +7,12 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ai_aquarium.config import Settings
-from ai_aquarium.domain import ActionType, EventType, LocationFunction
+from ai_aquarium.domain import (
+    ActionType,
+    EventType,
+    LocationFunction,
+    RelationshipState,
+)
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.simulation import SimulationEngine
 
@@ -76,6 +81,13 @@ async def run(days: int = 30) -> dict[str, object]:
         cross_workplace_conversations: Counter[str] = Counter()
         partners_by_agent: dict[str, set[str]] = defaultdict(set)
         conversation_delta_signs: Counter[str] = Counter()
+        conversations_by_relationship_state: Counter[str] = Counter()
+        bond_transition_counts: Counter[str] = Counter()
+        friendship_formation_ages: list[float] = []
+        rivalry_formation_ages: list[float] = []
+        friendship_durations: list[float] = []
+        rivalry_durations: list[float] = []
+        bond_transition_records: list[dict[str, object]] = []
         social_component_totals: dict[str, float] = defaultdict(float)
         action_switches: Counter[str] = Counter()
         action_time_minutes: Counter[str] = Counter()
@@ -181,6 +193,14 @@ async def run(days: int = 30) -> dict[str, object]:
                 ):
                     first_id, second_id = sorted(event.agent_ids)
                     pair = f"{first_id}:{second_id}"
+                    conversations_by_relationship_state[
+                        str(
+                            event.metadata.get(
+                                "relationship_state_before",
+                                RelationshipState.NEUTRAL.value,
+                            )
+                        )
+                    ] += 1
                     conversation_pairs[pair] += 1
                     conversations_by_location[event.location_id or "outside"] += 1
                     conversations_by_agent[first_id] += 1
@@ -226,6 +246,50 @@ async def run(days: int = 30) -> dict[str, object]:
                         affinity_before / 100 * 0.4
                     )
                     social_component_totals["observed_delta"] += delta
+                if event.type in {
+                    EventType.FRIENDSHIP_FORMED,
+                    EventType.FRIENDSHIP_ENDED,
+                    EventType.RIVALRY_FORMED,
+                    EventType.RIVALRY_ENDED,
+                }:
+                    bond_transition_counts[event.type.value] += 1
+                    bond_transition_records.append(
+                        {
+                            "type": event.type.value,
+                            "pair": ":".join(sorted(event.agent_ids)),
+                            "world_minutes": event.world_time.total_minutes,
+                            "affinity": event.metadata["affinity"],
+                            "interaction_count": event.metadata[
+                                "interaction_count"
+                            ],
+                        }
+                    )
+                    relationship_age = event.metadata.get(
+                        "relationship_age_minutes"
+                    )
+                    previous_state_duration = event.metadata.get(
+                        "previous_state_duration_minutes"
+                    )
+                    if (
+                        event.type == EventType.FRIENDSHIP_FORMED
+                        and relationship_age is not None
+                    ):
+                        friendship_formation_ages.append(float(relationship_age))
+                    if (
+                        event.type == EventType.RIVALRY_FORMED
+                        and relationship_age is not None
+                    ):
+                        rivalry_formation_ages.append(float(relationship_age))
+                    if (
+                        event.type == EventType.FRIENDSHIP_ENDED
+                        and previous_state_duration is not None
+                    ):
+                        friendship_durations.append(float(previous_state_duration))
+                    if (
+                        event.type == EventType.RIVALRY_ENDED
+                        and previous_state_duration is not None
+                    ):
+                        rivalry_durations.append(float(previous_state_duration))
                 last_sequence = max(last_sequence, event.sequence)
 
             for agent in snapshot.agents:
@@ -493,6 +557,58 @@ async def run(days: int = 30) -> dict[str, object]:
             if total_conversations
             else 0.0
         )
+        top_five_conversation_share = (
+            sum(sorted(conversation_pairs.values(), reverse=True)[:5])
+            / total_conversations
+            if total_conversations
+            else 0.0
+        )
+        relationship_state_counts = Counter(
+            relationship.state.value for relationship in final_relationships
+        )
+        bonds_by_agent = {
+            agent.id: {
+                RelationshipState.FRIEND.value: sum(
+                    relationship.state == RelationshipState.FRIEND
+                    and agent.id in {relationship.agent_a, relationship.agent_b}
+                    for relationship in final_relationships
+                ),
+                RelationshipState.RIVAL.value: sum(
+                    relationship.state == RelationshipState.RIVAL
+                    and agent.id in {relationship.agent_a, relationship.agent_b}
+                    for relationship in final_relationships
+                ),
+            }
+            for agent in engine.agents
+        }
+        active_bond_ages = {
+            state.value: [
+                engine.clock.total_minutes - relationship.state_changed_at
+                for relationship in final_relationships
+                if relationship.state == state
+                and relationship.state_changed_at is not None
+            ]
+            for state in (RelationshipState.FRIEND, RelationshipState.RIVAL)
+        }
+        active_bonds = [
+            {
+                "pair": f"{relationship.agent_a}:{relationship.agent_b}",
+                "state": relationship.state.value,
+                "affinity": relationship.affinity,
+                "interaction_count": relationship.interaction_count,
+                "formed_at_minutes": relationship.state_changed_at,
+                "active_duration_minutes": round(
+                    engine.clock.total_minutes - relationship.state_changed_at,
+                    2,
+                ),
+            }
+            for relationship in sorted(
+                final_relationships,
+                key=lambda item: (item.agent_a, item.agent_b),
+            )
+            if relationship.state != RelationshipState.NEUTRAL
+            and relationship.state_changed_at is not None
+        ]
         locations_by_id = {location.id: location for location in engine.locations}
         workplace_ids = sorted({agent.workplace_id for agent in engine.agents})
         workplace_metrics = {
@@ -616,6 +732,7 @@ async def run(days: int = 30) -> dict[str, object]:
                 "neutral_relationships": sum(value == 0 for value in affinity_values),
                 "negative_relationships": sum(value < 0 for value in affinity_values),
                 "busiest_pair_share": round(busiest_pair_share, 4),
+                "top_five_pair_share": round(top_five_conversation_share, 4),
                 "conversation_count_range": [
                     min(conversation_pairs.values()) if conversation_pairs else 0,
                     max(conversation_pairs.values()) if conversation_pairs else 0,
@@ -623,6 +740,39 @@ async def run(days: int = 30) -> dict[str, object]:
                 "conversation_delta_signs": dict(
                     sorted(conversation_delta_signs.items())
                 ),
+                "conversations_by_relationship_state_before": dict(
+                    sorted(conversations_by_relationship_state.items())
+                ),
+                "formal_relationships": {
+                    "final_state_counts": {
+                        state.value: relationship_state_counts[state.value]
+                        for state in RelationshipState
+                    },
+                    "transitions": dict(sorted(bond_transition_counts.items())),
+                    "transition_records": bond_transition_records,
+                    "active_bonds": active_bonds,
+                    "bonds_by_agent": bonds_by_agent,
+                    "friendship_formation_age_minutes": [
+                        round(value, 2) for value in friendship_formation_ages
+                    ],
+                    "rivalry_formation_age_minutes": [
+                        round(value, 2) for value in rivalry_formation_ages
+                    ],
+                    "ended_friendship_duration_minutes": [
+                        round(value, 2) for value in friendship_durations
+                    ],
+                    "ended_rivalry_duration_minutes": [
+                        round(value, 2) for value in rivalry_durations
+                    ],
+                    "longest_active_friendship_minutes": round(
+                        max(active_bond_ages[RelationshipState.FRIEND.value], default=0),
+                        2,
+                    ),
+                    "longest_active_rivalry_minutes": round(
+                        max(active_bond_ages[RelationshipState.RIVAL.value], default=0),
+                        2,
+                    ),
+                },
                 "mean_outcome_components": {
                     name: round(total / total_conversations, 4)
                     for name, total in sorted(social_component_totals.items())
@@ -708,6 +858,15 @@ async def run(days: int = 30) -> dict[str, object]:
             raise RuntimeError("not every agent completed a social conversation")
         if invalid_social_observations:
             raise RuntimeError("an inconsistent social reservation was observed")
+        if any(
+            relationship.state != RelationshipState.NEUTRAL
+            and (
+                relationship.state_changed_at is None
+                or relationship.last_state_change_interaction_id is None
+            )
+            for relationship in final_relationships
+        ):
+            raise RuntimeError("a formal relationship is missing transition state")
         if social_action_interruptions:
             raise RuntimeError("a social action was interrupted")
         if max_social_action_age >= 12 * 60:

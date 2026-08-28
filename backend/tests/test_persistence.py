@@ -3,7 +3,7 @@ from pathlib import Path
 
 from ai_aquarium.clock import WorldClock
 from ai_aquarium.config import Settings
-from ai_aquarium.domain import EventType
+from ai_aquarium.domain import EventType, RelationshipState, SocialRelationship
 from ai_aquarium.employment import EMPLOYMENT_VERSION, generate_employment
 from ai_aquarium.events import EventFactory
 from ai_aquarium.persistence import WorldRepository
@@ -42,6 +42,90 @@ def test_repository_round_trip(tmp_path: Path) -> None:
     assert loaded.total_minutes == 365
     assert loaded.agents[0] == agents[0]
     assert loaded.events == [event]
+
+
+def test_repository_round_trip_preserves_formal_relationship_state(
+    tmp_path: Path,
+) -> None:
+    repository = WorldRepository(f"sqlite:///{(tmp_path / 'bonds.db').as_posix()}")
+    agents = create_agents(42, create_locations())
+    relationship = SocialRelationship(
+        agent_a=agents[0].id,
+        agent_b=agents[1].id,
+        affinity=14.5,
+        interaction_count=8,
+        state=RelationshipState.FRIEND,
+        first_interaction_at=1_000,
+        last_interaction_at=12_000,
+        last_interaction_id="social-8",
+        state_changed_at=11_500,
+        last_state_change_interaction_id="social-7",
+    )
+
+    repository.save(
+        seed=42,
+        total_minutes=12_000,
+        event_sequence=0,
+        agents=agents,
+        new_events=[],
+        relationships=[relationship],
+    )
+    loaded = repository.load()
+
+    assert loaded is not None
+    assert loaded.relationships == [relationship]
+
+
+def test_repository_migrates_legacy_social_relationship_table(tmp_path: Path) -> None:
+    database_path = tmp_path / "legacy-social.db"
+    connection = sqlite3.connect(database_path)
+    connection.execute(
+        """
+        CREATE TABLE social_relationships (
+            agent_a VARCHAR(40) NOT NULL,
+            agent_b VARCHAR(40) NOT NULL,
+            affinity FLOAT NOT NULL DEFAULT 0.0,
+            interaction_count INTEGER NOT NULL DEFAULT 0,
+            last_interaction_at FLOAT,
+            last_interaction_id VARCHAR(120),
+            PRIMARY KEY (agent_a, agent_b)
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO social_relationships VALUES (
+            'agent-01', 'agent-02', 12.0, 7, 9000.0, 'legacy-social-7'
+        )
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    repository = WorldRepository(f"sqlite:///{database_path.as_posix()}")
+    repository.close()
+
+    migrated = sqlite3.connect(database_path)
+    columns = {
+        row[1] for row in migrated.execute("PRAGMA table_info(social_relationships)")
+    }
+    state = migrated.execute(
+        """
+        SELECT state, first_interaction_at, state_changed_at,
+               last_state_change_interaction_id, relationship_version
+        FROM social_relationships
+        """
+    ).fetchone()
+    migrated.close()
+
+    assert {
+        "state",
+        "first_interaction_at",
+        "state_changed_at",
+        "last_state_change_interaction_id",
+        "relationship_version",
+    }.issubset(columns)
+    assert state == ("NEUTRAL", None, None, None, 1)
 
 
 def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:

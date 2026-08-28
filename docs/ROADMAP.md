@@ -56,12 +56,15 @@ Exit criterion: agents can sustain a simple multi-day routine and make explainab
 - [x] Expose current partner/phase, relationships, recent memories, and the seventh Utility AI candidate in the selected-resident panel.
 - [x] Validate controlled positive/negative outcomes, duplicate prevention, cooldowns, restart recovery, and deterministic 30/100-day behavior.
 - [x] Calibrate the Milestone 3B compatibility baseline after causal analysis, removing structural positive affinity drift without changing encounter rules, social features, or the economy.
+- [x] Milestone 3C: derive symmetric `FRIEND`/`RIVAL` bonds from affinity plus sustained bounded history, persist them additively, and emit idempotent transition events.
+- [x] Add hysteresis, mandatory neutral intermediary state, limited friend preference, limited rival avoidance, and preserve partner novelty/cooldowns so bonds remain evolvable without monopolizing encounters.
+- [x] Expose formal state, affinity, interaction count, last interaction, readable transition events, and restrained non-romantic feedback in the existing Visual Pass V1 interface.
+- [x] Validate formation/non-formation counterfactuals, bond dissolution, legacy migration, restart before/after transition, persistence, HTTP/WebSocket synchronization, SQLite integrity, and deterministic 30/100-day stability.
 - [ ] Add mood and sociability decay/recovery in a separately scoped slice.
-- [ ] Add formal relationship states only when explicitly designed (friendship/enmity/romance remain absent).
 
 Exit criterion: the same situation produces character-dependent social choices and relationship changes.
 
-Milestone 3B was completed and its affinity calibration validated on 2026-08-27. It intentionally adds no mood, formal relationship labels, romance, gossip, group behavior, social obligations, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
+Milestone 3C was completed on 2026-08-28. It intentionally adds no mood, romance, directional relationships, gossip, group behavior, reputation, social obligations, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
 
 ## Visual Pass V1 — Presentation
 

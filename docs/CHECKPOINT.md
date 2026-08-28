@@ -1,78 +1,80 @@
-# Checkpoint — Mundo V2
+# Checkpoint — Milestone 3C friendship and rivalry
 
 Date: 2026-08-28
-Implementation base: `6c30a96f1a849cef90bb340feed30bc4c1c1f96a` (`feat: complete visual pass v1`).
+
+Implementation base: `7ce36ed42a72a812b673d13f61e97b6e4820147d` (`feat: expand world with workplaces and professions`).
+
 Calibrated social base: `94c18befafea2dc6bcbe5790ae58cdf12586d09e`, preserved by tag `milestone-3b-calibrated`.
+
 Social-foundation baseline: `3ac7a7e222c091f9aad46b2b6631971226423a34`, preserved by tag `milestone-3b-social-foundation`.
-Scope status: Mundo V2 implementation, long-run calibration, live application validation, documentation, and browser presentation are complete.
 
-## Completed world expansion
+Scope status: Milestone 3C implementation, controlled/counterfactual tests, deterministic long runs, live transport/SQLite validation, and Visual Pass V1 integration are complete.
 
-- Expanded the deterministic map from 960×640 to 1,240×720 while preserving all nine original location IDs and routes.
-- Added Café Aurora, Escritório Azul, and Oficina Rubi, bringing the world to 12 locations.
-- Added explicit location categories and functions. Behavior uses functions rather than names or visuals: five locations provide `WORKPLACE`, Mercado Coral also provides `FOOD_RETAIL`, homes provide `RESIDENCE`, Praça das Águas provides `SOCIAL`, and Banco Azul provides `SERVICE`.
-- Added distinct Phaser presentations for the café, office, workshop, market, and atelier. The renderer remains snapshot-only and has no simulation authority.
+## Implemented model
 
-## Employment V2
+- `SocialRelationship.state` is one symmetric `NEUTRAL`, `FRIEND`, or `RIVAL` value for the sorted pair. Continuous affinity remains independent and clamped to −100..100.
+- Formation is evaluated only after a completed, idempotently applied conversation. It requires affinity magnitude 10, at least six accumulated interactions, at least seven simulated days since the first interaction, and consistent evidence in at most six recent pair memories.
+- Friendship evidence requires at least three positive memories, at least two-thirds positive observations, and recent net affinity delta at least +1.5. Rivalry uses the symmetric negative criteria.
+- A friend dissolves only after at least two simulated days in that state, affinity at most +4, at least two negative recent observations, at least half negative consistency, and net delta at most −0.75. Rivalry dissolves symmetrically after affinity recovers to at least −4 with positive evidence.
+- Direct `FRIEND ↔ RIVAL` transitions are prohibited. A pair first returns to `NEUTRAL`; the opposite state can form only on a later completed conversation.
+- Formation/dissolution parameters are centralized in `SocialParameters`. Recent evidence uses existing bounded structured memories and does not create textual or unbounded history.
 
-The seed-2026 assignment is deterministic from the world seed and stable agent IDs, independent of personality and input order:
+## Behavioral influence and runaway prevention
 
-| Agents | Profession | Workplace | Schedule | Salary |
-| --- | --- | --- | --- | --- |
-| Ana, Felipe, João | Market clerk (`Atendente de mercado`) | Mercado Coral | 08:00–16:00 | R$ 13.00/shift |
-| Bruno, Elisa | Artisan (`Artesão`) | Ateliê Central | 09:00–17:00 | R$ 13.00/shift |
-| Diana, Hugo | Barista | Café Aurora | 08:30–16:30 | R$ 12.00/shift |
-| Caio, Iara | Office assistant (`Assistente administrativo`) | Escritório Azul | 10:00–18:00 | R$ 15.00/shift |
-| Giovana | Mechanic (`Mecânico`) | Oficina Rubi | 11:00–19:00 | R$ 16.00/shift |
+- Friendship adds at most `+0.06` to partner ranking, with diminishing strength as pair novelty falls.
+- Rivalry subtracts at most `−0.04`; the penalty weakens as time since the prior interaction grows, so a rival remains an eligible recovery path.
+- Distance, continuous affinity, novelty, recency, general/pair cooldowns, availability, and deterministic tie-breaking remain active.
+- Bond state does not modify conversation outcomes, force `SOCIALIZE`, bypass work or survival availability, interrupt committed actions, or make agents follow one another.
+- A deterministic 200-opportunity counterfactual with one friend, one rival, and two neutral partners selected every candidate at least once; the friend did not exceed half of selections and the rival was not permanently excluded.
 
-- `employment_version=2` is persisted through an additive SQLite migration.
-- A legacy agent in `WANDER` migrates immediately. An agent already committed to `WORK` completes the original workplace, schedule, and payment before migrating, preventing mid-shift contract changes.
-- Work commute/start/finish/salary events expose additive profession, workplace, schedule, salary, and employment-version metadata.
-- Food purchases target the structured `FOOD_RETAIL` capability, so adding other commerce locations does not turn them into implicit markets.
+## Persistence and events
 
-## Calibration rationale
-
-Initial V2 runs showed that R$ 10–11 daily wages had no margin against the existing R$ 12 daily food package cadence. This could legitimately drive an agent to zero money and critical hunger without any accounting or social deadlock. The smallest sustainable correction retained the R$ 12 barista salary, moved that shift to 08:30–16:30 so the fixed sleep window does not systematically miss it, and set the market salary to R$ 13. The artisan, office, and mechanic schedules/salaries remain differentiated.
-
-No social candidate, partner-selection weight, cooldown, affinity formula, compatibility baseline, memory rule, or conversation duration changed. Mundo V2 therefore changes encounter geography and coworker repetition, not the Milestone 3B social model.
+- SQLite additively persists `state`, `first_interaction_at`, `state_changed_at`, `last_state_change_interaction_id`, and `relationship_version`.
+- Existing relationship rows migrate as version 1 and are deterministically evaluated once from existing affinity, counts, timestamps, and bounded memories. The inference is deliberately conservative and emits no retroactive event.
+- Real transitions emit only one of `FRIENDSHIP_FORMED`, `FRIENDSHIP_ENDED`, `RIVALRY_FORMED`, or `RIVALRY_ENDED`. Metadata includes both agents, previous/current state, affinity, interaction count, bounded evidence summary, relationship age, prior-state duration, and simulation timestamp through `WorldEvent.world_time`.
+- Restart immediately before and after formation is covered: state and memories survive, completion remains one-shot, and the formation event is not duplicated.
 
 ## Deterministic simulations (seed 2026)
 
 ### 30 days
 
-- 257 completed shifts/payments and 82 purchases; workplace shifts: market 70, atelier 52, café 51, office 54, workshop 30.
-- Maximum hunger 86.45, minimum energy 41.50, minimum money R$ 34.00; no critical need or zero balance.
-- 219 conversations and all 45 pairs represented, with 1–14 conversations per pair and sociability/conversation correlation `0.8638`.
-- 55 coworker conversations and 164 cross-workplace conversations.
-- Affinity range −12.93..+6.98, mean −0.41: 21 positive, 0 neutral, and 24 negative pairs.
-- Zero duplicate salaries, invalid decisions/resources, deadlocks, committed/social interruptions, stuck social actions, or missing core completions.
+- 219 conversations, all 45 pairs, 55 same-workplace and 164 cross-workplace; pair range 1–14 and top-five concentration `22.37%`.
+- Conversation context: 216 while neutral and 3 while rival.
+- Two rivalries formed; no friendship or dissolution occurred. Final state: 43 neutral, 0 friend, 2 rival. Six agents had no formal bond; maximum was one rival and zero friends per agent.
+- Rivalries formed after 31,680 and 36,000 simulated minutes (22 and 25 days). The longest had remained active 10,880 minutes (7.56 days) at the final tick.
+- Continuous affinity remained identical to the Mundo V2 30-day baseline: 21 positive and 24 negative pairs, range −12.93..+6.98, mean −0.41.
+- 257 completed/paid shifts, 82 purchases, hunger maximum 86.45, energy minimum 41.50, and money minimum R$ 34.00.
+- Zero critical needs, zero balances, duplicate salaries, invalid decisions/resources, deadlocks, committed/social interruptions, stuck actions, or inconsistent reservations.
 
 ### 100 days
 
-- 846 completed shifts/payments and 270 purchases; workplace shifts: market 237, atelier 170, café 162, office 178, workshop 99.
-- Maximum hunger 86.45, minimum energy 40.87, minimum money R$ 27.00; no critical need or zero balance.
-- 618 conversations and all 45 pairs represented, with 2–38 conversations per pair and sociability/conversation correlation `0.9552`.
-- 168 coworker conversations and 450 cross-workplace conversations.
-- Affinity range −30.27..+22.43, mean −0.59: 21 positive, 0 neutral, and 24 negative pairs.
-- Zero duplicate salaries, invalid decisions/resources, deadlocks, committed/social interruptions, active interactions at the final tick, stuck social actions, or missing core completions.
+- 619 conversations and all 45 pairs, with 172 same-workplace and 447 cross-workplace conversations; pair range 2–39, top-five concentration `25.04%`, and sociability/conversation correlation `0.9323`.
+- Conversation context: 554 while neutral, 24 while friends, and 41 while rivals. Formal bonds remained perceptible without segmenting the network.
+- Three friendships and three rivalries formed; none dissolved in this deterministic window. Final state: 39 neutral, 3 friend, 3 rival. Four agents had no formal bond.
+- Maximum per agent was two friends (Diana/agent-04 and Felipe/agent-06) and two rivals (João/agent-10). Friendship formation ages were 83,305, 91,485, and 127,550 minutes (mean 69.99 days); rivalry ages were 31,680, 36,000, and 73,225 minutes (mean 32.62 days).
+- The longest active friendship was Ana–Felipe (`agent-01:agent-06`), coworkers at Mercado Coral, at 59,840 minutes (41.56 days). The longest rivalry was Ana–João (`agent-01:agent-10`), also market coworkers, at 111,680 minutes (77.56 days). Other friends were Bruno–Diana and Diana–Felipe, both crossing workplaces; the other rivals were Diana–Hugo at Café Aurora and Felipe–João at Mercado Coral.
+- Continuous affinity ended with 18 positive and 27 negative pairs, range −27.02..+20.53, and mean −0.63. No value approached the ±100 clamp.
+- 844 completed/paid shifts and 270 purchases; hunger maximum 86.45, energy minimum 40.87, and money minimum R$ 27.00.
+- Zero critical needs, zero balances, duplicate salaries, invalid decisions/resources, deadlocks, committed/social interruptions, stuck actions, or inconsistent reservations.
 
-Compared with calibrated Milestone 3B at 100 days, Mundo V2 completed 32 fewer conversations (618 versus 650) while retaining all-pair coverage. Repeated coworkers and the expanded geography produced a deeper negative tail and more varied encounter frequency. The correlation with sociability rose from 0.9250 to 0.9552. Shifts increased from 804 to 846, purchases remained 270, maximum hunger improved from 87.67 to 86.45, minimum energy moved from 44.37 to 40.87 but remained healthy, and minimum money improved from R$ 12.00 to R$ 27.00.
+Compared with Mundo V2 at 100 days, formal bonds produced one additional conversation (619 versus 618), four additional same-workplace conversations, three fewer cross-workplace conversations, and two fewer completed shifts (844 versus 846). Purchases and all need/money extrema were unchanged. Pair coverage remained complete while top-five concentration stayed low. These differences arise from bounded partner-ranking feedback changing encounter/order decisions; no affinity outcome, personality, need, employment, or economy parameter was recalibrated.
 
-## Final validation
+No bond dissolved naturally within 100 days. This is an observed limitation, not hidden permanence: controlled tests prove both dissolution directions and the mandatory neutral intermediary. Longer or multi-seed study is needed before changing thresholds; this slice does not tune numbers merely to manufacture churn.
 
-- Backend: 104 tests pass; Ruff passes; mypy strict passes for all 16 source files.
-- Frontend: 4 deterministic presentation tests pass; ESLint, TypeScript strict, and the Vite production build pass.
-- Live HTTP reports `status=ok` and snapshot version `0.2` with 10 agents, 12 locations, five workplaces, and five professions.
-- A real WebSocket returns `world_update` with the same versioned snapshot and reconnects after a backend restart.
-- Live SQLite reports `integrity_check=ok`, zero foreign-key violations, and durable agents, events, relationships, and interactions.
-- Browser validation confirmed the expanded map, distinct new workplace identities, live clock, market/atelier/café/office/workshop employment data, staggered routines, selection, and WebSocket updates with no application console errors.
-- The browser pass found and fixed two presentation defects only: the map panel no longer stretches to the full technical-sidebar height, and the camera hint no longer intercepts clicks on residents behind it.
-- Known non-blocking warnings remain the Starlette TestClient/httpx deprecation and the Vite Phaser bundle-size warning.
+## Validation
+
+- Backend suite, Ruff, and mypy strict pass. Controlled coverage includes high affinity with insufficient history, positive/negative formation, both dissolution directions, no direct flips, bounded selection influence, repeated partner variety, legacy migration, persistence round-trip, and restart idempotency.
+- Frontend presentation tests, ESLint, TypeScript strict, and Vite production build pass. The known non-blocking Phaser chunk-size warning remains.
+- Live HTTP returns a version `0.3` snapshot; WebSocket publishes/reconnects with the same relationship fields and live clock.
+- Live SQLite reports `integrity_check=ok`, zero foreign-key violations, and durable versioned relationship state.
+- Browser validation confirms live backend/frontend synchronization, readable neutral/friend/rival badges with numeric affinity, interaction count and last interaction, categorized transition copy, restrained non-romantic symbols, stable layout, and no console errors.
+- The known Starlette TestClient/httpx deprecation warning remains non-blocking.
 
 ## Intentional boundaries and resume point
 
-- No friendship/enmity labels, romance, mood, social class, advanced economy, additional companies, groups, Director, audio, LLM, or external API was added.
-- Location schedules/opening hours beyond work shifts, finite market stock, careers, promotions, rent, and broader economic production remain future work.
-- The fixed staffing catalog is intentionally sized for ten agents; population scaling needs a separately designed allocator.
+- No romance, attraction, directional affection, mood, gossip, groups, reputation, gifts, financial transfers, confrontation, dialogue, LLM, advanced economy, or new personality trait was added.
+- `FRIEND` and `RIVAL` are persistent history interpretations, not new actions, emotions, obligations, or replacements for affinity.
+- The current criteria are validated only for seed 2026 at 30/100 days plus controlled counterfactuals. Future calibration should compare multiple seeds and longer runs before changing thresholds.
+- Future systems must consume versioned relationship snapshots and structured transition events through domain/service boundaries. Do not place downstream social behavior in FastAPI, React, Phaser, or the affinity formula.
 
-Resume from the dedicated Mundo V2 commit recorded by `git log -1`. Confirm a clean Git tree and the preserved `milestone-3b-calibrated` tag, then read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before beginning any later slice.
+Resume from the dedicated Milestone 3C commit recorded by `git log -1`. Confirm a clean Git tree and preserved calibration tags, then read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any separately scoped social milestone.

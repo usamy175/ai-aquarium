@@ -145,12 +145,16 @@ h1, h2, h3, p { margin: 0; }
 .social-heading small { color: #668991; font-size: 8px; text-transform: uppercase; letter-spacing: .08em; }
 .social-box > p { color: #668991; font-size: 8px; }
 .relationship-list { display: grid; gap: 5px; }
-.relationship-item { display: grid; grid-template-columns: 1fr 35px 63px; gap: 6px; align-items: center; font-size: 8px; }
-.relationship-item > span { color: #a9c4c4; }
+.relationship-item { display: grid; grid-template-columns: 1fr 35px 76px; gap: 6px; align-items: center; font-size: 8px; }
+.relationship-name { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: #a9c4c4; }
+.relationship-state { padding: 2px 4px; border: 1px solid rgba(135,163,168,.2); border-radius: 4px; color: #78999f; background: rgba(135,163,168,.06); font-size: 6px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.relationship-state.state-friend { border-color: rgba(105,214,178,.28); color: var(--mint); background: rgba(105,214,178,.08); }
+.relationship-state.state-rival { border-color: rgba(231,149,130,.3); color: #e79582; background: rgba(231,149,130,.08); }
 .relationship-item i { color: #87a3a8; font-family: 'DM Mono', monospace; font-style: normal; text-align: right; }
 .relationship-item i.positive, .memory-list em.positive { color: var(--mint); }
 .relationship-item i.negative, .memory-list em.negative { color: #e79582; }
-.relationship-item small { color: #668991; text-align: right; }
+.relationship-item small { display: grid; gap: 2px; color: #668991; text-align: right; }
+.relationship-item small em { color: #54777e; font-size: 6px; font-style: normal; }
 .memory-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(196,227,224,.08); }
 .memory-list > strong { grid-column: 1 / -1; color: #668991; font-size: 8px; text-transform: uppercase; letter-spacing: .07em; }
 .memory-list > span { display: flex; justify-content: space-between; gap: 5px; color: #87a3a8; font-size: 8px; }

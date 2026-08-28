@@ -509,6 +509,8 @@ export class AquariumScene extends Phaser.Scene {
       if (this.seenEventIds.has(event.id)) continue;
       this.seenEventIds.add(event.id);
       if (event.type === 'AFFINITY_CHANGED') this.showAffinityFeedback(event);
+      if (event.type === 'FRIENDSHIP_FORMED') this.showBondFeedback(event, '◆', '#2d9479');
+      if (event.type === 'RIVALRY_FORMED') this.showBondFeedback(event, '△', '#c65353');
     }
     if (this.seenEventIds.size > 300) {
       const retained = new Set(events.map((event) => event.id));
@@ -528,6 +530,20 @@ export class AquariumScene extends Phaser.Scene {
       }).setOrigin(0.5).setDepth(20);
       this.tweens.add({
         targets: feedback, y: feedback.y - 22, alpha: 0, duration: 1_400, ease: 'Sine.easeOut',
+        onComplete: () => feedback.destroy(),
+      });
+    }
+  }
+
+  private showBondFeedback(event: WorldEvent, symbol: string, color: string): void {
+    for (const agentId of event.agent_ids) {
+      const view = this.agentViews.get(agentId);
+      if (!view) continue;
+      const feedback = this.add.text(view.container.x, view.container.y - 58, symbol, {
+        color, fontFamily: 'Arial, sans-serif', fontSize: '20px', fontStyle: 'bold',
+      }).setOrigin(0.5).setDepth(21);
+      this.tweens.add({
+        targets: feedback, y: feedback.y - 26, alpha: 0, duration: 1_800, ease: 'Sine.easeOut',
         onComplete: () => feedback.destroy(),
       });
     }

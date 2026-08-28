@@ -84,7 +84,13 @@ export function visualStateForAgent(agent: VisualStateInput): AgentVisualState {
 }
 
 export function eventCategory(type: EventType): EventCategory {
-  if (type.startsWith('CONVERSATION') || type.startsWith('SOCIAL') || type === 'AFFINITY_CHANGED') {
+  if (
+    type.startsWith('CONVERSATION')
+    || type.startsWith('SOCIAL')
+    || type.startsWith('FRIENDSHIP')
+    || type.startsWith('RIVALRY')
+    || type === 'AFFINITY_CHANGED'
+  ) {
     return 'social';
   }
   if (type.includes('WORK') || type.includes('SALARY') || type.includes('FOOD_PURCHASE') || type === 'MONEY_LOW') {

@@ -15,6 +15,7 @@ from ai_aquarium.domain import (
     EventType,
     Location,
     LocationFunction,
+    RelationshipState,
     SocialInteractionPhase,
     WebSocketEnvelope,
     WorldEvent,
@@ -30,7 +31,7 @@ from ai_aquarium.events import EventFactory
 from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
-from ai_aquarium.social import SocialParameters, SocialSystem
+from ai_aquarium.social import SocialOutcome, SocialParameters, SocialSystem
 from ai_aquarium.world import (
     MAP_HEIGHT,
     MAP_WIDTH,
@@ -113,6 +114,9 @@ class SimulationEngine:
                 pair_cooldown_minutes=settings.social_pair_cooldown_minutes,
                 memory_limit=settings.social_memory_limit,
             ),
+        )
+        self.social_system.migrate_legacy_relationships(
+            self.agents, self.clock.total_minutes
         )
         social_resets = self.social_system.normalize(
             self.agents, self.clock.total_minutes
@@ -529,6 +533,10 @@ class SimulationEngine:
                 "affinity_after": outcome.affinity_after,
                 "compatibility": outcome.compatibility,
                 "significance": outcome.significance,
+                "relationship_state_before": (
+                    outcome.relationship_state_before.value
+                ),
+                "relationship_state_after": outcome.relationship_state_after.value,
             }
             self._emit(
                 EventType.CONVERSATION_FINISHED,
@@ -544,8 +552,78 @@ class SimulationEngine:
                 metadata=metadata,
                 importance=max(32, outcome.significance),
             )
+            self._emit_relationship_transition(
+                outcome,
+                first,
+                second,
+                interaction.location_id,
+            )
             self._begin_wander(first, interval_end)
             self._begin_wander(second, interval_end)
+
+    def _emit_relationship_transition(
+        self,
+        outcome: SocialOutcome,
+        first: AgentState,
+        second: AgentState,
+        location_id: str | None,
+    ) -> None:
+        transition = outcome.transition
+        if transition is None:
+            return
+        event_types = {
+            (RelationshipState.NEUTRAL, RelationshipState.FRIEND): (
+                EventType.FRIENDSHIP_FORMED
+            ),
+            (RelationshipState.FRIEND, RelationshipState.NEUTRAL): (
+                EventType.FRIENDSHIP_ENDED
+            ),
+            (RelationshipState.NEUTRAL, RelationshipState.RIVAL): (
+                EventType.RIVALRY_FORMED
+            ),
+            (RelationshipState.RIVAL, RelationshipState.NEUTRAL): (
+                EventType.RIVALRY_ENDED
+            ),
+        }
+        event_type = event_types.get(
+            (transition.previous_state, transition.current_state)
+        )
+        if event_type is None:
+            return
+        relationship = self.social_system.relationship_between(first.id, second.id)
+        relationship_age = (
+            transition.changed_at - relationship.first_interaction_at
+            if relationship.first_interaction_at is not None
+            else None
+        )
+        previous_state_duration = (
+            transition.changed_at - transition.previous_state_changed_at
+            if transition.previous_state_changed_at is not None
+            else None
+        )
+        evidence = transition.evidence
+        self._emit(
+            event_type,
+            agent_ids=[first.id, second.id],
+            location_id=location_id,
+            metadata={
+                "initiator_name": first.name,
+                "partner_name": second.name,
+                "previous_state": transition.previous_state.value,
+                "current_state": transition.current_state.value,
+                "world_timestamp": transition.changed_at,
+                "affinity": relationship.affinity,
+                "interaction_count": relationship.interaction_count,
+                "relationship_age_minutes": relationship_age,
+                "previous_state_duration_minutes": previous_state_duration,
+                "evidence_observations": evidence.observation_count,
+                "evidence_positive": evidence.positive_count,
+                "evidence_neutral": evidence.neutral_count,
+                "evidence_negative": evidence.negative_count,
+                "evidence_net_affinity_delta": evidence.net_affinity_delta,
+            },
+            importance=78,
+        )
 
     def _begin_target_action_execution(
         self, agent: AgentState, world_minutes: float

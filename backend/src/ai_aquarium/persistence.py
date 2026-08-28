@@ -26,6 +26,7 @@ from ai_aquarium.domain import (
     EventType,
     Personality,
     PersonalityTrait,
+    RelationshipState,
     SocialInteraction,
     SocialInteractionPhase,
     SocialMemory,
@@ -120,9 +121,20 @@ class SocialRelationshipRow(Base):
     interaction_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0
     )
+    state: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=RelationshipState.NEUTRAL.value
+    )
+    first_interaction_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     last_interaction_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     last_interaction_id: Mapped[str | None] = mapped_column(
         String(120), nullable=True
+    )
+    state_changed_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_state_change_interaction_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
+    relationship_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=2
     )
 
 
@@ -217,6 +229,7 @@ class WorldRepository:
         self._engine = create_engine(database_url, connect_args=connect_args)
         Base.metadata.create_all(self._engine)
         self._migrate_agent_state()
+        self._migrate_social_relationship_state()
 
     def _migrate_agent_state(self) -> None:
         """Apply additive agent-state columns to existing SQLite worlds."""
@@ -290,6 +303,33 @@ class WorldRepository:
                             f"UPDATE agents SET {assignments} WHERE id = ?",
                             (*values, agent_id),
                         )
+            connection.exec_driver_sql("PRAGMA optimize")
+
+    def _migrate_social_relationship_state(self) -> None:
+        """Add versioned formal-bond fields without rewriting legacy worlds."""
+
+        if self._engine.dialect.name != "sqlite":
+            return
+        columns = {
+            column["name"]
+            for column in inspect(self._engine).get_columns("social_relationships")
+        }
+        additions = {
+            "state": "VARCHAR(16) NOT NULL DEFAULT 'NEUTRAL'",
+            "first_interaction_at": "FLOAT",
+            "state_changed_at": "FLOAT",
+            "last_state_change_interaction_id": "VARCHAR(120)",
+            # Version 1 marks rows whose bond state still needs conservative
+            # derivation from the bounded memories already persisted.
+            "relationship_version": "INTEGER NOT NULL DEFAULT 1",
+        }
+        with self._engine.begin() as connection:
+            for name, definition in additions.items():
+                if name not in columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE social_relationships "
+                        f"ADD COLUMN {name} {definition}"
+                    )
             connection.exec_driver_sql("PRAGMA optimize")
 
     def load(self, recent_event_limit: int = 80) -> PersistedWorld | None:
@@ -488,8 +528,15 @@ class WorldRepository:
             agent_b=relationship.agent_b,
             affinity=relationship.affinity,
             interaction_count=relationship.interaction_count,
+            state=relationship.state.value,
+            first_interaction_at=relationship.first_interaction_at,
             last_interaction_at=relationship.last_interaction_at,
             last_interaction_id=relationship.last_interaction_id,
+            state_changed_at=relationship.state_changed_at,
+            last_state_change_interaction_id=(
+                relationship.last_state_change_interaction_id
+            ),
+            relationship_version=relationship.relationship_version,
         )
 
     @staticmethod
@@ -501,8 +548,13 @@ class WorldRepository:
             agent_b=row.agent_b,
             affinity=row.affinity,
             interaction_count=row.interaction_count,
+            state=RelationshipState(row.state),
+            first_interaction_at=row.first_interaction_at,
             last_interaction_at=row.last_interaction_at,
             last_interaction_id=row.last_interaction_id,
+            state_changed_at=row.state_changed_at,
+            last_state_change_interaction_id=row.last_state_change_interaction_id,
+            relationship_version=row.relationship_version,
         )
 
     @staticmethod

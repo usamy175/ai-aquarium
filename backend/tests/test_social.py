@@ -1,3 +1,4 @@
+from collections import Counter
 from itertools import combinations
 from pathlib import Path
 from statistics import mean
@@ -5,6 +6,7 @@ from statistics import mean
 import pytest
 from pydantic import ValidationError
 
+from ai_aquarium.clock import WorldClock
 from ai_aquarium.config import Settings
 from ai_aquarium.decision_engine import DecisionContext, UtilityDecisionEngine
 from ai_aquarium.domain import (
@@ -13,15 +15,19 @@ from ai_aquarium.domain import (
     AgentState,
     EventType,
     Personality,
+    RelationshipState,
     SocialInteractionPhase,
+    SocialMemory,
     SocialRelationship,
     WorldTime,
 )
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.simulation import SimulationEngine
 from ai_aquarium.social import (
+    SocialOpportunity,
     SocialParameters,
     SocialSystem,
+    pair_key,
     social_compatibility,
 )
 from ai_aquarium.world import create_agents, create_locations
@@ -85,6 +91,27 @@ def reset_for_social(agent: AgentState) -> None:
     agent.social_partner_id = None
     agent.social_interaction_id = None
     agent.social_cooldown_until = 0
+
+
+def add_pair_memories(
+    first: AgentState,
+    second: AgentState,
+    deltas: list[float],
+    *,
+    start_at: float = 10_000,
+) -> None:
+    for index, delta in enumerate(deltas):
+        timestamp = start_at + index * 60
+        for agent, other in ((first, second), (second, first)):
+            agent.social_memories.append(
+                SocialMemory(
+                    id=f"memory-{agent.id}-{int(timestamp)}-{index}",
+                    other_agent_id=other.id,
+                    world_timestamp=timestamp,
+                    affinity_delta=delta,
+                    significance=50,
+                )
+            )
 
 
 def test_relationships_are_symmetric_neutral_and_bounded() -> None:
@@ -172,7 +199,6 @@ def test_partner_selection_is_deterministic_and_uses_history_not_only_distance()
             )
         ],
     )
-
     first = system.choose_partner(
         initiator,
         [initiator, nearest, alternative],
@@ -207,7 +233,6 @@ def test_partner_selection_excludes_cooldown_and_unavailable_agents() -> None:
             )
         ],
     )
-
     assert (
         system.choose_partner(
             initiator,
@@ -217,6 +242,254 @@ def test_partner_selection_excludes_cooldown_and_unavailable_agents() -> None:
         )
         is None
     )
+
+
+def test_friendship_and_rivalry_require_sustained_history_not_affinity_alone() -> None:
+    first = make_agent("agent-a")
+    second = make_agent("agent-b")
+    relationship = SocialRelationship(
+        agent_a=first.id,
+        agent_b=second.id,
+        affinity=18,
+        interaction_count=2,
+        first_interaction_at=0,
+    )
+    system = SocialSystem(2026, relationships=[relationship])
+    add_pair_memories(first, second, [2, 2])
+
+    too_early = system.update_relationship_state(
+        relationship,
+        first,
+        second,
+        world_minutes=12_000,
+        interaction_id="interaction-2",
+    )
+
+    assert too_early is None
+    assert relationship.state == RelationshipState.NEUTRAL
+
+    relationship.interaction_count = 6
+    add_pair_memories(first, second, [1, 1, 1, 1], start_at=10_200)
+    formed = system.update_relationship_state(
+        relationship,
+        first,
+        second,
+        world_minutes=12_100,
+        interaction_id="interaction-6",
+    )
+
+    assert formed is not None
+    assert formed.current_state == RelationshipState.FRIEND
+    assert relationship.state == RelationshipState.FRIEND
+    assert system.update_relationship_state(
+        relationship,
+        first,
+        second,
+        world_minutes=12_100,
+        interaction_id="interaction-6",
+    ) is None
+
+    rival_first = make_agent("agent-c")
+    rival_second = make_agent("agent-d")
+    rival_relationship = SocialRelationship(
+        agent_a=rival_first.id,
+        agent_b=rival_second.id,
+        affinity=-18,
+        interaction_count=6,
+        first_interaction_at=0,
+    )
+    rival_system = SocialSystem(2026, relationships=[rival_relationship])
+    add_pair_memories(rival_first, rival_second, [-1, -2, -1, -2, -1, -2])
+
+    formed_rivalry = rival_system.update_relationship_state(
+        rival_relationship,
+        rival_first,
+        rival_second,
+        world_minutes=12_100,
+        interaction_id="rival-interaction-6",
+    )
+
+    assert formed_rivalry is not None
+    assert formed_rivalry.current_state == RelationshipState.RIVAL
+
+
+def test_legacy_relationship_migration_is_conservative_and_idempotent() -> None:
+    first = make_agent("agent-a")
+    second = make_agent("agent-b")
+    add_pair_memories(first, second, [1, 1, 1, 1, 1, 1], start_at=1_000)
+    legacy = SocialRelationship(
+        agent_a=first.id,
+        agent_b=second.id,
+        affinity=14,
+        interaction_count=8,
+        last_interaction_at=12_000,
+        last_interaction_id="legacy-8",
+        relationship_version=1,
+    )
+    system = SocialSystem(2026, relationships=[legacy])
+
+    system.migrate_legacy_relationships([first, second], world_minutes=12_000)
+    migrated = system.relationship_between(first.id, second.id)
+    first_result = migrated.model_copy(deep=True)
+    system.migrate_legacy_relationships([first, second], world_minutes=20_000)
+
+    assert migrated.state == RelationshipState.FRIEND
+    assert migrated.relationship_version == 2
+    assert migrated.first_interaction_at == 1_000
+    assert migrated.state_changed_at == 12_000
+    assert migrated == first_result
+
+
+def test_bonds_use_hysteresis_and_cannot_flip_directly() -> None:
+    first = make_agent("agent-a")
+    second = make_agent("agent-b")
+    relationship = SocialRelationship(
+        agent_a=first.id,
+        agent_b=second.id,
+        affinity=-12,
+        interaction_count=12,
+        state=RelationshipState.FRIEND,
+        first_interaction_at=0,
+        state_changed_at=10_000,
+    )
+    system = SocialSystem(2026, relationships=[relationship])
+    add_pair_memories(first, second, [-1, -1, -1, -1, -1, -1], start_at=12_800)
+
+    dissolved = system.update_relationship_state(
+        relationship,
+        first,
+        second,
+        world_minutes=13_200,
+        interaction_id="dissolve-friend",
+    )
+
+    assert dissolved is not None
+    assert dissolved.previous_state == RelationshipState.FRIEND
+    assert dissolved.current_state == RelationshipState.NEUTRAL
+    assert relationship.state == RelationshipState.NEUTRAL
+
+    formed_rivalry = system.update_relationship_state(
+        relationship,
+        first,
+        second,
+        world_minutes=13_260,
+        interaction_id="form-rival-later",
+    )
+
+    assert formed_rivalry is not None
+    assert formed_rivalry.previous_state == RelationshipState.NEUTRAL
+    assert formed_rivalry.current_state == RelationshipState.RIVAL
+
+    relationship.affinity = -3
+    relationship.state_changed_at = 13_260
+    first.social_memories.clear()
+    second.social_memories.clear()
+    add_pair_memories(first, second, [1, 1, 1, 1, 1, 1], start_at=16_100)
+    reconciled = system.update_relationship_state(
+        relationship,
+        first,
+        second,
+        world_minutes=16_500,
+        interaction_id="end-rivalry",
+    )
+
+    assert reconciled is not None
+    assert reconciled.current_state == RelationshipState.NEUTRAL
+
+
+def test_bond_partner_influence_is_moderate_and_never_blocks_contact() -> None:
+    initiator = make_agent("agent-a", x=0)
+    candidate = make_agent("agent-b", x=50)
+
+    def opportunity(state: RelationshipState) -> SocialOpportunity:
+        system = SocialSystem(
+            2026,
+            relationships=[
+                SocialRelationship(
+                    agent_a=initiator.id,
+                    agent_b=candidate.id,
+                    state=state,
+                    interaction_count=8,
+                    last_interaction_at=0,
+                )
+            ],
+        )
+        selected = system.choose_partner(
+            initiator,
+            [initiator, candidate],
+            world_minutes=5_000,
+            world_hour=18,
+        )
+        assert selected is not None
+        return selected
+
+    neutral = opportunity(RelationshipState.NEUTRAL)
+    friend = opportunity(RelationshipState.FRIEND)
+    rival = opportunity(RelationshipState.RIVAL)
+
+    assert friend.score > neutral.score > rival.score
+    assert 0 < friend.bond_modifier <= 0.06
+    assert -0.04 <= rival.bond_modifier < 0
+
+
+def test_friend_preference_does_not_monopolize_repeated_partner_choices() -> None:
+    initiator = make_agent("agent-a", x=0)
+    candidates = [make_agent(f"agent-{suffix}", x=0) for suffix in "bcde"]
+    system = SocialSystem(
+        2026,
+        relationships=[
+            SocialRelationship(
+                agent_a="agent-a",
+                agent_b="agent-b",
+                state=RelationshipState.FRIEND,
+                affinity=30,
+                interaction_count=8,
+                last_interaction_at=0,
+            ),
+            SocialRelationship(
+                agent_a="agent-a",
+                agent_b="agent-c",
+                interaction_count=8,
+                last_interaction_at=0,
+            ),
+            SocialRelationship(
+                agent_a="agent-a",
+                agent_b="agent-d",
+                interaction_count=8,
+                last_interaction_at=0,
+            ),
+            SocialRelationship(
+                agent_a="agent-a",
+                agent_b="agent-e",
+                state=RelationshipState.RIVAL,
+                affinity=-20,
+                interaction_count=8,
+                last_interaction_at=0,
+            ),
+        ],
+    )
+
+    choices: Counter[str] = Counter()
+    for index in range(200):
+        world_minutes = 5_000 + index * 720
+        selected = system.choose_partner(
+            initiator,
+            [initiator, *candidates],
+            world_minutes=world_minutes,
+            world_hour=18,
+        )
+        assert selected is not None
+        choices[selected.target_agent_id] += 1
+        relationship = system.relationship_between(
+            initiator.id, selected.target_agent_id
+        )
+        relationship.last_interaction_at = world_minutes
+        relationship.interaction_count += 1
+
+    assert set(choices) == {candidate.id for candidate in candidates}
+    assert max(choices, key=choices.__getitem__) == "agent-b"
+    assert choices["agent-b"] < sum(choices.values()) * 0.6
+    assert 0 < choices["agent-e"] < min(choices["agent-c"], choices["agent-d"])
 
 
 def test_sociability_changes_social_score_but_not_critical_survival() -> None:
@@ -434,3 +707,73 @@ async def test_restart_preserves_approach_conversation_and_applies_affinity_once
     await resumed.step(1)
     assert resumed.social_system.relationship_snapshots()[0].interaction_count == 1
     await resumed.stop()
+
+
+@pytest.mark.asyncio
+async def test_restart_around_friendship_transition_emits_one_event(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{(tmp_path / 'bond-restart.db').as_posix()}"
+    settings = Settings(
+        database_url=database_url,
+        save_interval_seconds=999,
+        social_general_cooldown_minutes=0,
+        social_pair_cooldown_minutes=0,
+    )
+    engine = SimulationEngine(settings, WorldRepository(database_url))
+    engine.clock = WorldClock(12_100)
+    first, second = engine.agents[:2]
+    first.x = first.target_x = 100
+    first.y = first.target_y = 100
+    second.x = second.target_x = 110
+    second.y = second.target_y = 100
+    relationship = SocialRelationship(
+        agent_a=min(first.id, second.id),
+        agent_b=max(first.id, second.id),
+        affinity=15,
+        interaction_count=5,
+        first_interaction_at=0,
+        last_interaction_at=10_000,
+        last_interaction_id="social-previous-5",
+    )
+    engine.social_system.relationships[pair_key(first.id, second.id)] = relationship
+    add_pair_memories(first, second, [1, 1, 1, 1, 1], start_at=9_000)
+    interaction = engine.social_system.reserve(
+        first,
+        second,
+        world_minutes=engine.clock.total_minutes,
+        location_id="park",
+    )
+    assert interaction is not None
+    assert engine.social_system.start_conversation(
+        interaction,
+        first,
+        second,
+        engine.clock.total_minutes,
+    )
+    await engine.stop()
+
+    before_transition = SimulationEngine(settings, WorldRepository(database_url))
+    assert before_transition.social_system.relationship_snapshots()[0].state == (
+        RelationshipState.NEUTRAL
+    )
+    completed = await before_transition.step(6)
+    friendship_events = [
+        event for event in completed.events if event.type == EventType.FRIENDSHIP_FORMED
+    ]
+    assert len(friendship_events) == 1
+    assert completed.relationships[0].state == RelationshipState.FRIEND
+    assert friendship_events[0].metadata["previous_state"] == "NEUTRAL"
+    assert friendship_events[0].metadata["current_state"] == "FRIEND"
+    assert friendship_events[0].metadata["world_timestamp"] == pytest.approx(
+        friendship_events[0].world_time.total_minutes
+    )
+    await before_transition.stop()
+
+    after_transition = SimulationEngine(settings, WorldRepository(database_url))
+    resumed = await after_transition.step(1)
+    assert resumed.relationships[0].state == RelationshipState.FRIEND
+    assert sum(
+        event.type == EventType.FRIENDSHIP_FORMED for event in resumed.events
+    ) == 1
+    await after_transition.stop()

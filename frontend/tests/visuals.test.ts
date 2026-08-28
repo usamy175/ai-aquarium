@@ -35,6 +35,8 @@ test('visual state uses authoritative action and movement state', () => {
 
 test('event categories remain presentation-only groupings', () => {
   assert.equal(eventCategory('AFFINITY_CHANGED'), 'social');
+  assert.equal(eventCategory('FRIENDSHIP_FORMED'), 'social');
+  assert.equal(eventCategory('RIVALRY_ENDED'), 'social');
   assert.equal(eventCategory('SALARY_RECEIVED'), 'economy');
   assert.equal(eventCategory('HUNGER_HIGH'), 'needs');
   assert.equal(eventCategory('AGENT_MOVED'), 'movement');

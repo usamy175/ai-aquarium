@@ -25,6 +25,7 @@ export type ActionType = 'WANDER' | 'WORK' | 'BUY_FOOD' | 'EAT' | 'REST' | 'SLEE
 export type ActionStatus = 'MOVING_TO_TARGET' | 'WAITING_TO_START' | 'IN_PROGRESS';
 export type SocialInteractionPhase = 'APPROACHING' | 'CONVERSING';
 export type SocialMemoryType = 'CONVERSATION';
+export type RelationshipState = 'NEUTRAL' | 'FRIEND' | 'RIVAL';
 export type PersonalityTrait =
   | 'sociability'
   | 'ambition'
@@ -84,8 +85,13 @@ export interface SocialRelationship {
   agent_b: string;
   affinity: number;
   interaction_count: number;
+  state: RelationshipState;
+  first_interaction_at: number | null;
   last_interaction_at: number | null;
   last_interaction_id: string | null;
+  state_changed_at: number | null;
+  last_state_change_interaction_id: string | null;
+  relationship_version: number;
 }
 
 export interface SocialInteraction {
@@ -194,7 +200,11 @@ export type EventType =
   | 'SOCIAL_APPROACH_STARTED'
   | 'CONVERSATION_STARTED'
   | 'CONVERSATION_FINISHED'
-  | 'AFFINITY_CHANGED';
+  | 'AFFINITY_CHANGED'
+  | 'FRIENDSHIP_FORMED'
+  | 'FRIENDSHIP_ENDED'
+  | 'RIVALRY_FORMED'
+  | 'RIVALRY_ENDED';
 
 export interface WorldEvent {
   id: string;

@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Mundo V2: a larger deterministic town with five workplaces and professions built over the calibrated Milestone 3B social foundation.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 3C: emergent, persistent friendship and rivalry built over the calibrated symmetric affinity and memory foundation.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -14,7 +14,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/needs.py`: pure hunger/energy progression and threshold detection.
 - `backend/src/ai_aquarium/decision_engine.py`: pure Utility AI candidates, considerations, normalized scoring, and deterministic selection.
 - `backend/src/ai_aquarium/personality.py`: seeded personality generation and bounded score modifiers; no action effects.
-- `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, and bounded memories.
+- `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, bounded memories, and formal bond transitions.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
 - `backend/src/ai_aquarium/employment.py`: versioned deterministic job assignment, work-window schedule math, legacy migration, and idempotent daily salary payment.
@@ -90,8 +90,12 @@ cd frontend; npm run dev
 20. Social interactions are bilateral reservations owned by `SocialSystem`. Both agents share one interaction ID and phase; never reserve one participant twice.
 21. Affinity is one symmetric pair record keyed by sorted agent IDs and clamped to −100..100. Do not create directional duplicates.
 22. Social memories are typed, bounded per agent, and persisted atomically with agents, relationships, interactions, and events.
-23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Formal friendship, enmity, romance, mood, gossip, groups, and social obligations remain out of scope.
+23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Romance, mood, gossip, groups, reputation, gifts, and social obligations remain out of scope.
 24. Personality compatibility is centered against the fixed expected-pair baseline before affecting affinity. Preserve that neutral meaning and deterministic pair ordering; memories and cooldowns must not become implicit outcome modifiers.
 25. Location behavior is selected from structured `LocationFunction` capabilities. Do not infer food retail or employment behavior from display names or visual categories.
 26. Mundo V2 employment is deterministic from the world seed and stable agent IDs, independent of personality and input order. Preserve the fixed staffing mix unless a later scoped calibration explicitly changes it.
 27. Legacy employment migration must finish an active persisted `WORK` action under its original contract before adopting the current employment version. Never change workplace, schedule, or salary mid-shift.
+28. Formal relationship state is symmetric and derived only from continuous affinity, accumulated interactions, simulated relationship age, and bounded recent memories. Keep criteria centralized in `SocialParameters`/`SocialSystem`.
+29. Bond transitions use hysteresis and completed-interaction idempotency. Never transition directly between `FRIEND` and `RIVAL`; each direction must pass through `NEUTRAL` on separate completed conversations.
+30. Friendship and rivalry may modify partner ranking only by bounded amounts. Preserve pair cooldown, novelty, recency, third-party opportunity, and rival re-contact; formal state must not mutate affinity outcomes or override survival/work availability.
+31. Persist formal bond fields additively and emit transition events only on real state changes. Future social systems must consume relationship snapshots/events through domain boundaries rather than insert rules into transport or rendering code.

@@ -73,6 +73,12 @@ class SocialMemoryType(StrEnum):
     CONVERSATION = "CONVERSATION"
 
 
+class RelationshipState(StrEnum):
+    NEUTRAL = "NEUTRAL"
+    FRIEND = "FRIEND"
+    RIVAL = "RIVAL"
+
+
 class EventType(StrEnum):
     WORLD_STARTED = "WORLD_STARTED"
     WORLD_RESUMED = "WORLD_RESUMED"
@@ -101,6 +107,10 @@ class EventType(StrEnum):
     CONVERSATION_STARTED = "CONVERSATION_STARTED"
     CONVERSATION_FINISHED = "CONVERSATION_FINISHED"
     AFFINITY_CHANGED = "AFFINITY_CHANGED"
+    FRIENDSHIP_FORMED = "FRIENDSHIP_FORMED"
+    FRIENDSHIP_ENDED = "FRIENDSHIP_ENDED"
+    RIVALRY_FORMED = "RIVALRY_FORMED"
+    RIVALRY_ENDED = "RIVALRY_ENDED"
 
 
 class WorldTime(BaseModel):
@@ -161,8 +171,13 @@ class SocialRelationship(BaseModel):
     agent_b: str
     affinity: float = Field(default=0.0, ge=-100, le=100)
     interaction_count: int = Field(default=0, ge=0)
+    state: RelationshipState = RelationshipState.NEUTRAL
+    first_interaction_at: float | None = Field(default=None, ge=0)
     last_interaction_at: float | None = Field(default=None, ge=0)
     last_interaction_id: str | None = None
+    state_changed_at: float | None = Field(default=None, ge=0)
+    last_state_change_interaction_id: str | None = None
+    relationship_version: int = Field(default=2, ge=1)
 
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
@@ -336,7 +351,7 @@ class WorldEvent(BaseModel):
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.2"
+    version: str = "0.3"
     seed: int
     time: WorldTime
     map_width: int
