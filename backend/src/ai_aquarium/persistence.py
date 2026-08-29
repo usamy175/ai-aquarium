@@ -69,6 +69,10 @@ class AgentRow(Base):
     journey_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     hunger: Mapped[float] = mapped_column(Float, nullable=False, default=20.0)
     energy: Mapped[float] = mapped_column(Float, nullable=False, default=80.0)
+    mood: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    mood_baseline: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    mood_updated_at: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    mood_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     money_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=7_200)
     food_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sociability: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
@@ -240,6 +244,10 @@ class WorldRepository:
         additions = {
             "hunger": "FLOAT NOT NULL DEFAULT 20.0",
             "energy": "FLOAT NOT NULL DEFAULT 80.0",
+            "mood": "FLOAT NOT NULL DEFAULT 0.0",
+            "mood_baseline": "FLOAT NOT NULL DEFAULT 0.0",
+            "mood_updated_at": "FLOAT NOT NULL DEFAULT 0.0",
+            "mood_version": "INTEGER NOT NULL DEFAULT 1",
             "money_cents": (
                 f"INTEGER NOT NULL DEFAULT {self._initial_money_cents}"
             ),
@@ -446,6 +454,10 @@ class WorldRepository:
         row.journey_index = agent.journey_index
         row.hunger = agent.hunger
         row.energy = agent.energy
+        row.mood = agent.mood
+        row.mood_baseline = agent.mood_baseline
+        row.mood_updated_at = agent.mood_updated_at
+        row.mood_version = agent.mood_version
         row.money_cents = agent.money_cents
         row.food_units = agent.food_units
         row.sociability = agent.personality.sociability
@@ -490,6 +502,10 @@ class WorldRepository:
             journey_index=row.journey_index,
             hunger=row.hunger,
             energy=row.energy,
+            mood=row.mood,
+            mood_baseline=row.mood_baseline,
+            mood_updated_at=row.mood_updated_at,
+            mood_version=row.mood_version,
             money_cents=row.money_cents,
             food_units=row.food_units,
             personality=Personality(

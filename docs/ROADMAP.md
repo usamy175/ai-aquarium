@@ -38,7 +38,8 @@ Status: complete. Needs, recovery actions, food resources, deterministic employm
 - [x] Expose typed candidate scores, considerations, chosen action, and unavailable reasons as transient snapshot observability.
 - [x] Add a Portuguese selected-agent debug panel for the latest Utility AI evaluation.
 - [x] Preserve timed-action commitment and validate determinism, impossible-action exclusion, restart consistency, and 30/100-day stability.
-- [ ] Add mood and sociability decay/recovery.
+- [x] Add persistent temporary mood with simulated-time recovery and explainable bounded Utility AI influence.
+- [ ] Add any separate sociability need/decay only in a future explicitly scoped slice.
 - Add opening hours and richer routine constraints.
 - [ ] Add visit actions and optionally reconsider initial balances after further balancing.
 - Add economic and need-related event types.
@@ -60,11 +61,14 @@ Exit criterion: agents can sustain a simple multi-day routine and make explainab
 - [x] Add hysteresis, mandatory neutral intermediary state, limited friend preference, limited rival avoidance, and preserve partner novelty/cooldowns so bonds remain evolvable without monopolizing encounters.
 - [x] Expose formal state, affinity, interaction count, last interaction, readable transition events, and restrained non-romantic feedback in the existing Visual Pass V1 interface.
 - [x] Validate formation/non-formation counterfactuals, bond dissolution, legacy migration, restart before/after transition, persistence, HTTP/WebSocket synchronization, SQLite integrity, and deterministic 30/100-day stability.
-- [ ] Add mood and sociability decay/recovery in a separately scoped slice.
+- [x] Milestone 3D: add persistent temporary emotional valence, meaningful structured stimuli, gradual simulated-time recovery, bounded Utility AI/social influence, migration-safe persistence, and selected-agent observability.
+- [x] Preserve all Milestone 3C bond thresholds, hysteresis, idempotency, partner variety, work/survival authority, and deterministic execution.
+- [x] Validate bounds, recovery, causes, persistence/restart, HTTP/WebSocket synchronization, controlled behavioral influence, frontend presentation, and deterministic 30/100-day stability.
+- [ ] Add any separate sociability decay/recovery only in a future explicitly scoped slice.
 
 Exit criterion: the same situation produces character-dependent social choices and relationship changes.
 
-Milestone 3C was completed on 2026-08-28. It intentionally adds no mood, romance, directional relationships, gossip, group behavior, reputation, social obligations, or new economy behavior; see [CHECKPOINT.md](CHECKPOINT.md).
+Milestone 3D was completed on 2026-08-28. It adds only one continuous mood dimension and intentionally adds no romance, attraction, jealousy, directional affection, gossip, groups, reputation, confrontation, dialogue, money transfer, new action, or advanced economy; see [CHECKPOINT.md](CHECKPOINT.md).
 
 ## Visual Pass V1 — Presentation
 

@@ -5,6 +5,8 @@ import {
   appearanceForAgent,
   eventCategory,
   locationVisualStyle,
+  moodLabel,
+  moodTendency,
   stableVisualHash,
   visualStateForAgent,
 } from '../src/aquarium/visuals.ts';
@@ -41,6 +43,18 @@ test('event categories remain presentation-only groupings', () => {
   assert.equal(eventCategory('HUNGER_HIGH'), 'needs');
   assert.equal(eventCategory('AGENT_MOVED'), 'movement');
   assert.equal(eventCategory('WORLD_STARTED'), 'world');
+  assert.equal(eventCategory('MOOD_CHANGED'), 'mood');
+});
+
+test('mood presentation uses bounded readable bands and recovery direction', () => {
+  assert.equal(moodLabel(80), 'Muito bem');
+  assert.equal(moodLabel(25), 'Bem');
+  assert.equal(moodLabel(0), 'Neutro');
+  assert.equal(moodLabel(-25), 'Mal');
+  assert.equal(moodLabel(-80), 'Muito mal');
+  assert.equal(moodTendency(30), '↓ voltando ao neutro');
+  assert.equal(moodTendency(-30), '↑ voltando ao neutro');
+  assert.equal(moodTendency(0), 'estável');
 });
 
 test('world v2 workplaces keep distinct structured visual identities', () => {

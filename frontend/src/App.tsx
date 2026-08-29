@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 
 import { AquariumCanvas } from './aquarium/AquariumCanvas';
-import { appearanceForAgent, eventCategory, type EventCategory } from './aquarium/visuals';
+import {
+  appearanceForAgent,
+  eventCategory,
+  moodLabel,
+  moodTendency,
+  type EventCategory,
+} from './aquarium/visuals';
 import type {
   AgentState,
   ConnectionStatus,
@@ -83,6 +89,7 @@ const eventCategoryLabels: Record<EventCategory, string> = {
   needs: 'Necessidade',
   economy: 'Rotina',
   social: 'Social',
+  mood: 'Humor',
 };
 
 const locationCategoryLabels: Record<LocationCategory, string> = {
@@ -187,7 +194,42 @@ function describeEvent(event: WorldEvent): string {
       return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} desenvolveram uma rivalidade`;
     case 'RIVALRY_ENDED':
       return `A rivalidade entre ${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} perdeu força`;
+    case 'MOOD_CHANGED': {
+      const improved = Number(event.metadata.applied_delta ?? 0) > 0;
+      const causes: Record<string, string> = {
+        CONVERSATION_POSITIVE: 'depois de uma boa conversa',
+        CONVERSATION_NEGATIVE: 'depois de uma conversa difícil',
+        FRIENDSHIP_FORMED: 'com uma nova amizade',
+        FRIENDSHIP_ENDED: 'com o fim de uma amizade',
+        RIVALRY_FORMED: 'com uma nova rivalidade',
+        RIVALRY_ENDED: 'com o alívio de uma rivalidade',
+        HUNGER_HIGH: 'por causa da fome',
+        ENERGY_LOW: 'por causa do cansaço',
+        MONEY_LOW: 'por estar com pouco dinheiro',
+      };
+      const cause = causes[String(event.metadata.cause)] ?? 'após um acontecimento marcante';
+      return `${agentName} ficou ${improved ? 'mais animado' : 'mais abatido'} ${cause}`;
+    }
   }
+}
+
+function MoodPanel({ agent }: { agent: AgentState }) {
+  const position = (agent.mood + 100) / 2;
+  const magnitude = Math.abs(agent.mood) / 2;
+  const start = agent.mood < 0 ? position : 50;
+  return (
+    <div className="mood-box" aria-label="Humor do morador">
+      <div className="mood-heading">
+        <span>Humor</span>
+        <strong>{moodLabel(agent.mood)} · {Math.round(agent.mood)}</strong>
+      </div>
+      <div className="mood-track" role="meter" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.round(agent.mood)}>
+        <i className={agent.mood >= 0 ? 'positive' : 'negative'} style={{ left: `${start}%`, width: `${magnitude}%` }} />
+        <b style={{ left: `${position}%` }} />
+      </div>
+      <small>{moodTendency(agent.mood, agent.mood_baseline)}</small>
+    </div>
+  );
 }
 
 function NeedMeter({
@@ -302,7 +344,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo V2 · vínculos sociais 3C · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -374,6 +416,7 @@ export default function App() {
                     }
                   />
                 </div>
+                <MoodPanel agent={selectedAgent} />
                 <div className="resource-row" aria-label="Recursos do morador">
                   <span>Dinheiro <strong>{formatMoney(selectedAgent.money_cents)}</strong></span>
                   <span>Comida <strong>{selectedAgent.food_units} {selectedAgent.food_units === 1 ? 'unidade' : 'unidades'}</strong></span>
@@ -469,6 +512,8 @@ export default function App() {
                           const personalityAdjustment = candidate.personality_adjustment ?? 0;
                           const personalityModifiers = candidate.personality_modifiers ?? [];
                           const personalityScale = candidate.personality_scale ?? 1;
+                          const moodAdjustment = candidate.mood_adjustment ?? 0;
+                          const moodScale = candidate.mood_scale ?? 1;
                           return (
                             <article
                               className={`decision-item${chosen ? ' chosen' : ''}${candidate.available ? '' : ' unavailable'}`}
@@ -493,6 +538,9 @@ export default function App() {
                                   <span className={personalityAdjustment >= 0 ? 'positive' : 'negative'}>
                                     Personalidade {formatSignedPercent(personalityAdjustment)}
                                   </span>
+                                  <span className={moodAdjustment >= 0 ? 'positive' : 'negative'}>
+                                    Humor {formatSignedPercent(moodAdjustment)}
+                                  </span>
                                   <strong>Final {Math.round(candidate.score * 100)}%</strong>
                                 </div>
                               )}
@@ -508,6 +556,11 @@ export default function App() {
                               {candidate.available && personalityScale < 1 && (
                                 <small className="survival-note">
                                   Influência reduzida pelas necessidades urgentes ({Math.round(personalityScale * 100)}%)
+                                </small>
+                              )}
+                              {candidate.available && moodAdjustment !== 0 && moodScale < 1 && (
+                                <small className="survival-note">
+                                  Efeito do humor reduzido pelas necessidades urgentes ({Math.round(moodScale * 100)}%)
                                 </small>
                               )}
                               <small>

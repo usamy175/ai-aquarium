@@ -18,6 +18,8 @@ def test_repository_round_trip(tmp_path: Path) -> None:
     agents = create_agents(42, locations)
     agents[0].money_cents = 4_321
     agents[0].food_units = 2
+    agents[0].mood = -36.5
+    agents[0].mood_updated_at = 300
     agents[0].profession = "Artesão"
     agents[0].salary_cents = 1_500
     agents[0].last_paid_work_day = 3
@@ -161,6 +163,10 @@ def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
     assert {
         "hunger",
         "energy",
+        "mood",
+        "mood_baseline",
+        "mood_updated_at",
+        "mood_version",
         "money_cents",
         "food_units",
         "profession",

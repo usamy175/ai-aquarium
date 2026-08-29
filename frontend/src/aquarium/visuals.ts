@@ -31,7 +31,7 @@ export interface VisualStateInput {
   target_y: number;
 }
 
-export type EventCategory = 'world' | 'movement' | 'needs' | 'economy' | 'social';
+export type EventCategory = 'world' | 'movement' | 'needs' | 'economy' | 'social' | 'mood';
 export type LocationVisualStyle =
   | 'home'
   | 'atelier'
@@ -84,6 +84,7 @@ export function visualStateForAgent(agent: VisualStateInput): AgentVisualState {
 }
 
 export function eventCategory(type: EventType): EventCategory {
+  if (type === 'MOOD_CHANGED') return 'mood';
   if (
     type.startsWith('CONVERSATION')
     || type.startsWith('SOCIAL')
@@ -101,6 +102,19 @@ export function eventCategory(type: EventType): EventCategory {
   }
   if (type === 'DESTINATION_CHOSEN' || type === 'AGENT_MOVED') return 'movement';
   return 'world';
+}
+
+export function moodLabel(value: number): string {
+  if (value >= 60) return 'Muito bem';
+  if (value >= 20) return 'Bem';
+  if (value > -20) return 'Neutro';
+  if (value > -60) return 'Mal';
+  return 'Muito mal';
+}
+
+export function moodTendency(value: number, baseline = 0): string {
+  if (Math.abs(value - baseline) < 1) return 'estável';
+  return value > baseline ? '↓ voltando ao neutro' : '↑ voltando ao neutro';
 }
 
 export function locationVisualStyle(

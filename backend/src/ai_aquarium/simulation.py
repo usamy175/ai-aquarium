@@ -28,6 +28,14 @@ from ai_aquarium.employment import (
     migrate_employment,
 )
 from ai_aquarium.events import EventFactory
+from ai_aquarium.mood import (
+    MoodCause,
+    MoodParameters,
+    advance_mood,
+    apply_mood_stimulus,
+    conversation_mood_stimulus,
+    stimulus_for_event,
+)
 from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
@@ -68,6 +76,7 @@ class SimulationEngine:
             self.resource_service, self.employment_service
         )
         self.decision_engine = UtilityDecisionEngine()
+        self.mood_parameters = MoodParameters()
         persisted = repository.load(settings.recent_event_limit)
         if persisted is None:
             self.seed = settings.seed
@@ -213,6 +222,7 @@ class SimulationEngine:
             self.clock.advance(real_seconds, self.settings.minutes_per_real_second)
             interval_end = self.clock.total_minutes
             for agent in self.agents:
+                advance_mood(agent, interval_end, self.mood_parameters)
                 alerts = advance_agent_needs(
                     agent,
                     simulated_minutes,
@@ -532,6 +542,7 @@ class SimulationEngine:
                 "affinity_delta": outcome.affinity_delta,
                 "affinity_after": outcome.affinity_after,
                 "compatibility": outcome.compatibility,
+                "mood_component": outcome.mood_component,
                 "significance": outcome.significance,
                 "relationship_state_before": (
                     outcome.relationship_state_before.value
@@ -552,6 +563,26 @@ class SimulationEngine:
                 metadata=metadata,
                 importance=max(32, outcome.significance),
             )
+            conversation_stimulus = conversation_mood_stimulus(
+                outcome.affinity_delta,
+                self.mood_parameters,
+            )
+            if conversation_stimulus is not None:
+                cause, delta = conversation_stimulus
+                self._apply_mood_change(
+                    first,
+                    delta=delta,
+                    cause=cause,
+                    source_event_type=EventType.CONVERSATION_FINISHED,
+                    related_agent=second,
+                )
+                self._apply_mood_change(
+                    second,
+                    delta=delta,
+                    cause=cause,
+                    source_event_type=EventType.CONVERSATION_FINISHED,
+                    related_agent=first,
+                )
             self._emit_relationship_transition(
                 outcome,
                 first,
@@ -624,6 +655,23 @@ class SimulationEngine:
             },
             importance=78,
         )
+        stimulus = stimulus_for_event(event_type, self.mood_parameters)
+        if stimulus is not None:
+            cause, delta = stimulus
+            self._apply_mood_change(
+                first,
+                delta=delta,
+                cause=cause,
+                source_event_type=event_type,
+                related_agent=second,
+            )
+            self._apply_mood_change(
+                second,
+                delta=delta,
+                cause=cause,
+                source_event_type=event_type,
+                related_agent=first,
+            )
 
     def _begin_target_action_execution(
         self, agent: AgentState, world_minutes: float
@@ -773,6 +821,18 @@ class SimulationEngine:
                 metadata=action_event.metadata,
                 importance=action_event.importance,
             )
+            stimulus = stimulus_for_event(
+                action_event.event_type,
+                self.mood_parameters,
+            )
+            if stimulus is not None:
+                cause, delta = stimulus
+                self._apply_mood_change(
+                    agent,
+                    delta=delta,
+                    cause=cause,
+                    source_event_type=action_event.event_type,
+                )
 
     def _location_at(self, agent: AgentState) -> Location | None:
         return self._location_containing_point(agent.x, agent.y)
@@ -814,6 +874,58 @@ class SimulationEngine:
                 "threshold": alert.threshold,
             },
             importance=45,
+        )
+        stimulus = stimulus_for_event(alert.event_type, self.mood_parameters)
+        if stimulus is not None:
+            cause, delta = stimulus
+            self._apply_mood_change(
+                agent,
+                delta=delta,
+                cause=cause,
+                source_event_type=alert.event_type,
+            )
+
+    def _apply_mood_change(
+        self,
+        agent: AgentState,
+        *,
+        delta: float,
+        cause: MoodCause,
+        source_event_type: EventType,
+        related_agent: AgentState | None = None,
+    ) -> None:
+        change = apply_mood_stimulus(
+            agent,
+            delta=delta,
+            cause=cause,
+            source_event_type=source_event_type,
+            world_minutes=self.clock.total_minutes,
+            parameters=self.mood_parameters,
+        )
+        if abs(change.applied_delta) < self.mood_parameters.event_minimum_change:
+            return
+        metadata: dict[str, str | int | float | bool | None] = {
+            "agent_id": agent.id,
+            "agent_name": agent.name,
+            "previous_mood": round(change.previous_mood, 2),
+            "requested_delta": round(change.requested_delta, 2),
+            "applied_delta": round(change.applied_delta, 2),
+            "current_mood": round(change.current_mood, 2),
+            "cause": change.cause.value,
+            "source_event_type": change.source_event_type.value,
+            "world_timestamp": change.world_timestamp,
+        }
+        agent_ids = [agent.id]
+        if related_agent is not None:
+            agent_ids.append(related_agent.id)
+            metadata["related_agent_id"] = related_agent.id
+            metadata["related_agent_name"] = related_agent.name
+        self._emit(
+            EventType.MOOD_CHANGED,
+            agent_ids=agent_ids,
+            location_id=agent.destination_id,
+            metadata=metadata,
+            importance=min(80, round(35 + abs(change.applied_delta) * 3)),
         )
 
     async def _run(self) -> None:

@@ -27,6 +27,10 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         action_fields = {
             "hunger",
             "energy",
+            "mood",
+            "mood_baseline",
+            "mood_updated_at",
+            "mood_version",
             "money_cents",
             "food_units",
             "profession",
@@ -70,6 +74,8 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
             "personality_modifiers",
             "personality_adjustment",
             "personality_scale",
+            "mood_adjustment",
+            "mood_scale",
             "target_agent_id",
         }.issubset(candidate)
         assert {"relationships", "active_social_interactions"}.issubset(world.json())

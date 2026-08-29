@@ -111,6 +111,7 @@ class EventType(StrEnum):
     FRIENDSHIP_ENDED = "FRIENDSHIP_ENDED"
     RIVALRY_FORMED = "RIVALRY_FORMED"
     RIVALRY_ENDED = "RIVALRY_ENDED"
+    MOOD_CHANGED = "MOOD_CHANGED"
 
 
 class WorldTime(BaseModel):
@@ -236,6 +237,8 @@ class ActionDecisionEvaluation(BaseModel):
     personality_modifiers: list[PersonalityModifier] = Field(default_factory=list)
     personality_adjustment: float = Field(default=0.0, ge=-0.25, le=0.25)
     personality_scale: float = Field(default=0.0, ge=0, le=1)
+    mood_adjustment: float = Field(default=0.0, ge=-0.1, le=0.1)
+    mood_scale: float = Field(default=0.0, ge=0, le=1)
     target_agent_id: str | None = None
     unavailable_reason: DecisionUnavailableReason | None = None
 
@@ -251,7 +254,13 @@ class ActionDecisionEvaluation(BaseModel):
             modifier_total = sum(item.effect for item in self.personality_modifiers)
             if abs(modifier_total - self.personality_adjustment) > 1e-9:
                 raise ValueError("personality modifier effects must match adjustment")
-            expected = max(0.0, min(1.0, self.base_score + modifier_total))
+            expected = max(
+                0.0,
+                min(
+                    1.0,
+                    self.base_score + modifier_total + self.mood_adjustment,
+                ),
+            )
             if abs(expected - self.score) > 1e-9:
                 raise ValueError("final score must equal clamped base plus modifiers")
         elif (
@@ -261,6 +270,8 @@ class ActionDecisionEvaluation(BaseModel):
             or self.personality_modifiers
             or self.personality_adjustment != 0
             or self.personality_scale != 0
+            or self.mood_adjustment != 0
+            or self.mood_scale != 0
         ):
             raise ValueError("unavailable decisions require only an unavailable reason")
         return self
@@ -304,6 +315,10 @@ class AgentState(BaseModel):
     journey_index: int = Field(default=0, ge=0)
     hunger: float = Field(default=20.0, ge=0, le=100)
     energy: float = Field(default=80.0, ge=0, le=100)
+    mood: float = Field(default=0.0, ge=-100, le=100)
+    mood_baseline: float = Field(default=0.0, ge=-100, le=100)
+    mood_updated_at: float = Field(default=0.0, ge=0)
+    mood_version: int = Field(default=1, ge=1)
     money_cents: MoneyCents = 7_200
     food_units: int = Field(default=0, ge=0)
     personality: Personality = Field(default_factory=Personality)
@@ -351,7 +366,7 @@ class WorldEvent(BaseModel):
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.3"
+    version: str = "0.4"
     seed: int
     time: WorldTime
     map_width: int

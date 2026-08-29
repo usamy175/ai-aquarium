@@ -10,6 +10,7 @@ from ai_aquarium.domain import (
     DecisionUnavailableReason,
     WorldTime,
 )
+from ai_aquarium.mood_influence import MoodInfluence
 from ai_aquarium.personality import PersonalityInfluence
 
 
@@ -353,6 +354,7 @@ class UtilityDecisionEngine:
     def __init__(self, parameters: UtilityParameters | None = None) -> None:
         self.parameters = parameters or UtilityParameters()
         self.personality_influence = PersonalityInfluence()
+        self.mood_influence = MoodInfluence()
         self.candidates: tuple[UtilityCandidate, ...] = (
             SleepCandidate(),
             EatCandidate(),
@@ -370,13 +372,14 @@ class UtilityDecisionEngine:
             candidate.evaluate(agent, context, self.parameters)
             for candidate in self.candidates
         ]
-        evaluations = self.personality_influence.apply(
+        personality_evaluations = self.personality_influence.apply(
             agent,
             base_evaluations,
             decision_seed=context.decision_seed,
             total_minutes=context.world_time.total_minutes,
             work_available=context.work_available,
         )
+        evaluations = self.mood_influence.apply(agent, personality_evaluations)
         available = [evaluation for evaluation in evaluations if evaluation.available]
         if not available:
             raise RuntimeError("Utility AI has no available action candidate")

@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 3C: emergent, persistent friendship and rivalry built over the calibrated symmetric affinity and memory foundation.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 3D: persistent temporary emotional valence layered conservatively over the calibrated Milestone 3C social foundation.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -12,6 +12,8 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/clock.py`: simulation time; no wall-clock business rules.
 - `backend/src/ai_aquarium/events.py`: structured event creation.
 - `backend/src/ai_aquarium/needs.py`: pure hunger/energy progression and threshold detection.
+- `backend/src/ai_aquarium/mood.py`: pure mood recovery, bounded stimuli, causes, and centralized parameters.
+- `backend/src/ai_aquarium/mood_influence.py`: bounded, survival-scaled mood adjustments to existing Utility AI scores.
 - `backend/src/ai_aquarium/decision_engine.py`: pure Utility AI candidates, considerations, normalized scoring, and deterministic selection.
 - `backend/src/ai_aquarium/personality.py`: seeded personality generation and bounded score modifiers; no action effects.
 - `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, bounded memories, and formal bond transitions.
@@ -90,7 +92,7 @@ cd frontend; npm run dev
 20. Social interactions are bilateral reservations owned by `SocialSystem`. Both agents share one interaction ID and phase; never reserve one participant twice.
 21. Affinity is one symmetric pair record keyed by sorted agent IDs and clamped to −100..100. Do not create directional duplicates.
 22. Social memories are typed, bounded per agent, and persisted atomically with agents, relationships, interactions, and events.
-23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Romance, mood, gossip, groups, reputation, gifts, and social obligations remain out of scope.
+23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Romance, gossip, groups, reputation, gifts, and social obligations remain out of scope.
 24. Personality compatibility is centered against the fixed expected-pair baseline before affecting affinity. Preserve that neutral meaning and deterministic pair ordering; memories and cooldowns must not become implicit outcome modifiers.
 25. Location behavior is selected from structured `LocationFunction` capabilities. Do not infer food retail or employment behavior from display names or visual categories.
 26. Mundo V2 employment is deterministic from the world seed and stable agent IDs, independent of personality and input order. Preserve the fixed staffing mix unless a later scoped calibration explicitly changes it.
@@ -99,3 +101,8 @@ cd frontend; npm run dev
 29. Bond transitions use hysteresis and completed-interaction idempotency. Never transition directly between `FRIEND` and `RIVAL`; each direction must pass through `NEUTRAL` on separate completed conversations.
 30. Friendship and rivalry may modify partner ranking only by bounded amounts. Preserve pair cooldown, novelty, recency, third-party opportunity, and rival re-contact; formal state must not mutate affinity outcomes or override survival/work availability.
 31. Persist formal bond fields additively and emit transition events only on real state changes. Future social systems must consume relationship snapshots/events through domain boundaries rather than insert rules into transport or rendering code.
+32. Mood is one persistent valence from −100 to +100 with a neutral baseline. Advance its exponential recovery only from simulated minutes; never wall-clock time or frame count.
+33. Apply mood stimuli only for centralized meaningful causes. Passive recovery belongs in snapshots and must not emit `MOOD_CHANGED`; explicit significant stimuli may emit one structured event per affected agent.
+34. Mood adjusts scores only after base Utility AI and personality, remains separately explainable, and uses the same survival suppression boundary. It never changes availability, work commitments, action effects, or economic mutations.
+35. Shared conversation mood may alter affinity only through the bounded component in `social.py`. Keep it small relative to compatibility/noise and do not let the resulting mood stimulus feed back into the conversation that produced it.
+36. Existing worlds migrate to neutral mood without resetting affinity, memories, bonds, employment, resources, actions, or event history. Persist mood value, baseline, simulated-time timestamp, and schema version atomically with the agent.

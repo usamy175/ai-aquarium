@@ -90,6 +90,7 @@ class SocialOutcome:
     affinity_delta: float
     affinity_after: float
     compatibility: float
+    mood_component: float
     significance: int
     relationship_state_before: RelationshipState
     relationship_state_after: RelationshipState
@@ -405,6 +406,7 @@ class SocialSystem:
                 affinity_delta=0.0,
                 affinity_after=relationship.affinity,
                 compatibility=round(social_compatibility(first, second), 4),
+                mood_component=0.0,
                 significance=0,
                 relationship_state_before=relationship.state,
                 relationship_state_after=relationship.state,
@@ -413,11 +415,13 @@ class SocialSystem:
         relationship_state_before = relationship.state
         affinity_before = relationship.affinity
         compatibility = social_compatibility(first, second)
+        mood_component = self._mood_component(first, second)
         delta = self._affinity_delta(
             first,
             second,
             interaction,
             compatibility=compatibility,
+            mood_component=mood_component,
             previous_affinity=affinity_before,
             interaction_count=relationship.interaction_count,
         )
@@ -471,6 +475,7 @@ class SocialSystem:
             affinity_delta=actual_delta,
             affinity_after=relationship.affinity,
             compatibility=round(compatibility, 4),
+            mood_component=mood_component,
             significance=significance,
             relationship_state_before=relationship_state_before,
             relationship_state_after=relationship.state,
@@ -753,6 +758,7 @@ class SocialSystem:
         interaction: SocialInteraction,
         *,
         compatibility: float,
+        mood_component: float,
         previous_affinity: float,
         interaction_count: int,
     ) -> float:
@@ -772,6 +778,7 @@ class SocialSystem:
         ) * 2.0
         raw_delta = (
             compatibility * 2.0
+            + mood_component
             + generosity_tone * 0.5
             + sociability_tone * 0.3
             + prior_tone * 0.4
@@ -783,6 +790,13 @@ class SocialSystem:
             self.parameters.affinity_delta_limit,
         )
         return 0.0 if abs(bounded) < 0.35 else round(bounded, 2)
+
+    @staticmethod
+    def _mood_component(first: AgentState, second: AgentState) -> float:
+        """Keep shared emotional tone small relative to personality and noise."""
+
+        pair_valence = (first.mood + second.mood) / 200.0
+        return round(_clamp(pair_valence * 0.35, -0.35, 0.35), 4)
 
     def _remember(
         self,

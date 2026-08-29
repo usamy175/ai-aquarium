@@ -114,6 +114,33 @@ def add_pair_memories(
             )
 
 
+def test_conversation_mood_tone_is_symmetric_bounded_and_moderate() -> None:
+    def complete_with_mood(mood: float) -> tuple[float, float]:
+        first = make_agent("first")
+        second = make_agent("second")
+        first.mood = mood
+        second.mood = mood
+        system = SocialSystem(2026)
+        interaction = system.reserve(
+            first,
+            second,
+            world_minutes=100,
+            location_id="park",
+        )
+        assert interaction is not None
+        assert system.start_conversation(interaction, first, second, 105)
+        outcome = system.complete(interaction, first, second, 135)
+        return outcome.mood_component, outcome.affinity_delta
+
+    positive_component, positive_delta = complete_with_mood(80)
+    negative_component, negative_delta = complete_with_mood(-80)
+
+    assert positive_component == pytest.approx(0.28)
+    assert negative_component == pytest.approx(-0.28)
+    assert positive_delta >= negative_delta
+    assert positive_delta - negative_delta <= 0.75
+
+
 def test_relationships_are_symmetric_neutral_and_bounded() -> None:
     system = SocialSystem(2026)
 

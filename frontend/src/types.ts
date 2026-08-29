@@ -54,6 +54,8 @@ export interface ActionDecisionEvaluation {
   personality_modifiers: PersonalityModifier[];
   personality_adjustment: number;
   personality_scale: number;
+  mood_adjustment: number;
+  mood_scale: number;
   target_agent_id: string | null;
   unavailable_reason: DecisionUnavailableReason | null;
 }
@@ -148,6 +150,10 @@ export interface AgentState {
   journey_index: number;
   hunger: number;
   energy: number;
+  mood: number;
+  mood_baseline: number;
+  mood_updated_at: number;
+  mood_version: number;
   money_cents: number;
   food_units: number;
   profession: string;
@@ -204,7 +210,8 @@ export type EventType =
   | 'FRIENDSHIP_FORMED'
   | 'FRIENDSHIP_ENDED'
   | 'RIVALRY_FORMED'
-  | 'RIVALRY_ENDED';
+  | 'RIVALRY_ENDED'
+  | 'MOOD_CHANGED';
 
 export interface WorldEvent {
   id: string;

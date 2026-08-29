@@ -511,6 +511,7 @@ export class AquariumScene extends Phaser.Scene {
       if (event.type === 'AFFINITY_CHANGED') this.showAffinityFeedback(event);
       if (event.type === 'FRIENDSHIP_FORMED') this.showBondFeedback(event, '◆', '#2d9479');
       if (event.type === 'RIVALRY_FORMED') this.showBondFeedback(event, '△', '#c65353');
+      if (event.type === 'MOOD_CHANGED') this.showMoodFeedback(event);
     }
     if (this.seenEventIds.size > 300) {
       const retained = new Set(events.map((event) => event.id));
@@ -547,6 +548,22 @@ export class AquariumScene extends Phaser.Scene {
         onComplete: () => feedback.destroy(),
       });
     }
+  }
+
+  private showMoodFeedback(event: WorldEvent): void {
+    const current = Number(event.metadata.current_mood ?? 0);
+    const delta = Number(event.metadata.applied_delta ?? 0);
+    const agentId = String(event.metadata.agent_id ?? '');
+    if (Math.abs(current) < 60 || delta === 0) return;
+    const view = this.agentViews.get(agentId);
+    if (!view) return;
+    const feedback = this.add.text(view.container.x, view.container.y - 56, delta > 0 ? '↑' : '↓', {
+      color: delta > 0 ? '#eab15d' : '#c65353', fontFamily: 'Arial, sans-serif', fontSize: '17px', fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(20);
+    this.tweens.add({
+      targets: feedback, y: feedback.y - 20, alpha: 0, duration: 1_400, ease: 'Sine.easeOut',
+      onComplete: () => feedback.destroy(),
+    });
   }
 }
 

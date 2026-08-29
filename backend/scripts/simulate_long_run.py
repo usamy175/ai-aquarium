@@ -89,6 +89,23 @@ async def run(days: int = 30) -> dict[str, object]:
         rivalry_durations: list[float] = []
         bond_transition_records: list[dict[str, object]] = []
         social_component_totals: dict[str, float] = defaultdict(float)
+        mood_totals: Counter[str] = Counter()
+        mood_observations: Counter[str] = Counter()
+        mood_band_counts: Counter[str] = Counter()
+        min_mood_by_agent = {agent.id: 100.0 for agent in engine.agents}
+        max_mood_by_agent = {agent.id: -100.0 for agent in engine.agents}
+        mood_event_causes: Counter[str] = Counter()
+        mood_event_records: list[dict[str, object]] = []
+        mood_adjustment_totals: Counter[str] = Counter()
+        mood_adjustment_counts: Counter[str] = Counter()
+        mood_adjustment_signs: dict[str, Counter[str]] = defaultdict(Counter)
+        chosen_mood_adjustment_totals: Counter[str] = Counter()
+        mood_changed_choices: Counter[str] = Counter()
+        mood_daily_trajectories: dict[str, list[float]] = defaultdict(list)
+        extreme_mood_started_at: dict[str, float | None] = {
+            agent.id: None for agent in engine.agents
+        }
+        max_extreme_mood_duration = 0.0
         action_switches: Counter[str] = Counter()
         action_time_minutes: Counter[str] = Counter()
         action_time_by_agent: dict[str, Counter[str]] = defaultdict(Counter)
@@ -147,7 +164,7 @@ async def run(days: int = 30) -> dict[str, object]:
             if LocationFunction.WORKPLACE in location.functions
         }
 
-        for _ in range(days * 24 * 12):
+        for step_index in range(days * 24 * 12):
             snapshot = await engine.step(1)
             completed_actions_this_step: dict[str, set[ActionType]] = defaultdict(set)
             new_events = sorted(
@@ -245,6 +262,9 @@ async def run(days: int = 30) -> dict[str, object]:
                     social_component_totals["prior_affinity"] += (
                         affinity_before / 100 * 0.4
                     )
+                    social_component_totals["mood"] += float(
+                        event.metadata.get("mood_component", 0)
+                    )
                     social_component_totals["observed_delta"] += delta
                 if event.type in {
                     EventType.FRIENDSHIP_FORMED,
@@ -290,6 +310,20 @@ async def run(days: int = 30) -> dict[str, object]:
                         and previous_state_duration is not None
                     ):
                         rivalry_durations.append(float(previous_state_duration))
+                if event.type == EventType.MOOD_CHANGED:
+                    cause = str(event.metadata["cause"])
+                    mood_event_causes[cause] += 1
+                    mood_event_records.append(
+                        {
+                            "agent_id": event.metadata["agent_id"],
+                            "agent_name": event.metadata["agent_name"],
+                            "cause": cause,
+                            "world_minutes": event.metadata["world_timestamp"],
+                            "previous_mood": event.metadata["previous_mood"],
+                            "applied_delta": event.metadata["applied_delta"],
+                            "current_mood": event.metadata["current_mood"],
+                        }
+                    )
                 last_sequence = max(last_sequence, event.sequence)
 
             for agent in snapshot.agents:
@@ -308,6 +342,38 @@ async def run(days: int = 30) -> dict[str, object]:
                 hunger_totals[agent.id] += agent.hunger
                 energy_totals[agent.id] += agent.energy
                 need_observations[agent.id] += 1
+                mood_totals[agent.id] += agent.mood
+                mood_observations[agent.id] += 1
+                min_mood_by_agent[agent.id] = min(
+                    min_mood_by_agent[agent.id], agent.mood
+                )
+                max_mood_by_agent[agent.id] = max(
+                    max_mood_by_agent[agent.id], agent.mood
+                )
+                mood_band_counts[
+                    "positive"
+                    if agent.mood > 5
+                    else "negative"
+                    if agent.mood < -5
+                    else "neutral"
+                ] += 1
+                extreme_started_at = extreme_mood_started_at[agent.id]
+                if abs(agent.mood) >= 80:
+                    if extreme_started_at is None:
+                        extreme_mood_started_at[agent.id] = (
+                            snapshot.time.total_minutes
+                        )
+                    else:
+                        max_extreme_mood_duration = max(
+                            max_extreme_mood_duration,
+                            snapshot.time.total_minutes - extreme_started_at,
+                        )
+                elif extreme_started_at is not None:
+                    max_extreme_mood_duration = max(
+                        max_extreme_mood_duration,
+                        snapshot.time.total_minutes - extreme_started_at,
+                    )
+                    extreme_mood_started_at[agent.id] = None
                 min_hunger_by_agent[agent.id] = min(
                     min_hunger_by_agent[agent.id], agent.hunger
                 )
@@ -340,6 +406,9 @@ async def run(days: int = 30) -> dict[str, object]:
                     or agent.food_units < 0
                     or agent.workplace_id not in valid_workplace_ids
                     or agent.employment_version != 2
+                    or not -100 <= agent.mood <= 100
+                    or agent.mood_updated_at > snapshot.time.total_minutes
+                    or agent.mood_version != 1
                 ):
                     invalid_state_observations += 1
 
@@ -387,6 +456,24 @@ async def run(days: int = 30) -> dict[str, object]:
                     ):
                         decision_changes[agent.id] += 1
                     previous_decisions[agent.id] = evaluation.chosen_action
+                    available_candidates = [
+                        candidate
+                        for candidate in evaluation.actions
+                        if candidate.available and candidate.score is not None
+                    ]
+                    counterfactual = available_candidates[0]
+                    counterfactual_score = (
+                        counterfactual.score - counterfactual.mood_adjustment
+                    )
+                    for candidate in available_candidates[1:]:
+                        score_without_mood = (
+                            candidate.score - candidate.mood_adjustment
+                        )
+                        if score_without_mood > counterfactual_score:
+                            counterfactual = candidate
+                            counterfactual_score = score_without_mood
+                    if counterfactual.action != evaluation.chosen_action:
+                        mood_changed_choices[evaluation.chosen_action.value] += 1
                     for candidate in evaluation.actions:
                         if candidate.available:
                             if candidate.base_score is None or candidate.score is None:
@@ -403,7 +490,8 @@ async def run(days: int = 30) -> dict[str, object]:
                                     min(
                                         1.0,
                                         candidate.base_score
-                                        + candidate.personality_adjustment,
+                                        + candidate.personality_adjustment
+                                        + candidate.mood_adjustment,
                                     ),
                                 )
                                 if (
@@ -414,6 +502,17 @@ async def run(days: int = 30) -> dict[str, object]:
                                     invalid_decision_observations += 1
                                 for modifier in candidate.personality_modifiers:
                                     personality_modifier_counts[modifier.trait.value] += 1
+                                mood_adjustment_totals[candidate.action.value] += (
+                                    candidate.mood_adjustment
+                                )
+                                mood_adjustment_counts[candidate.action.value] += 1
+                                mood_adjustment_signs[candidate.action.value][
+                                    "positive"
+                                    if candidate.mood_adjustment > 0
+                                    else "negative"
+                                    if candidate.mood_adjustment < 0
+                                    else "zero"
+                                ] += 1
                         else:
                             reason = candidate.unavailable_reason
                             if candidate.score is not None or reason is None:
@@ -436,6 +535,20 @@ async def run(days: int = 30) -> dict[str, object]:
                         chosen_adjustment_absolute_totals[agent.id] += abs(
                             selected.personality_adjustment
                         )
+                        chosen_mood_adjustment_totals[agent.id] += (
+                            selected.mood_adjustment
+                        )
+
+            if (step_index + 1) % (24 * 12) == 0:
+                for agent in snapshot.agents:
+                    mood_daily_trajectories[agent.id].append(round(agent.mood, 2))
+
+        for _agent_id, extreme_started_at in extreme_mood_started_at.items():
+            if extreme_started_at is not None:
+                max_extreme_mood_duration = max(
+                    max_extreme_mood_duration,
+                    engine.clock.total_minutes - extreme_started_at,
+                )
 
         eating_agents = sum(
             counts[EventType.EATING_FINISHED.value] > 0 for counts in completions_by_agent.values()
@@ -490,6 +603,21 @@ async def run(days: int = 30) -> dict[str, object]:
                     / sum(decisions_by_agent[agent_id].values()),
                     5,
                 ),
+                "mood": {
+                    "average": round(
+                        mood_totals[agent_id] / mood_observations[agent_id], 2
+                    ),
+                    "range": [
+                        round(min_mood_by_agent[agent_id], 2),
+                        round(max_mood_by_agent[agent_id], 2),
+                    ],
+                    "final": round(agents_by_id[agent_id].mood, 2),
+                    "average_chosen_adjustment": round(
+                        chosen_mood_adjustment_totals[agent_id]
+                        / sum(decisions_by_agent[agent_id].values()),
+                        5,
+                    ),
+                },
                 "needs": {
                     "average_hunger": round(
                         hunger_totals[agent_id] / need_observations[agent_id], 2
@@ -690,6 +818,80 @@ async def run(days: int = 30) -> dict[str, object]:
                         sociability_conversations
                     ),
                 },
+            },
+            "mood": {
+                "average": round(
+                    sum(mood_totals.values()) / sum(mood_observations.values()),
+                    2,
+                ),
+                "range": [
+                    round(min(min_mood_by_agent.values()), 2),
+                    round(max(max_mood_by_agent.values()), 2),
+                ],
+                "final_range": [
+                    round(min(agent.mood for agent in engine.agents), 2),
+                    round(max(agent.mood for agent in engine.agents), 2),
+                ],
+                "time_band_observations": {
+                    band: mood_band_counts[band]
+                    for band in ("positive", "neutral", "negative")
+                },
+                "time_band_shares": {
+                    band: round(
+                        mood_band_counts[band] / sum(mood_band_counts.values()),
+                        4,
+                    )
+                    for band in ("positive", "neutral", "negative")
+                },
+                "event_causes": dict(sorted(mood_event_causes.items())),
+                "largest_changes": sorted(
+                    mood_event_records,
+                    key=lambda item: (
+                        -abs(float(item["applied_delta"])),
+                        float(item["world_minutes"]),
+                    ),
+                )[:10],
+                "daily_trajectories": {
+                    agent_id: values
+                    for agent_id, values in sorted(mood_daily_trajectories.items())
+                },
+                "average_utility_adjustment_by_action": {
+                    action: round(
+                        mood_adjustment_totals[action]
+                        / mood_adjustment_counts[action],
+                        5,
+                    )
+                    for action in sorted(mood_adjustment_counts)
+                },
+                "utility_adjustment_signs_by_action": {
+                    action: dict(sorted(counts.items()))
+                    for action, counts in sorted(mood_adjustment_signs.items())
+                },
+                "changed_choice_count": sum(mood_changed_choices.values()),
+                "changed_choices": dict(sorted(mood_changed_choices.items())),
+                "socialize_effect": {
+                    "average_adjustment": round(
+                        mood_adjustment_totals[ActionType.SOCIALIZE.value]
+                        / max(
+                            1,
+                            mood_adjustment_counts[ActionType.SOCIALIZE.value],
+                        ),
+                        5,
+                    ),
+                    "signs": dict(
+                        sorted(
+                            mood_adjustment_signs[
+                                ActionType.SOCIALIZE.value
+                            ].items()
+                        )
+                    ),
+                    "promoted_to_chosen": mood_changed_choices[
+                        ActionType.SOCIALIZE.value
+                    ],
+                },
+                "max_continuous_extreme_duration_minutes": round(
+                    max_extreme_mood_duration, 2
+                ),
             },
             "social": {
                 "completed_conversations": total_conversations,
@@ -911,6 +1113,12 @@ async def run(days: int = 30) -> dict[str, object]:
             raise RuntimeError("food conservation failed")
         if invalid_state_observations:
             raise RuntimeError("invalid work/resource state was observed")
+        if event_counts[EventType.MOOD_CHANGED.value] == 0:
+            raise RuntimeError("no meaningful mood change was observed")
+        if event_counts[EventType.MOOD_CHANGED.value] != sum(
+            mood_event_causes.values()
+        ):
+            raise RuntimeError("mood event accounting diverged")
         return summary
 
 
@@ -921,6 +1129,11 @@ def parse_args() -> argparse.Namespace:
         "--compact",
         action="store_true",
         help="Print systemic results and compact per-agent personality metrics",
+    )
+    parser.add_argument(
+        "--metrics",
+        action="store_true",
+        help="Print only cross-system validation metrics",
     )
     return parser.parse_args()
 
@@ -936,6 +1149,7 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
         "chosen_actions": utility["chosen_actions"],
         "personality_modifier_counts": utility["personality_modifier_counts"],
         "personality_correlations": utility["personality_correlations"],
+        "mood": summary["mood"],
         "social": summary["social"],
         "per_agent": {
             agent_id: {
@@ -952,6 +1166,7 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
                     "average_absolute_personality_adjustment"
                 ],
                 "needs": values["needs"],
+                "mood": values["mood"],
                 "final_money_cents": values["final_money_cents"],
             }
             for agent_id, values in metrics.items()
@@ -963,9 +1178,70 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
     }
 
 
+def metrics_summary(summary: dict[str, object]) -> dict[str, object]:
+    utility = summary["utility_ai"]
+    mood = summary["mood"]
+    social = summary["social"]
+    behavior = summary["behavior"]
+    assert isinstance(utility, dict)
+    assert isinstance(mood, dict)
+    assert isinstance(social, dict)
+    assert isinstance(behavior, dict)
+    trajectories = mood["daily_trajectories"]
+    assert isinstance(trajectories, dict)
+    mood_metrics = {
+        key: value
+        for key, value in mood.items()
+        if key != "daily_trajectories"
+    }
+    mood_metrics["trajectory_examples"] = {
+        agent_id: trajectories[agent_id]
+        for agent_id in ("agent-01", "agent-04", "agent-10")
+    }
+    return {
+        "simulated_days": summary["simulated_days"],
+        "event_counts": summary["event_counts"],
+        "mood": mood_metrics,
+        "social": {
+            key: social[key]
+            for key in (
+                "completed_conversations",
+                "conversations_by_agent",
+                "relationship_count",
+                "affinity_range",
+                "average_affinity",
+                "positive_relationships",
+                "neutral_relationships",
+                "negative_relationships",
+                "conversation_count_range",
+                "conversation_delta_signs",
+                "formal_relationships",
+                "mean_outcome_components",
+                "active_interactions_at_end",
+                "max_social_action_age_minutes",
+                "social_action_interruptions",
+                "invalid_social_observations",
+            )
+        },
+        "sociability_vs_conversations": utility["personality_correlations"],
+        "needs": summary["needs"],
+        "resource_totals": summary["resource_totals"],
+        "behavior": {
+            key: behavior[key]
+            for key in (
+                "committed_action_interruptions",
+                "max_timed_action_age_minutes",
+                "agents_without_core_completion",
+            )
+        },
+    }
+
+
 if __name__ == "__main__":
     arguments = parse_args()
     result = asyncio.run(run(arguments.days))
-    if arguments.compact:
+    if arguments.metrics:
+        result = metrics_summary(result)
+    elif arguments.compact:
         result = compact_summary(result)
     print(json.dumps(result, ensure_ascii=False, indent=2))
