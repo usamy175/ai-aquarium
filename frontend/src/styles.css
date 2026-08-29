@@ -148,6 +148,9 @@ h1, h2, h3, p { margin: 0; }
 .resource-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .resource-row span { display: grid; gap: 4px; color: #6f9298; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
 .resource-row strong { color: #dbe9e8; font-family: 'DM Mono', monospace; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.economy-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; padding: 12px; border: 1px solid rgba(234,177,93,.16); border-radius: 8px; background: rgba(234,177,93,.04); }
+.economy-box span { display: grid; gap: 4px; color: #8b927e; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
+.economy-box strong { color: #e4d6b9; font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .employment-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; padding: 12px; border: 1px solid rgba(130,182,180,.14); border-radius: 8px; background: rgba(130,182,180,.04); }
 .employment-box span { display: grid; gap: 4px; color: #6f9298; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
 .employment-box strong { color: #c8dcda; font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; }

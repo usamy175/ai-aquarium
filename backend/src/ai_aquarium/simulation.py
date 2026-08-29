@@ -21,6 +21,11 @@ from ai_aquarium.domain import (
     WorldEvent,
     WorldSnapshot,
 )
+from ai_aquarium.economy import (
+    EconomyEvent,
+    EconomyParameters,
+    PersonalEconomySystem,
+)
 from ai_aquarium.employment import (
     EmploymentService,
     WorkPolicy,
@@ -76,6 +81,14 @@ class SimulationEngine:
         self.action_executor = ActionExecutor(
             self.resource_service, self.employment_service
         )
+        self.economy_system = PersonalEconomySystem(
+            self.resource_service,
+            EconomyParameters(
+                period_days=settings.recurring_expense_period_days,
+                basic_expense_cents=settings.basic_recurring_expense_cents,
+                reserve_low_days=settings.financial_reserve_low_days,
+            ),
+        )
         self.decision_engine = UtilityDecisionEngine()
         self.mood_parameters = MoodParameters()
         persisted = repository.load(settings.recent_event_limit)
@@ -114,6 +127,8 @@ class SimulationEngine:
             self.seed, [agent.id for agent in self.agents]
         )
         self._validate_employment_locations()
+        for agent in self.agents:
+            self.economy_system.migrate(agent, self.clock.total_minutes)
 
         self.social_system = SocialSystem(
             self.seed,
@@ -243,6 +258,10 @@ class SimulationEngine:
                 )
                 for alert in alerts:
                     self._emit_need_alert(agent, alert)
+                self._emit_economy_events(
+                    agent,
+                    self.economy_system.advance(agent, interval_end),
+                )
             self._advance_personal_goals(
                 elapsed_minutes=simulated_minutes,
                 world_minutes=interval_end,
@@ -259,6 +278,11 @@ class SimulationEngine:
                     real_seconds=real_seconds,
                     interval_start=interval_start,
                     interval_end=interval_end,
+                )
+            for agent in self.agents:
+                self._emit_economy_events(
+                    agent,
+                    self.economy_system.observe_reserve(agent),
                 )
             self._elapsed_since_save += real_seconds
             if self._elapsed_since_save >= self.settings.save_interval_seconds:
@@ -311,6 +335,7 @@ class SimulationEngine:
                 food_package_price_cents=(
                     self.resource_service.policy.package_price_cents
                 ),
+                financial_reserve_days=agent.financial_reserve_days,
                 decision_seed=self.seed,
                 social_target_id=(
                     social_opportunity.target_agent_id
@@ -856,6 +881,18 @@ class SimulationEngine:
                     source_event_type=action_event.event_type,
                 )
             self._record_goal_event(agent, action_event.event_type)
+
+    def _emit_economy_events(
+        self, agent: AgentState, economy_events: list[EconomyEvent]
+    ) -> None:
+        for economy_event in economy_events:
+            self._emit(
+                economy_event.event_type,
+                agent=agent,
+                location_id=agent.home_id,
+                metadata=economy_event.metadata,
+                importance=economy_event.importance,
+            )
 
     def _advance_personal_goals(
         self,

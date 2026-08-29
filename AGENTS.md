@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 3E: deterministic persistent medium-term personal goals layered conservatively over Utility AI, personality, mood, and the calibrated Milestone 3C social foundation.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 4A: deterministic personal accounting, recurring expenses, housing cost/comfort, and financial reserve layered conservatively over the Milestone 3E world.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -21,6 +21,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, bounded memories, and formal bond transitions.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
+- `backend/src/ai_aquarium/economy.py`: deterministic housing profiles, recurring-expense periods, reserve transitions, and bounded sleep-comfort effect.
 - `backend/src/ai_aquarium/employment.py`: versioned deterministic job assignment, work-window schedule math, legacy migration, and idempotent daily salary payment.
 - `backend/src/ai_aquarium/world.py`: deterministic versioned map, structured location capabilities, agents, and destinations.
 - `backend/src/ai_aquarium/simulation.py`: authoritative tick loop and orchestration.
@@ -112,3 +113,9 @@ cd frontend; npm run dev
 38. Goal selection must remain deterministic from seed, stable agent ID, selection count, personality, and current life context. Do not use global randomness, rigid trait-to-goal mappings, or artificial population quotas.
 39. Every goal needs explicit measurable progress, a multi-day minimum duration, limited completion/abandonment conditions, delayed replacement, and same-type cooldown. Emit only lifecycle transitions; never progress-per-tick events.
 40. Goal influence runs after personality and mood, stays separately explainable, cannot make an unavailable action available, and uses the same survival suppression boundary. Goals must not change action effects, partner ranking, relationship criteria, economic mutations, or committed-action lifecycle.
+41. Recurring expenses advance only from explicit simulated periods. `last_recurring_expense_period` is the durable idempotency key; never infer a due period from wall-clock time.
+42. `resources.py` remains the only money mutator. Recurring charges never create a negative balance or debt and must preserve the configured one-package survival reserve; a missed charge is an explicit state/event, not a retry loop.
+43. Housing cost and comfort are deterministic residence properties, not social prestige. Comfort may only apply the centralized small multiplier to sleep recovery.
+44. Keep liquid balance, cumulative income, cumulative expenses, reserve days, and net worth distinct. Until owned assets or debt are explicitly introduced, net worth equals liquid balance.
+45. Financial pressure may adjust the existing `WORK` consideration and goal context only. It cannot change action availability, work schedules, salary, purchase effects, social ranking, or critical survival authority.
+46. `BUILD_SAVINGS` remains a current-liquid-balance goal. Do not reinterpret it as protected cash, property, or investment without a separately scoped migration.

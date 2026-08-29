@@ -8,6 +8,7 @@ from ai_aquarium.domain import (
     LocationFunction,
     LocationKind,
 )
+from ai_aquarium.economy import HOUSING_PROFILES
 from ai_aquarium.employment import EMPLOYMENT_VERSION, generate_employment
 from ai_aquarium.personality import generate_personalities
 
@@ -53,6 +54,8 @@ def create_locations() -> list[Location]:
             width=125,
             height=90,
             color="#F5C97B",
+            housing_cost_cents=HOUSING_PROFILES["home-1"].cost_cents,
+            housing_comfort=HOUSING_PROFILES["home-1"].comfort,
         ),
         Location(
             id="home-2",
@@ -65,6 +68,8 @@ def create_locations() -> list[Location]:
             width=125,
             height=90,
             color="#F0A6A6",
+            housing_cost_cents=HOUSING_PROFILES["home-2"].cost_cents,
+            housing_comfort=HOUSING_PROFILES["home-2"].comfort,
         ),
         Location(
             id="home-3",
@@ -77,6 +82,8 @@ def create_locations() -> list[Location]:
             width=125,
             height=90,
             color="#9CCFE7",
+            housing_cost_cents=HOUSING_PROFILES["home-3"].cost_cents,
+            housing_comfort=HOUSING_PROFILES["home-3"].comfort,
         ),
         Location(
             id="home-4",
@@ -89,6 +96,8 @@ def create_locations() -> list[Location]:
             width=125,
             height=90,
             color="#E7B5E8",
+            housing_cost_cents=HOUSING_PROFILES["home-4"].cost_cents,
+            housing_comfort=HOUSING_PROFILES["home-4"].comfort,
         ),
         Location(
             id="home-5",
@@ -101,6 +110,8 @@ def create_locations() -> list[Location]:
             width=125,
             height=90,
             color="#A8D8A2",
+            housing_cost_cents=HOUSING_PROFILES["home-5"].cost_cents,
+            housing_comfort=HOUSING_PROFILES["home-5"].comfort,
         ),
         Location(
             id="workplace",

@@ -83,9 +83,11 @@ def test_valid_purchase_uses_integer_cents_and_never_goes_negative() -> None:
     assert transaction.applied is True
     assert resident.money_cents == 0
     assert resident.food_units == 3
+    assert resident.total_food_expense_cents == 3_600
     assert rejected.applied is False
     assert resident.money_cents == 0
     assert resident.food_units == 3
+    assert resident.total_food_expense_cents == 3_600
 
 
 def test_food_consumption_uses_one_real_unit_and_cannot_create_food() -> None:

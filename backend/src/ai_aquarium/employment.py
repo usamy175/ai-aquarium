@@ -174,6 +174,7 @@ class EmploymentService:
                 salary_cents=agent.salary_cents,
             )
         agent.money_cents += agent.salary_cents
+        agent.total_income_cents += agent.salary_cents
         agent.last_paid_work_day = work_day
         return SalaryPayment(
             applied=True,

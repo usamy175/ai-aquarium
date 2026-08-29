@@ -23,6 +23,17 @@ def test_repository_round_trip(tmp_path: Path) -> None:
     agents[0].profession = "Artesão"
     agents[0].salary_cents = 1_500
     agents[0].last_paid_work_day = 3
+    agents[0].housing_cost_cents = 650
+    agents[0].housing_comfort = 72
+    agents[0].basic_expense_cents = 250
+    agents[0].economy_started_at = 360
+    agents[0].last_recurring_expense_period = 2
+    agents[0].total_income_cents = 12_000
+    agents[0].total_food_expense_cents = 3_600
+    agents[0].total_recurring_expense_cents = 1_800
+    agents[0].missed_recurring_expense_count = 1
+    agents[0].financial_reserve_low = True
+    agents[0].economy_version = 1
     event = EventFactory().create(
         EventType.WORLD_STARTED,
         WorldClock().snapshot(),
@@ -177,6 +188,18 @@ def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
         "goal_cooldowns_json",
         "money_cents",
         "food_units",
+        "housing_cost_cents",
+        "housing_comfort",
+        "basic_expense_cents",
+        "recurring_expense_period_days",
+        "economy_started_at",
+        "last_recurring_expense_period",
+        "total_income_cents",
+        "total_food_expense_cents",
+        "total_recurring_expense_cents",
+        "missed_recurring_expense_count",
+        "financial_reserve_low",
+        "economy_version",
         "profession",
         "workplace_id",
         "work_start_minute",

@@ -26,6 +26,7 @@ class GoalParameters:
     stalled_after_minutes: float = 7 * MINUTES_PER_DAY
     healthy_hunger_max: float = 75.0
     healthy_energy_min: float = 35.0
+    financial_reserve_target_days: float = 85.0
 
 
 @dataclass(frozen=True)
@@ -204,7 +205,10 @@ class PersonalGoalSystem:
             1.0,
             len({memory.other_agent_id for memory in agent.social_memories}) / 9.0,
         )
-        financial_pressure = _clamp((14_000 - agent.money_cents) / 14_000)
+        financial_pressure = 1.0 - _clamp(
+            agent.financial_reserve_days
+            / self.parameters.financial_reserve_target_days
+        )
         need_pressure = max(agent.hunger / 100.0, (100.0 - agent.energy) / 100.0)
         negative_mood = max(0.0, -agent.mood / 100.0)
         traits = agent.personality

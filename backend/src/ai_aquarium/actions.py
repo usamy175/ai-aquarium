@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from ai_aquarium.domain import ActionStatus, ActionType, AgentState, EventType
+from ai_aquarium.economy import sleep_comfort_multiplier
 from ai_aquarium.employment import EmploymentService, SalaryPayment
 from ai_aquarium.needs import recover_energy, recover_hunger
 from ai_aquarium.resources import AgentResourceService, ResourceTransaction
@@ -172,10 +173,10 @@ class ActionExecutor:
                 agent,
                 hunger_recovery * active_minutes / duration,
             )
-            recover_energy(
-                agent,
-                spec.energy_recovery * active_minutes / duration,
-            )
+            energy_recovery = spec.energy_recovery
+            if agent.current_action == ActionType.SLEEP:
+                energy_recovery *= sleep_comfort_multiplier(agent.housing_comfort)
+            recover_energy(agent, energy_recovery * active_minutes / duration)
 
         elapsed = max(0.0, min(interval_end, action_end) - execution_start)
         agent.action_progress = min(1.0, elapsed / duration)

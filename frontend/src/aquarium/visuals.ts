@@ -92,6 +92,7 @@ export function visualStateForAgent(agent: VisualStateInput): AgentVisualState {
 
 export function eventCategory(type: EventType): EventCategory {
   if (type.startsWith('GOAL_')) return 'goal';
+  if (type.includes('EXPENSE') || type === 'FINANCIAL_RESERVE_LOW') return 'economy';
   if (type === 'MOOD_CHANGED') return 'mood';
   if (
     type.startsWith('CONVERSATION')

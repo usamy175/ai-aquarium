@@ -159,6 +159,8 @@ export interface Location {
   width: number;
   height: number;
   color: string;
+  housing_cost_cents: number | null;
+  housing_comfort: number | null;
 }
 
 export interface AgentState {
@@ -183,6 +185,22 @@ export interface AgentState {
   mood_version: number;
   money_cents: number;
   food_units: number;
+  housing_cost_cents: number;
+  housing_comfort: number;
+  basic_expense_cents: number;
+  recurring_expense_period_days: number;
+  economy_started_at: number;
+  last_recurring_expense_period: number;
+  total_income_cents: number;
+  total_food_expense_cents: number;
+  total_recurring_expense_cents: number;
+  missed_recurring_expense_count: number;
+  financial_reserve_low: boolean;
+  economy_version: number;
+  recurring_expense_cents: number;
+  total_expense_cents: number;
+  financial_reserve_days: number;
+  net_worth_cents: number;
   profession: string;
   workplace_id: string;
   work_start_minute: number;
@@ -245,7 +263,10 @@ export type EventType =
   | 'MOOD_CHANGED'
   | 'GOAL_STARTED'
   | 'GOAL_COMPLETED'
-  | 'GOAL_ABANDONED';
+  | 'GOAL_ABANDONED'
+  | 'RECURRING_EXPENSE_PAID'
+  | 'RECURRING_EXPENSE_MISSED'
+  | 'FINANCIAL_RESERVE_LOW';
 
 export interface WorldEvent {
   id: string;

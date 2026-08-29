@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 
 class LocationKind(StrEnum):
@@ -135,6 +135,13 @@ class EventType(StrEnum):
     GOAL_STARTED = "GOAL_STARTED"
     GOAL_COMPLETED = "GOAL_COMPLETED"
     GOAL_ABANDONED = "GOAL_ABANDONED"
+    RECURRING_EXPENSE_PAID = "RECURRING_EXPENSE_PAID"
+    RECURRING_EXPENSE_MISSED = "RECURRING_EXPENSE_MISSED"
+    FINANCIAL_RESERVE_LOW = "FINANCIAL_RESERVE_LOW"
+
+
+MoneyCents = Annotated[int, Field(ge=0)]
+TraitValue = Annotated[int, Field(ge=0, le=100)]
 
 
 class WorldTime(BaseModel):
@@ -163,10 +170,8 @@ class Location(BaseModel):
     width: float = Field(gt=0)
     height: float = Field(gt=0)
     color: str
-
-
-MoneyCents = Annotated[int, Field(ge=0)]
-TraitValue = Annotated[int, Field(ge=0, le=100)]
+    housing_cost_cents: MoneyCents | None = None
+    housing_comfort: float | None = Field(default=None, ge=0, le=100)
 
 
 class Personality(BaseModel):
@@ -389,6 +394,18 @@ class AgentState(BaseModel):
     mood_version: int = Field(default=1, ge=1)
     money_cents: MoneyCents = 7_200
     food_units: int = Field(default=0, ge=0)
+    housing_cost_cents: MoneyCents = 0
+    housing_comfort: float = Field(default=50.0, ge=0, le=100)
+    basic_expense_cents: MoneyCents = 0
+    recurring_expense_period_days: int = Field(default=7, ge=1)
+    economy_started_at: float = Field(default=0.0, ge=0)
+    last_recurring_expense_period: int = Field(default=0, ge=0)
+    total_income_cents: MoneyCents = 0
+    total_food_expense_cents: MoneyCents = 0
+    total_recurring_expense_cents: MoneyCents = 0
+    missed_recurring_expense_count: int = Field(default=0, ge=0)
+    financial_reserve_low: bool = False
+    economy_version: int = Field(default=0, ge=0)
     personality: Personality = Field(default_factory=Personality)
     profession: str = "Funcionário"
     workplace_id: str = "workplace"
@@ -421,6 +438,36 @@ class AgentState(BaseModel):
             raise ValueError("work_end_minute must be after work_start_minute")
         return self
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def recurring_expense_cents(self) -> int:
+        return self.housing_cost_cents + self.basic_expense_cents
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def total_expense_cents(self) -> int:
+        return self.total_food_expense_cents + self.total_recurring_expense_cents
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def financial_reserve_days(self) -> float:
+        recurring = self.recurring_expense_cents
+        if recurring <= 0:
+            return 3650.0
+        return round(
+            min(
+                3650.0,
+                self.money_cents * self.recurring_expense_period_days / recurring,
+            ),
+            2,
+        )
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def net_worth_cents(self) -> int:
+        # Milestone 4A has no owned assets or debt: net worth is liquid cash.
+        return self.money_cents
+
 
 class WorldEvent(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -438,7 +485,7 @@ class WorldEvent(BaseModel):
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.5"
+    version: str = "0.6"
     seed: int
     time: WorldTime
     map_width: int

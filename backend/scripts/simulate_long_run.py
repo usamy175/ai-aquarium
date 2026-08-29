@@ -155,6 +155,17 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
         salary_income_cents = 0
         salary_income_by_agent: Counter[str] = Counter()
         salary_income_by_workplace: Counter[str] = Counter()
+        recurring_expense_cents = 0
+        recurring_expense_by_agent: Counter[str] = Counter()
+        missed_expenses_by_agent: Counter[str] = Counter()
+        applied_expense_periods: set[tuple[str, int]] = set()
+        duplicate_recurring_expenses = 0
+        minimum_reserve_days = min(
+            agent.financial_reserve_days for agent in engine.agents
+        )
+        economy_daily_trajectories: dict[str, list[dict[str, int | float]]] = (
+            defaultdict(list)
+        )
         shifts_by_workplace: Counter[str] = Counter()
         paid_work_days: set[tuple[str, int]] = set()
         duplicate_salary_payments = 0
@@ -207,6 +218,22 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                     if payment_key in paid_work_days:
                         duplicate_salary_payments += 1
                     paid_work_days.add(payment_key)
+                if event.type in {
+                    EventType.RECURRING_EXPENSE_PAID,
+                    EventType.RECURRING_EXPENSE_MISSED,
+                } and event.agent_ids:
+                    agent_id = event.agent_ids[0]
+                    expense_period = int(event.metadata["expense_period"])
+                    expense_key = (agent_id, expense_period)
+                    if expense_key in applied_expense_periods:
+                        duplicate_recurring_expenses += 1
+                    applied_expense_periods.add(expense_key)
+                    if event.type == EventType.RECURRING_EXPENSE_PAID:
+                        cost = int(event.metadata["total_cost_cents"])
+                        recurring_expense_cents += cost
+                        recurring_expense_by_agent[agent_id] += cost
+                    else:
+                        missed_expenses_by_agent[agent_id] += 1
                 if event.type == EventType.WORK_FINISHED:
                     shifts_by_workplace[str(event.metadata["workplace_id"])] += 1
                 if event.agent_ids and event.type in {
@@ -432,6 +459,9 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                 )
                 minimum_money_cents = min(minimum_money_cents, agent.money_cents)
                 maximum_money_cents = max(maximum_money_cents, agent.money_cents)
+                minimum_reserve_days = min(
+                    minimum_reserve_days, agent.financial_reserve_days
+                )
                 if agent.money_cents == 0:
                     agents_that_reached_zero_money.add(agent.id)
                 if agent.food_units == 0:
@@ -453,6 +483,11 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                     or not -100 <= agent.mood <= 100
                     or agent.mood_updated_at > snapshot.time.total_minutes
                     or agent.mood_version != 1
+                    or agent.economy_version != 1
+                    or agent.net_worth_cents != agent.money_cents
+                    or agent.total_expense_cents
+                    != agent.total_food_expense_cents
+                    + agent.total_recurring_expense_cents
                 ):
                     invalid_state_observations += 1
                 goal = agent.personal_goal
@@ -630,6 +665,15 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
             if (step_index + 1) % (24 * 12) == 0:
                 for agent in snapshot.agents:
                     mood_daily_trajectories[agent.id].append(round(agent.mood, 2))
+                    economy_daily_trajectories[agent.id].append(
+                        {
+                            "balance_cents": agent.money_cents,
+                            "income_cents": agent.total_income_cents,
+                            "expense_cents": agent.total_expense_cents,
+                            "reserve_days": agent.financial_reserve_days,
+                            "net_worth_cents": agent.net_worth_cents,
+                        }
+                    )
 
         for _agent_id, extreme_started_at in extreme_mood_started_at.items():
             if extreme_started_at is not None:
@@ -736,6 +780,29 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                     ],
                 },
                 "final_money_cents": agents_by_id[agent_id].money_cents,
+                "economy": {
+                    "housing_cost_cents": agents_by_id[agent_id].housing_cost_cents,
+                    "housing_comfort": agents_by_id[agent_id].housing_comfort,
+                    "recurring_expense_cents": (
+                        agents_by_id[agent_id].recurring_expense_cents
+                    ),
+                    "income_cents": agents_by_id[agent_id].total_income_cents,
+                    "food_expense_cents": (
+                        agents_by_id[agent_id].total_food_expense_cents
+                    ),
+                    "recurring_expense_paid_cents": (
+                        agents_by_id[agent_id].total_recurring_expense_cents
+                    ),
+                    "total_expense_cents": (
+                        agents_by_id[agent_id].total_expense_cents
+                    ),
+                    "balance_cents": agents_by_id[agent_id].money_cents,
+                    "reserve_days": agents_by_id[agent_id].financial_reserve_days,
+                    "net_worth_cents": agents_by_id[agent_id].net_worth_cents,
+                    "missed_expenses": (
+                        agents_by_id[agent_id].missed_recurring_expense_count
+                    ),
+                },
                 "final_food_units": agents_by_id[agent_id].food_units,
             }
             for agent_id in sorted(agents_by_id)
@@ -1188,6 +1255,13 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                 "final_money_cents": sum(agent.money_cents for agent in engine.agents),
                 "purchase_cost_cents": purchase_cost_cents,
                 "salary_income_cents": salary_income_cents,
+                "recurring_expense_cents": recurring_expense_cents,
+                "recurring_expense_payments": event_counts[
+                    EventType.RECURRING_EXPENSE_PAID.value
+                ],
+                "recurring_expense_misses": event_counts[
+                    EventType.RECURRING_EXPENSE_MISSED.value
+                ],
                 "completed_work_shifts": event_counts[EventType.WORK_FINISHED.value],
                 "salary_payments": event_counts[EventType.SALARY_RECEIVED.value],
                 "purchased_food_units": purchased_units,
@@ -1198,7 +1272,41 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                 "agents_that_reached_zero_money": len(agents_that_reached_zero_money),
                 "agents_that_reached_zero_food": len(agents_that_reached_zero_food),
                 "duplicate_salary_payments": duplicate_salary_payments,
+                "duplicate_recurring_expenses": duplicate_recurring_expenses,
                 "invalid_state_observations": invalid_state_observations,
+            },
+            "economy": {
+                "average_income_cents": round(
+                    sum(agent.total_income_cents for agent in engine.agents)
+                    / len(engine.agents),
+                    2,
+                ),
+                "average_expense_cents": round(
+                    sum(agent.total_expense_cents for agent in engine.agents)
+                    / len(engine.agents),
+                    2,
+                ),
+                "average_balance_cents": round(
+                    sum(agent.money_cents for agent in engine.agents)
+                    / len(engine.agents),
+                    2,
+                ),
+                "average_reserve_days": round(
+                    sum(agent.financial_reserve_days for agent in engine.agents)
+                    / len(engine.agents),
+                    2,
+                ),
+                "minimum_reserve_days": round(minimum_reserve_days, 2),
+                "average_net_worth_cents": round(
+                    sum(agent.net_worth_cents for agent in engine.agents)
+                    / len(engine.agents),
+                    2,
+                ),
+                "paid_by_agent": dict(sorted(recurring_expense_by_agent.items())),
+                "missed_by_agent": dict(sorted(missed_expenses_by_agent.items())),
+                "daily_trajectories": dict(
+                    sorted(economy_daily_trajectories.items())
+                ),
             },
             "workplaces": workplace_metrics,
         }
@@ -1262,9 +1370,21 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
             settings.initial_agent_money_cents * len(engine.agents)
             + salary_income_cents
             - purchase_cost_cents
+            - recurring_expense_cents
         )
         if sum(agent.money_cents for agent in engine.agents) != expected_money:
             raise RuntimeError("money conservation failed")
+        if duplicate_recurring_expenses:
+            raise RuntimeError("a recurring expense period was applied more than once")
+        if any(
+            agent.total_income_cents != salary_income_by_agent[agent.id]
+            or agent.total_recurring_expense_cents
+            != recurring_expense_by_agent[agent.id]
+            or agent.missed_recurring_expense_count
+            != missed_expenses_by_agent[agent.id]
+            for agent in engine.agents
+        ):
+            raise RuntimeError("persistent economy accounting diverged from events")
         expected_food = (
             purchased_units
             + settings.initial_agent_food_units * len(engine.agents)
@@ -1349,6 +1469,7 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
         },
         "needs": summary["needs"],
         "resource_totals": summary["resource_totals"],
+        "economy": summary["economy"],
         "workplaces": summary["workplaces"],
         "behavior": summary["behavior"],
     }
@@ -1360,11 +1481,13 @@ def metrics_summary(summary: dict[str, object]) -> dict[str, object]:
     goals = summary["goals"]
     social = summary["social"]
     behavior = summary["behavior"]
+    economy = summary["economy"]
     assert isinstance(utility, dict)
     assert isinstance(mood, dict)
     assert isinstance(goals, dict)
     assert isinstance(social, dict)
     assert isinstance(behavior, dict)
+    assert isinstance(economy, dict)
     trajectories = mood["daily_trajectories"]
     assert isinstance(trajectories, dict)
     mood_metrics = {
@@ -1385,6 +1508,15 @@ def metrics_summary(summary: dict[str, object]) -> dict[str, object]:
     final_goals = goals["final_by_agent"]
     assert isinstance(histories, dict)
     assert isinstance(final_goals, dict)
+    economy_trajectories = economy["daily_trajectories"]
+    assert isinstance(economy_trajectories, dict)
+    economy_metrics = {
+        key: value for key, value in economy.items() if key != "daily_trajectories"
+    }
+    economy_metrics["trajectory_examples"] = {
+        agent_id: economy_trajectories[agent_id]
+        for agent_id in ("agent-01", "agent-04", "agent-10")
+    }
     goal_metrics["per_agent"] = {
         agent_id: {
             "history": [
@@ -1434,6 +1566,7 @@ def metrics_summary(summary: dict[str, object]) -> dict[str, object]:
         "sociability_vs_conversations": utility["personality_correlations"],
         "needs": summary["needs"],
         "resource_totals": summary["resource_totals"],
+        "economy": economy_metrics,
         "behavior": {
             key: behavior[key]
             for key in (
@@ -1473,11 +1606,14 @@ def diversity_summary(summary: dict[str, object]) -> dict[str, object]:
             )
         },
         "event_counts": {
-            event_type: summary["event_counts"][event_type]
+            event_type: summary["event_counts"].get(event_type, 0)
             for event_type in (
                 EventType.WORK_FINISHED.value,
                 EventType.FOOD_PURCHASED.value,
                 EventType.CONVERSATION_FINISHED.value,
+                EventType.RECURRING_EXPENSE_PAID.value,
+                EventType.RECURRING_EXPENSE_MISSED.value,
+                EventType.FINANCIAL_RESERVE_LOW.value,
             )
         },
         "needs": summary["needs"],
@@ -1485,9 +1621,23 @@ def diversity_summary(summary: dict[str, object]) -> dict[str, object]:
             key: resources[key]
             for key in (
                 "minimum_agent_money_cents",
+                "recurring_expense_cents",
                 "agents_that_reached_zero_money",
                 "duplicate_salary_payments",
+                "duplicate_recurring_expenses",
                 "invalid_state_observations",
+            )
+        },
+        "economy": {
+            key: summary["economy"][key]
+            for key in (
+                "average_income_cents",
+                "average_expense_cents",
+                "average_balance_cents",
+                "average_reserve_days",
+                "minimum_reserve_days",
+                "average_net_worth_cents",
+                "missed_by_agent",
             )
         },
         "social": {

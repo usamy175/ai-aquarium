@@ -183,6 +183,12 @@ function describeEvent(event: WorldEvent): string {
       return `${agentName} terminou o expediente`;
     case 'SALARY_RECEIVED':
       return `${agentName} recebeu ${formatMoney(Number(event.metadata.salary_cents ?? 0))}`;
+    case 'RECURRING_EXPENSE_PAID':
+      return `${agentName} pagou ${formatMoney(Number(event.metadata.total_cost_cents ?? 0))} em despesas recorrentes`;
+    case 'RECURRING_EXPENSE_MISSED':
+      return `${agentName} não conseguiu cobrir as despesas recorrentes`;
+    case 'FINANCIAL_RESERVE_LOW':
+      return `${agentName} está com a reserva financeira baixa`;
     case 'EATING_STARTED':
       return `${agentName} começou a comer`;
     case 'AGENT_ATE':
@@ -362,6 +368,10 @@ export default function App() {
     () => snapshot?.locations.find((location) => location.id === selectedAgent?.workplace_id),
     [selectedAgent?.workplace_id, snapshot?.locations],
   );
+  const selectedHome = useMemo(
+    () => snapshot?.locations.find((location) => location.id === selectedAgent?.home_id),
+    [selectedAgent?.home_id, snapshot?.locations],
+  );
   const selectedRelationships = useMemo(() => (
     snapshot?.relationships
       .filter((relationship) => (
@@ -406,7 +416,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · economia 4A · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -480,9 +490,17 @@ export default function App() {
                 </div>
                 <MoodPanel agent={selectedAgent} />
                 <GoalPanel agent={selectedAgent} time={snapshot?.time} />
+                <div className="economy-box" aria-label="Economia pessoal do morador">
+                  <span>Saldo <strong>{formatMoney(selectedAgent.money_cents)}</strong></span>
+                  <span>Renda <strong>{formatMoney(selectedAgent.total_income_cents)}</strong></span>
+                  <span>Despesas <strong>{formatMoney(selectedAgent.total_expense_cents)}</strong></span>
+                  <span>Reserva <strong>{selectedAgent.financial_reserve_days.toFixed(1).replace('.', ',')} dias</strong></span>
+                  <span>Moradia <strong>{selectedHome?.name ?? selectedAgent.home_id}</strong></span>
+                  <span>Custo moradia <strong>{formatMoney(selectedAgent.housing_cost_cents)}/{selectedAgent.recurring_expense_period_days} dias</strong></span>
+                </div>
                 <div className="resource-row" aria-label="Recursos do morador">
-                  <span>Dinheiro <strong>{formatMoney(selectedAgent.money_cents)}</strong></span>
                   <span>Comida <strong>{selectedAgent.food_units} {selectedAgent.food_units === 1 ? 'unidade' : 'unidades'}</strong></span>
+                  <span>Patrimônio líquido <strong>{formatMoney(selectedAgent.net_worth_cents)}</strong></span>
                 </div>
                 <div className="employment-box" aria-label="Emprego do morador">
                   <span>Profissão <strong>{selectedAgent.profession}</strong></span>

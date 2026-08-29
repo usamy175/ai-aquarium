@@ -23,8 +23,8 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         assert health.status_code == 200
         assert health.json()["agents"] == 10
         assert world.status_code == 200
-        assert world.json()["version"] == "0.5"
-        assert websocket_world["version"] == "0.5"
+        assert world.json()["version"] == "0.6"
+        assert websocket_world["version"] == "0.6"
         assert len(world.json()["agents"]) == 10
         action_fields = {
             "hunger",

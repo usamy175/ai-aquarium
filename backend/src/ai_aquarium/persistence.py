@@ -79,6 +79,30 @@ class AgentRow(Base):
     mood_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     money_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=7_200)
     food_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    housing_cost_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    housing_comfort: Mapped[float] = mapped_column(Float, nullable=False, default=50.0)
+    basic_expense_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    recurring_expense_period_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=7
+    )
+    economy_started_at: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    last_recurring_expense_period: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    total_income_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_food_expense_cents: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    total_recurring_expense_cents: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    missed_recurring_expense_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    financial_reserve_low: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    economy_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sociability: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     ambition: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     responsibility: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
@@ -281,6 +305,18 @@ class WorldRepository:
                 f"INTEGER NOT NULL DEFAULT {self._initial_money_cents}"
             ),
             "food_units": f"INTEGER NOT NULL DEFAULT {self._initial_food_units}",
+            "housing_cost_cents": "INTEGER NOT NULL DEFAULT 0",
+            "housing_comfort": "FLOAT NOT NULL DEFAULT 50.0",
+            "basic_expense_cents": "INTEGER NOT NULL DEFAULT 0",
+            "recurring_expense_period_days": "INTEGER NOT NULL DEFAULT 7",
+            "economy_started_at": "FLOAT NOT NULL DEFAULT 0.0",
+            "last_recurring_expense_period": "INTEGER NOT NULL DEFAULT 0",
+            "total_income_cents": "INTEGER NOT NULL DEFAULT 0",
+            "total_food_expense_cents": "INTEGER NOT NULL DEFAULT 0",
+            "total_recurring_expense_cents": "INTEGER NOT NULL DEFAULT 0",
+            "missed_recurring_expense_count": "INTEGER NOT NULL DEFAULT 0",
+            "financial_reserve_low": "BOOLEAN NOT NULL DEFAULT 0",
+            "economy_version": "INTEGER NOT NULL DEFAULT 0",
             "sociability": "INTEGER NOT NULL DEFAULT 50",
             "ambition": "INTEGER NOT NULL DEFAULT 50",
             "responsibility": "INTEGER NOT NULL DEFAULT 50",
@@ -506,6 +542,18 @@ class WorldRepository:
         row.mood_version = agent.mood_version
         row.money_cents = agent.money_cents
         row.food_units = agent.food_units
+        row.housing_cost_cents = agent.housing_cost_cents
+        row.housing_comfort = agent.housing_comfort
+        row.basic_expense_cents = agent.basic_expense_cents
+        row.recurring_expense_period_days = agent.recurring_expense_period_days
+        row.economy_started_at = agent.economy_started_at
+        row.last_recurring_expense_period = agent.last_recurring_expense_period
+        row.total_income_cents = agent.total_income_cents
+        row.total_food_expense_cents = agent.total_food_expense_cents
+        row.total_recurring_expense_cents = agent.total_recurring_expense_cents
+        row.missed_recurring_expense_count = agent.missed_recurring_expense_count
+        row.financial_reserve_low = agent.financial_reserve_low
+        row.economy_version = agent.economy_version
         row.sociability = agent.personality.sociability
         row.ambition = agent.personality.ambition
         row.responsibility = agent.personality.responsibility
@@ -595,6 +643,18 @@ class WorldRepository:
             mood_version=row.mood_version,
             money_cents=row.money_cents,
             food_units=row.food_units,
+            housing_cost_cents=row.housing_cost_cents,
+            housing_comfort=row.housing_comfort,
+            basic_expense_cents=row.basic_expense_cents,
+            recurring_expense_period_days=row.recurring_expense_period_days,
+            economy_started_at=row.economy_started_at,
+            last_recurring_expense_period=row.last_recurring_expense_period,
+            total_income_cents=row.total_income_cents,
+            total_food_expense_cents=row.total_food_expense_cents,
+            total_recurring_expense_cents=row.total_recurring_expense_cents,
+            missed_recurring_expense_count=row.missed_recurring_expense_count,
+            financial_reserve_low=row.financial_reserve_low,
+            economy_version=row.economy_version,
             personality=Personality(
                 sociability=row.sociability,
                 ambition=row.ambition,

@@ -30,6 +30,7 @@ class UtilityParameters:
     work_energy_low: float = 25.0
     work_energy_high: float = 75.0
     financial_target_cents: int = 7_200
+    financial_target_reserve_days: float = 85.0
     wander_baseline: float = 0.2
 
 
@@ -41,6 +42,7 @@ class DecisionContext:
     work_available: bool
     work_urgency: float
     food_package_price_cents: int
+    financial_reserve_days: float | None = None
     decision_seed: int = 0
     social_target_id: str | None = None
     social_opportunity_score: float = 0.0
@@ -271,8 +273,15 @@ class WorkCandidate:
             agent.energy, parameters.work_energy_low, parameters.work_energy_high
         )
         hunger_readiness = 1.0 - 0.7 * hunger_urgency(agent, parameters)
-        financial_need = 1.0 - clamp(
-            agent.money_cents / max(1, parameters.financial_target_cents)
+        financial_need = (
+            1.0
+            - clamp(
+                context.financial_reserve_days
+                / parameters.financial_target_reserve_days
+            )
+            if context.financial_reserve_days is not None
+            else 1.0
+            - clamp(agent.money_cents / max(1, parameters.financial_target_cents))
         )
         financial_motivation = 0.25 + 0.75 * financial_need
         return available_evaluation(

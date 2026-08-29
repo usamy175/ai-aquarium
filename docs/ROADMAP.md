@@ -108,6 +108,11 @@ The final seed-2026 100-day run completed 846 shifts, 270 purchases, and 618 con
 
 ## Milestone 4 — Emergência
 
+- [x] Milestone 4A: add persistent personal accounting with separate balance, cumulative income/expenses, reserve days, and net worth without introducing class labels or assets.
+- [x] Add deterministic weekly housing and basic maintenance/utilities costs, five restrained comfort profiles, and a small sleep-recovery effect with no social prestige.
+- [x] Apply paid/missed recurring periods exactly once across restart, never create negative balance or debt, and preserve one food-package survival reserve.
+- [x] Reuse the explainable `WORK` financial consideration and contextual goal selection; keep survival, schedules, action effects, and `BUILD_SAVINGS` liquid-balance semantics authoritative.
+- [x] Add structured transition events, additive SQLite migration, selected-agent economic presentation, controlled/restart tests, four-seed 30-day validation, and seed-2026 100-day validation.
 - Add longer action chains or competing higher-level pressures only in a separately scoped milestone; do not replace the bounded Milestone 3E personal-goal contract implicitly.
 - Detect event patterns and assign story-interest scores.
 - Add rare rule-based incidents and consequences.

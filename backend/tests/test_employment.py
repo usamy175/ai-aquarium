@@ -186,6 +186,7 @@ def test_salary_payment_is_idempotent_for_the_same_work_day() -> None:
     assert first.applied is True
     assert repeated.applied is False
     assert resident.money_cents == 1_200
+    assert resident.total_income_cents == 1_200
     assert resident.last_paid_work_day == 3
 
 
