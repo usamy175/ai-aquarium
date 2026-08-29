@@ -11,6 +11,7 @@ from ai_aquarium.domain import (
     ActionType,
     EventType,
     LocationFunction,
+    PersonalGoalStatus,
     RelationshipState,
 )
 from ai_aquarium.persistence import WorldRepository
@@ -59,13 +60,13 @@ def normalized_entropy(counts: Counter[str]) -> float:
     return round(entropy / math.log(len(ActionType)), 4)
 
 
-async def run(days: int = 30) -> dict[str, object]:
+async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="ai-aquarium-long-run-") as temporary_dir:
         database_path = Path(temporary_dir) / "world.db"
         database_url = f"sqlite:///{database_path.as_posix()}"
         settings = Settings(
             database_url=database_url,
-            seed=2026,
+            seed=seed,
             save_interval_seconds=10_000,
             recent_event_limit=500,
         )
@@ -102,6 +103,19 @@ async def run(days: int = 30) -> dict[str, object]:
         chosen_mood_adjustment_totals: Counter[str] = Counter()
         mood_changed_choices: Counter[str] = Counter()
         mood_daily_trajectories: dict[str, list[float]] = defaultdict(list)
+        goal_started_by_type: Counter[str] = Counter()
+        goal_completed_by_type: Counter[str] = Counter()
+        goal_abandoned_by_type: Counter[str] = Counter()
+        goal_transitions: list[dict[str, object]] = []
+        goal_history_by_agent: dict[str, list[dict[str, object]]] = defaultdict(list)
+        goal_adjustment_totals: Counter[str] = Counter()
+        goal_adjustment_counts: Counter[str] = Counter()
+        goal_adjustment_signs: dict[str, Counter[str]] = defaultdict(Counter)
+        chosen_goal_adjustment_totals: Counter[str] = Counter()
+        goal_changed_choices: Counter[str] = Counter()
+        seen_goal_terminal_ids: set[str] = set()
+        duplicate_goal_terminal_events = 0
+        invalid_goal_observations = 0
         extreme_mood_started_at: dict[str, float | None] = {
             agent.id: None for agent in engine.agents
         }
@@ -324,6 +338,36 @@ async def run(days: int = 30) -> dict[str, object]:
                             "current_mood": event.metadata["current_mood"],
                         }
                     )
+                if event.type in {
+                    EventType.GOAL_STARTED,
+                    EventType.GOAL_COMPLETED,
+                    EventType.GOAL_ABANDONED,
+                }:
+                    goal_type = str(event.metadata["goal_type"])
+                    record = {
+                        "event": event.type.value,
+                        "agent_id": event.agent_ids[0],
+                        "goal_id": event.metadata["goal_id"],
+                        "goal_type": goal_type,
+                        "world_minutes": event.world_time.total_minutes,
+                        "progress": event.metadata["progress"],
+                        "target": event.metadata["target"],
+                        "duration_minutes": event.metadata.get("duration_minutes"),
+                        "end_reason": event.metadata.get("end_reason"),
+                    }
+                    goal_transitions.append(record)
+                    goal_history_by_agent[event.agent_ids[0]].append(record)
+                    if event.type == EventType.GOAL_STARTED:
+                        goal_started_by_type[goal_type] += 1
+                    else:
+                        goal_id = str(event.metadata["goal_id"])
+                        if goal_id in seen_goal_terminal_ids:
+                            duplicate_goal_terminal_events += 1
+                        seen_goal_terminal_ids.add(goal_id)
+                        if event.type == EventType.GOAL_COMPLETED:
+                            goal_completed_by_type[goal_type] += 1
+                        else:
+                            goal_abandoned_by_type[goal_type] += 1
                 last_sequence = max(last_sequence, event.sequence)
 
             for agent in snapshot.agents:
@@ -411,6 +455,21 @@ async def run(days: int = 30) -> dict[str, object]:
                     or agent.mood_version != 1
                 ):
                     invalid_state_observations += 1
+                goal = agent.personal_goal
+                if goal is not None and (
+                    goal.progress < 0
+                    or goal.progress > goal.target
+                    or (
+                        goal.status == PersonalGoalStatus.ACTIVE
+                        and goal.ended_at is not None
+                    )
+                    or (
+                        goal.status != PersonalGoalStatus.ACTIVE
+                        and (goal.ended_at is None or goal.end_reason is None)
+                    )
+                    or goal.version != 1
+                ):
+                    invalid_goal_observations += 1
 
                 previous_action = previous_actions[agent.id]
                 if previous_action != agent.current_action:
@@ -474,6 +533,20 @@ async def run(days: int = 30) -> dict[str, object]:
                             counterfactual_score = score_without_mood
                     if counterfactual.action != evaluation.chosen_action:
                         mood_changed_choices[evaluation.chosen_action.value] += 1
+                    goal_counterfactual = available_candidates[0]
+                    goal_counterfactual_score = (
+                        goal_counterfactual.score
+                        - goal_counterfactual.goal_adjustment
+                    )
+                    for candidate in available_candidates[1:]:
+                        score_without_goal = (
+                            candidate.score - candidate.goal_adjustment
+                        )
+                        if score_without_goal > goal_counterfactual_score:
+                            goal_counterfactual = candidate
+                            goal_counterfactual_score = score_without_goal
+                    if goal_counterfactual.action != evaluation.chosen_action:
+                        goal_changed_choices[evaluation.chosen_action.value] += 1
                     for candidate in evaluation.actions:
                         if candidate.available:
                             if candidate.base_score is None or candidate.score is None:
@@ -491,7 +564,8 @@ async def run(days: int = 30) -> dict[str, object]:
                                         1.0,
                                         candidate.base_score
                                         + candidate.personality_adjustment
-                                        + candidate.mood_adjustment,
+                                        + candidate.mood_adjustment
+                                        + candidate.goal_adjustment,
                                     ),
                                 )
                                 if (
@@ -511,6 +585,17 @@ async def run(days: int = 30) -> dict[str, object]:
                                     if candidate.mood_adjustment > 0
                                     else "negative"
                                     if candidate.mood_adjustment < 0
+                                    else "zero"
+                                ] += 1
+                                goal_adjustment_totals[candidate.action.value] += (
+                                    candidate.goal_adjustment
+                                )
+                                goal_adjustment_counts[candidate.action.value] += 1
+                                goal_adjustment_signs[candidate.action.value][
+                                    "positive"
+                                    if candidate.goal_adjustment > 0
+                                    else "negative"
+                                    if candidate.goal_adjustment < 0
                                     else "zero"
                                 ] += 1
                         else:
@@ -537,6 +622,9 @@ async def run(days: int = 30) -> dict[str, object]:
                         )
                         chosen_mood_adjustment_totals[agent.id] += (
                             selected.mood_adjustment
+                        )
+                        chosen_goal_adjustment_totals[agent.id] += (
+                            selected.goal_adjustment
                         )
 
             if (step_index + 1) % (24 * 12) == 0:
@@ -614,6 +702,19 @@ async def run(days: int = 30) -> dict[str, object]:
                     "final": round(agents_by_id[agent_id].mood, 2),
                     "average_chosen_adjustment": round(
                         chosen_mood_adjustment_totals[agent_id]
+                        / sum(decisions_by_agent[agent_id].values()),
+                        5,
+                    ),
+                },
+                "goal": {
+                    "current": (
+                        agents_by_id[agent_id].personal_goal.model_dump(mode="json")
+                        if agents_by_id[agent_id].personal_goal is not None
+                        else None
+                    ),
+                    "history": goal_history_by_agent[agent_id],
+                    "average_chosen_adjustment": round(
+                        chosen_goal_adjustment_totals[agent_id]
                         / sum(decisions_by_agent[agent_id].values()),
                         5,
                     ),
@@ -778,8 +879,24 @@ async def run(days: int = 30) -> dict[str, object]:
         rare_pairs = sorted(
             conversation_pairs.items(), key=lambda item: (item[1], item[0])
         )[:5]
+        goal_duration_minutes: dict[str, list[float]] = defaultdict(list)
+        for transition in goal_transitions:
+            if transition["event"] == EventType.GOAL_STARTED.value:
+                continue
+            duration = transition.get("duration_minutes")
+            if isinstance(duration, (int, float)):
+                goal_duration_minutes[str(transition["goal_type"])].append(
+                    float(duration)
+                )
+        final_goal_status_counts = Counter(
+            agent.personal_goal.status.value
+            if agent.personal_goal is not None
+            else "NONE"
+            for agent in engine.agents
+        )
         summary: dict[str, object] = {
             "simulated_days": days,
+            "seed": seed,
             "agents": len(engine.agents),
             "seen_actions": sorted(seen_actions),
             "event_counts": dict(sorted(event_counts.items())),
@@ -892,6 +1009,50 @@ async def run(days: int = 30) -> dict[str, object]:
                 "max_continuous_extreme_duration_minutes": round(
                     max_extreme_mood_duration, 2
                 ),
+            },
+            "goals": {
+                "started_by_type": dict(sorted(goal_started_by_type.items())),
+                "completed_by_type": dict(sorted(goal_completed_by_type.items())),
+                "abandoned_by_type": dict(sorted(goal_abandoned_by_type.items())),
+                "distinct_types_started": len(goal_started_by_type),
+                "final_status_counts": dict(sorted(final_goal_status_counts.items())),
+                "duration_minutes_by_type": {
+                    goal_type: {
+                        "count": len(values),
+                        "average": round(sum(values) / len(values), 2),
+                        "range": [round(min(values), 2), round(max(values), 2)],
+                    }
+                    for goal_type, values in sorted(goal_duration_minutes.items())
+                },
+                "transition_records": goal_transitions,
+                "per_agent_history": {
+                    agent_id: values
+                    for agent_id, values in sorted(goal_history_by_agent.items())
+                },
+                "final_by_agent": {
+                    agent.id: (
+                        agent.personal_goal.model_dump(mode="json")
+                        if agent.personal_goal is not None
+                        else None
+                    )
+                    for agent in sorted(engine.agents, key=lambda item: item.id)
+                },
+                "average_utility_adjustment_by_action": {
+                    action: round(
+                        goal_adjustment_totals[action]
+                        / goal_adjustment_counts[action],
+                        5,
+                    )
+                    for action in sorted(goal_adjustment_counts)
+                },
+                "utility_adjustment_signs_by_action": {
+                    action: dict(sorted(counts.items()))
+                    for action, counts in sorted(goal_adjustment_signs.items())
+                },
+                "changed_choice_count": sum(goal_changed_choices.values()),
+                "changed_choices": dict(sorted(goal_changed_choices.items())),
+                "duplicate_terminal_events": duplicate_goal_terminal_events,
+                "invalid_observations": invalid_goal_observations,
             },
             "social": {
                 "completed_conversations": total_conversations,
@@ -1119,12 +1280,19 @@ async def run(days: int = 30) -> dict[str, object]:
             mood_event_causes.values()
         ):
             raise RuntimeError("mood event accounting diverged")
+        if event_counts[EventType.GOAL_STARTED.value] == 0:
+            raise RuntimeError("no personal goal was started")
+        if duplicate_goal_terminal_events:
+            raise RuntimeError("a goal emitted more than one terminal event")
+        if invalid_goal_observations:
+            raise RuntimeError("an invalid personal goal state was observed")
         return summary
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Validate a long AI Aquarium run")
     parser.add_argument("--days", type=int, default=30)
+    parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument(
         "--compact",
         action="store_true",
@@ -1134,6 +1302,11 @@ def parse_args() -> argparse.Namespace:
         "--metrics",
         action="store_true",
         help="Print only cross-system validation metrics",
+    )
+    parser.add_argument(
+        "--diversity",
+        action="store_true",
+        help="Print a compact multi-seed goal and sustainability check",
     )
     return parser.parse_args()
 
@@ -1145,11 +1318,13 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
     assert isinstance(metrics, dict)
     return {
         "simulated_days": summary["simulated_days"],
+        "seed": summary["seed"],
         "event_counts": summary["event_counts"],
         "chosen_actions": utility["chosen_actions"],
         "personality_modifier_counts": utility["personality_modifier_counts"],
         "personality_correlations": utility["personality_correlations"],
         "mood": summary["mood"],
+        "goals": summary["goals"],
         "social": summary["social"],
         "per_agent": {
             agent_id: {
@@ -1167,6 +1342,7 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
                 ],
                 "needs": values["needs"],
                 "mood": values["mood"],
+                "goal": values["goal"],
                 "final_money_cents": values["final_money_cents"],
             }
             for agent_id, values in metrics.items()
@@ -1181,10 +1357,12 @@ def compact_summary(summary: dict[str, object]) -> dict[str, object]:
 def metrics_summary(summary: dict[str, object]) -> dict[str, object]:
     utility = summary["utility_ai"]
     mood = summary["mood"]
+    goals = summary["goals"]
     social = summary["social"]
     behavior = summary["behavior"]
     assert isinstance(utility, dict)
     assert isinstance(mood, dict)
+    assert isinstance(goals, dict)
     assert isinstance(social, dict)
     assert isinstance(behavior, dict)
     trajectories = mood["daily_trajectories"]
@@ -1198,10 +1376,40 @@ def metrics_summary(summary: dict[str, object]) -> dict[str, object]:
         agent_id: trajectories[agent_id]
         for agent_id in ("agent-01", "agent-04", "agent-10")
     }
+    goal_metrics = {
+        key: value
+        for key, value in goals.items()
+        if key not in {"transition_records", "per_agent_history", "final_by_agent"}
+    }
+    histories = goals["per_agent_history"]
+    final_goals = goals["final_by_agent"]
+    assert isinstance(histories, dict)
+    assert isinstance(final_goals, dict)
+    goal_metrics["per_agent"] = {
+        agent_id: {
+            "history": [
+                {
+                    key: transition[key]
+                    for key in (
+                        "event",
+                        "goal_type",
+                        "world_minutes",
+                        "duration_minutes",
+                        "end_reason",
+                    )
+                }
+                for transition in histories.get(agent_id, [])
+            ],
+            "final": final_goals[agent_id],
+        }
+        for agent_id in final_goals
+    }
     return {
         "simulated_days": summary["simulated_days"],
+        "seed": summary["seed"],
         "event_counts": summary["event_counts"],
         "mood": mood_metrics,
+        "goals": goal_metrics,
         "social": {
             key: social[key]
             for key in (
@@ -1237,11 +1445,79 @@ def metrics_summary(summary: dict[str, object]) -> dict[str, object]:
     }
 
 
+def diversity_summary(summary: dict[str, object]) -> dict[str, object]:
+    goals = summary["goals"]
+    social = summary["social"]
+    resources = summary["resource_totals"]
+    behavior = summary["behavior"]
+    assert isinstance(goals, dict)
+    assert isinstance(social, dict)
+    assert isinstance(resources, dict)
+    assert isinstance(behavior, dict)
+    return {
+        "simulated_days": summary["simulated_days"],
+        "seed": summary["seed"],
+        "goals": {
+            key: goals[key]
+            for key in (
+                "started_by_type",
+                "completed_by_type",
+                "abandoned_by_type",
+                "distinct_types_started",
+                "final_status_counts",
+                "duration_minutes_by_type",
+                "average_utility_adjustment_by_action",
+                "changed_choice_count",
+                "duplicate_terminal_events",
+                "invalid_observations",
+            )
+        },
+        "event_counts": {
+            event_type: summary["event_counts"][event_type]
+            for event_type in (
+                EventType.WORK_FINISHED.value,
+                EventType.FOOD_PURCHASED.value,
+                EventType.CONVERSATION_FINISHED.value,
+            )
+        },
+        "needs": summary["needs"],
+        "resources": {
+            key: resources[key]
+            for key in (
+                "minimum_agent_money_cents",
+                "agents_that_reached_zero_money",
+                "duplicate_salary_payments",
+                "invalid_state_observations",
+            )
+        },
+        "social": {
+            key: social[key]
+            for key in (
+                "completed_conversations",
+                "active_interactions_at_end",
+                "max_social_action_age_minutes",
+                "social_action_interruptions",
+                "invalid_social_observations",
+            )
+        },
+        "behavior": {
+            key: behavior[key]
+            for key in (
+                "committed_action_interruptions",
+                "max_timed_action_age_minutes",
+                "agents_without_core_completion",
+            )
+        },
+    }
+
+
 if __name__ == "__main__":
     arguments = parse_args()
-    result = asyncio.run(run(arguments.days))
+    result = asyncio.run(run(arguments.days, arguments.seed))
     if arguments.metrics:
         result = metrics_summary(result)
+    elif arguments.diversity:
+        result = diversity_summary(result)
     elif arguments.compact:
         result = compact_summary(result)
     print(json.dumps(result, ensure_ascii=False, indent=2))

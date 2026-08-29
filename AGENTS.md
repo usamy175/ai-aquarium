@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 3D: persistent temporary emotional valence layered conservatively over the calibrated Milestone 3C social foundation.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 3E: deterministic persistent medium-term personal goals layered conservatively over Utility AI, personality, mood, and the calibrated Milestone 3C social foundation.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -14,6 +14,8 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/needs.py`: pure hunger/energy progression and threshold detection.
 - `backend/src/ai_aquarium/mood.py`: pure mood recovery, bounded stimuli, causes, and centralized parameters.
 - `backend/src/ai_aquarium/mood_influence.py`: bounded, survival-scaled mood adjustments to existing Utility AI scores.
+- `backend/src/ai_aquarium/goals.py`: deterministic contextual goal selection, measurable progress, lifecycle, cooldowns, and terminal transitions.
+- `backend/src/ai_aquarium/goal_influence.py`: bounded, survival-scaled active-goal adjustments to existing Utility AI scores.
 - `backend/src/ai_aquarium/decision_engine.py`: pure Utility AI candidates, considerations, normalized scoring, and deterministic selection.
 - `backend/src/ai_aquarium/personality.py`: seeded personality generation and bounded score modifiers; no action effects.
 - `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, bounded memories, and formal bond transitions.
@@ -106,3 +108,7 @@ cd frontend; npm run dev
 34. Mood adjusts scores only after base Utility AI and personality, remains separately explainable, and uses the same survival suppression boundary. It never changes availability, work commitments, action effects, or economic mutations.
 35. Shared conversation mood may alter affinity only through the bounded component in `social.py`. Keep it small relative to compatibility/noise and do not let the resulting mood stimulus feed back into the conversation that produced it.
 36. Existing worlds migrate to neutral mood without resetting affinity, memories, bonds, employment, resources, actions, or event history. Persist mood value, baseline, simulated-time timestamp, and schema version atomically with the agent.
+37. Personal goals are persistent medium-term intent, never action executors. Selection and progress belong in `goals.py`; score influence belongs in `goal_influence.py`; lifecycle orchestration and significant event publication belong in `simulation.py`.
+38. Goal selection must remain deterministic from seed, stable agent ID, selection count, personality, and current life context. Do not use global randomness, rigid trait-to-goal mappings, or artificial population quotas.
+39. Every goal needs explicit measurable progress, a multi-day minimum duration, limited completion/abandonment conditions, delayed replacement, and same-type cooldown. Emit only lifecycle transitions; never progress-per-tick events.
+40. Goal influence runs after personality and mood, stays separately explainable, cannot make an unavailable action available, and uses the same survival suppression boundary. Goals must not change action effects, partner ranking, relationship criteria, economic mutations, or committed-action lifecycle.

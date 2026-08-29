@@ -79,6 +79,26 @@ class RelationshipState(StrEnum):
     RIVAL = "RIVAL"
 
 
+class PersonalGoalType(StrEnum):
+    BUILD_SAVINGS = "BUILD_SAVINGS"
+    SOCIAL_CONNECTION = "SOCIAL_CONNECTION"
+    WORK_STABILITY = "WORK_STABILITY"
+    PERSONAL_WELLBEING = "PERSONAL_WELLBEING"
+    EXPLORE_SOCIAL_NETWORK = "EXPLORE_SOCIAL_NETWORK"
+
+
+class PersonalGoalStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    COMPLETED = "COMPLETED"
+    ABANDONED = "ABANDONED"
+
+
+class PersonalGoalEndReason(StrEnum):
+    TARGET_REACHED = "TARGET_REACHED"
+    STALLED = "STALLED"
+    DEADLINE_REACHED = "DEADLINE_REACHED"
+
+
 class EventType(StrEnum):
     WORLD_STARTED = "WORLD_STARTED"
     WORLD_RESUMED = "WORLD_RESUMED"
@@ -112,6 +132,9 @@ class EventType(StrEnum):
     RIVALRY_FORMED = "RIVALRY_FORMED"
     RIVALRY_ENDED = "RIVALRY_ENDED"
     MOOD_CHANGED = "MOOD_CHANGED"
+    GOAL_STARTED = "GOAL_STARTED"
+    GOAL_COMPLETED = "GOAL_COMPLETED"
+    GOAL_ABANDONED = "GOAL_ABANDONED"
 
 
 class WorldTime(BaseModel):
@@ -226,6 +249,44 @@ class PersonalityModifier(BaseModel):
     effect: float = Field(ge=-0.2, le=0.2)
 
 
+class PersonalGoal(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    type: PersonalGoalType
+    status: PersonalGoalStatus = PersonalGoalStatus.ACTIVE
+    started_at: float = Field(ge=0)
+    updated_at: float = Field(ge=0)
+    minimum_duration_until: float = Field(ge=0)
+    deadline_at: float = Field(ge=0)
+    last_progress_at: float = Field(ge=0)
+    progress: float = Field(default=0.0, ge=0)
+    target: float = Field(gt=0)
+    tracked_agent_ids: list[str] = Field(default_factory=list)
+    ended_at: float | None = Field(default=None, ge=0)
+    end_reason: PersonalGoalEndReason | None = None
+    version: int = Field(default=1, ge=1)
+
+    @model_validator(mode="after")
+    def validate_lifecycle(self) -> Self:
+        if self.updated_at < self.started_at:
+            raise ValueError("goal updates cannot precede its start")
+        if not self.started_at <= self.minimum_duration_until <= self.deadline_at:
+            raise ValueError("goal duration bounds must be ordered")
+        if self.last_progress_at < self.started_at:
+            raise ValueError("goal progress cannot precede its start")
+        if len(self.tracked_agent_ids) != len(set(self.tracked_agent_ids)):
+            raise ValueError("goal tracked agent ids must be unique")
+        if self.status == PersonalGoalStatus.ACTIVE:
+            if self.ended_at is not None or self.end_reason is not None:
+                raise ValueError("active goals cannot have an end state")
+        elif self.ended_at is None or self.end_reason is None:
+            raise ValueError("terminal goals require an end timestamp and reason")
+        elif self.ended_at < self.started_at:
+            raise ValueError("goal ending cannot precede its start")
+        return self
+
+
 class ActionDecisionEvaluation(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -239,6 +300,8 @@ class ActionDecisionEvaluation(BaseModel):
     personality_scale: float = Field(default=0.0, ge=0, le=1)
     mood_adjustment: float = Field(default=0.0, ge=-0.1, le=0.1)
     mood_scale: float = Field(default=0.0, ge=0, le=1)
+    goal_adjustment: float = Field(default=0.0, ge=-0.1, le=0.1)
+    goal_scale: float = Field(default=0.0, ge=0, le=1)
     target_agent_id: str | None = None
     unavailable_reason: DecisionUnavailableReason | None = None
 
@@ -258,7 +321,10 @@ class ActionDecisionEvaluation(BaseModel):
                 0.0,
                 min(
                     1.0,
-                    self.base_score + modifier_total + self.mood_adjustment,
+                    self.base_score
+                    + modifier_total
+                    + self.mood_adjustment
+                    + self.goal_adjustment,
                 ),
             )
             if abs(expected - self.score) > 1e-9:
@@ -272,6 +338,8 @@ class ActionDecisionEvaluation(BaseModel):
             or self.personality_scale != 0
             or self.mood_adjustment != 0
             or self.mood_scale != 0
+            or self.goal_adjustment != 0
+            or self.goal_scale != 0
         ):
             raise ValueError("unavailable decisions require only an unavailable reason")
         return self
@@ -341,6 +409,10 @@ class AgentState(BaseModel):
     social_interaction_id: str | None = None
     social_cooldown_until: float = Field(default=0.0, ge=0)
     social_memories: list[SocialMemory] = Field(default_factory=list)
+    personal_goal: PersonalGoal | None = None
+    goal_selection_count: int = Field(default=0, ge=0)
+    goal_available_at: float = Field(default=0.0, ge=0)
+    goal_cooldowns: dict[PersonalGoalType, float] = Field(default_factory=dict)
     last_decision: DecisionEvaluation | None = None
 
     @model_validator(mode="after")
@@ -366,7 +438,7 @@ class WorldEvent(BaseModel):
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.4"
+    version: str = "0.5"
     seed: int
     time: WorldTime
     map_width: int

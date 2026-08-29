@@ -18,6 +18,8 @@ class MoodCause(StrEnum):
     HUNGER_HIGH = "HUNGER_HIGH"
     ENERGY_LOW = "ENERGY_LOW"
     MONEY_LOW = "MONEY_LOW"
+    GOAL_COMPLETED = "GOAL_COMPLETED"
+    GOAL_ABANDONED = "GOAL_ABANDONED"
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,8 @@ class MoodParameters:
     hunger_high: float = -6.0
     energy_low: float = -5.0
     money_low: float = -4.0
+    goal_completed: float = 4.0
+    goal_abandoned: float = -2.0
 
 
 @dataclass(frozen=True)
@@ -132,6 +136,14 @@ def stimulus_for_event(
         EventType.HUNGER_HIGH: (MoodCause.HUNGER_HIGH, policy.hunger_high),
         EventType.ENERGY_LOW: (MoodCause.ENERGY_LOW, policy.energy_low),
         EventType.MONEY_LOW: (MoodCause.MONEY_LOW, policy.money_low),
+        EventType.GOAL_COMPLETED: (
+            MoodCause.GOAL_COMPLETED,
+            policy.goal_completed,
+        ),
+        EventType.GOAL_ABANDONED: (
+            MoodCause.GOAL_ABANDONED,
+            policy.goal_abandoned,
+        ),
     }
     return values.get(event_type)
 

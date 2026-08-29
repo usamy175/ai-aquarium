@@ -24,6 +24,10 @@ from ai_aquarium.domain import (
     ActionType,
     AgentState,
     EventType,
+    PersonalGoal,
+    PersonalGoalEndReason,
+    PersonalGoalStatus,
+    PersonalGoalType,
     Personality,
     PersonalityTrait,
     RelationshipState,
@@ -109,6 +113,31 @@ class AgentRow(Base):
     )
     social_cooldown_until: Mapped[float] = mapped_column(
         Float, nullable=False, default=0.0
+    )
+    goal_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    goal_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    goal_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    goal_started_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    goal_updated_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    goal_minimum_duration_until: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    goal_deadline_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    goal_last_progress_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    goal_progress: Mapped[float | None] = mapped_column(Float, nullable=True)
+    goal_target: Mapped[float | None] = mapped_column(Float, nullable=True)
+    goal_tracked_agent_ids_json: Mapped[str] = mapped_column(
+        Text, nullable=False, default="[]"
+    )
+    goal_ended_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    goal_end_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    goal_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    goal_selection_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    goal_available_at: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    goal_cooldowns_json: Mapped[str] = mapped_column(
+        Text, nullable=False, default="{}"
     )
 
 
@@ -277,6 +306,23 @@ class WorldRepository:
             "social_partner_id": "VARCHAR(40)",
             "social_interaction_id": "VARCHAR(120)",
             "social_cooldown_until": "FLOAT NOT NULL DEFAULT 0.0",
+            "goal_id": "VARCHAR(80)",
+            "goal_type": "VARCHAR(40)",
+            "goal_status": "VARCHAR(20)",
+            "goal_started_at": "FLOAT",
+            "goal_updated_at": "FLOAT",
+            "goal_minimum_duration_until": "FLOAT",
+            "goal_deadline_at": "FLOAT",
+            "goal_last_progress_at": "FLOAT",
+            "goal_progress": "FLOAT",
+            "goal_target": "FLOAT",
+            "goal_tracked_agent_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+            "goal_ended_at": "FLOAT",
+            "goal_end_reason": "VARCHAR(32)",
+            "goal_version": "INTEGER NOT NULL DEFAULT 1",
+            "goal_selection_count": "INTEGER NOT NULL DEFAULT 0",
+            "goal_available_at": "FLOAT NOT NULL DEFAULT 0.0",
+            "goal_cooldowns_json": "TEXT NOT NULL DEFAULT '{}'",
         }
         personality_columns = {trait.value for trait in PersonalityTrait}
         missing_personality_columns = sorted(personality_columns - columns)
@@ -483,6 +529,47 @@ class WorldRepository:
         row.social_partner_id = agent.social_partner_id
         row.social_interaction_id = agent.social_interaction_id
         row.social_cooldown_until = agent.social_cooldown_until
+        row.goal_selection_count = agent.goal_selection_count
+        row.goal_available_at = agent.goal_available_at
+        row.goal_cooldowns_json = json.dumps(
+            {
+                goal_type.value: available_at
+                for goal_type, available_at in agent.goal_cooldowns.items()
+            }
+        )
+        goal = agent.personal_goal
+        if goal is None:
+            row.goal_id = None
+            row.goal_type = None
+            row.goal_status = None
+            row.goal_started_at = None
+            row.goal_updated_at = None
+            row.goal_minimum_duration_until = None
+            row.goal_deadline_at = None
+            row.goal_last_progress_at = None
+            row.goal_progress = None
+            row.goal_target = None
+            row.goal_tracked_agent_ids_json = "[]"
+            row.goal_ended_at = None
+            row.goal_end_reason = None
+            row.goal_version = 1
+        else:
+            row.goal_id = goal.id
+            row.goal_type = goal.type.value
+            row.goal_status = goal.status.value
+            row.goal_started_at = goal.started_at
+            row.goal_updated_at = goal.updated_at
+            row.goal_minimum_duration_until = goal.minimum_duration_until
+            row.goal_deadline_at = goal.deadline_at
+            row.goal_last_progress_at = goal.last_progress_at
+            row.goal_progress = goal.progress
+            row.goal_target = goal.target
+            row.goal_tracked_agent_ids_json = json.dumps(goal.tracked_agent_ids)
+            row.goal_ended_at = goal.ended_at
+            row.goal_end_reason = (
+                goal.end_reason.value if goal.end_reason is not None else None
+            )
+            row.goal_version = goal.version
 
     @staticmethod
     def _agent_from_row(row: AgentRow) -> AgentState:
@@ -533,6 +620,55 @@ class WorldRepository:
             social_partner_id=row.social_partner_id,
             social_interaction_id=row.social_interaction_id,
             social_cooldown_until=row.social_cooldown_until,
+            personal_goal=WorldRepository._goal_from_row(row),
+            goal_selection_count=row.goal_selection_count,
+            goal_available_at=row.goal_available_at,
+            goal_cooldowns={
+                PersonalGoalType(goal_type): float(available_at)
+                for goal_type, available_at in json.loads(
+                    row.goal_cooldowns_json
+                ).items()
+            },
+        )
+
+    @staticmethod
+    def _goal_from_row(row: AgentRow) -> PersonalGoal | None:
+        if row.goal_id is None:
+            return None
+        if (
+            row.goal_type is None
+            or row.goal_status is None
+            or row.goal_started_at is None
+            or row.goal_updated_at is None
+            or row.goal_minimum_duration_until is None
+            or row.goal_deadline_at is None
+            or row.goal_last_progress_at is None
+            or row.goal_progress is None
+            or row.goal_target is None
+        ):
+            raise ValueError(f"persisted goal {row.goal_id} is incomplete")
+        return PersonalGoal(
+            id=row.goal_id,
+            type=PersonalGoalType(str(row.goal_type)),
+            status=PersonalGoalStatus(str(row.goal_status)),
+            started_at=float(row.goal_started_at),
+            updated_at=float(row.goal_updated_at),
+            minimum_duration_until=float(row.goal_minimum_duration_until),
+            deadline_at=float(row.goal_deadline_at),
+            last_progress_at=float(row.goal_last_progress_at),
+            progress=float(row.goal_progress),
+            target=float(row.goal_target),
+            tracked_agent_ids=[
+                str(agent_id)
+                for agent_id in json.loads(row.goal_tracked_agent_ids_json)
+            ],
+            ended_at=row.goal_ended_at,
+            end_reason=(
+                PersonalGoalEndReason(row.goal_end_reason)
+                if row.goal_end_reason is not None
+                else None
+            ),
+            version=row.goal_version,
         )
 
     @staticmethod

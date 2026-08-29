@@ -12,7 +12,8 @@ Browser (React + Phaser)
         ▼
 FastAPI transport ──► SimulationEngine ──► World clock
                            │   │
-                           │   ├──────────► Utility AI → personality → mood influence → action lifecycle
+                           │   ├──────────► GoalSystem → persistent medium-term intent
+                           │   ├──────────► Utility AI → personality → mood → goal influence → action lifecycle
                            │   ├──────────► SocialSystem → affinity + memories + formal bonds + mood tone
                            │   └──────────► Structured events
                            ▼
@@ -48,18 +49,19 @@ The service returns threshold crossings instead of publishing events itself. `Si
 Milestone 2D implements this flow:
 
 ```text
-Agent state + world time + resource/work availability
+Agent state + world time + resource/work availability + active personal goal
                        → Utility candidates → normalized base scores
                        → bounded personality modifiers → bounded mood adjustment
+                       → bounded goal adjustment
                        → final scores
                        → DecisionEvaluation → chosen ActionType
                        → ActionExecutor → AgentResourceService / EmploymentService
                        → SimulationEngine → structured events
 ```
 
-`UtilityDecisionEngine` evaluates one small candidate object for each action: `WANDER`, `EAT`, `BUY_FOOD`, `REST`, `SLEEP`, `WORK`, and `SOCIALIZE`. Candidates first report explicit availability; impossible actions carry a typed reason and cannot win. The social candidate is available only when `SocialSystem` supplies one eligible nearby partner and records that target in the explanation. Available candidates combine continuous 0–1 considerations with centralized weights and thresholds to produce a normalized base score. `PersonalityInfluence` then applies bounded per-trait modifiers; `MoodInfluence` applies a separately exposed emotional adjustment after personality. The final score is clamped to 0–1. Stable candidate order resolves exact ties, so equal state, seed, personality, mood, and simulated minute produce equal decisions.
+`UtilityDecisionEngine` evaluates one small candidate object for each action: `WANDER`, `EAT`, `BUY_FOOD`, `REST`, `SLEEP`, `WORK`, and `SOCIALIZE`. Candidates first report explicit availability; impossible actions carry a typed reason and cannot win. The social candidate is available only when `SocialSystem` supplies one eligible nearby partner and records that target in the explanation. Available candidates combine continuous 0–1 considerations with centralized weights and thresholds to produce a normalized base score. `PersonalityInfluence` then applies bounded per-trait modifiers, `MoodInfluence` applies a separately exposed emotional adjustment, and `GoalInfluence` applies the active medium-term priority last. The final score is clamped to 0–1. Stable candidate order resolves exact ties, so equal state, seed, personality, mood, goal, and simulated minute produce equal decisions.
 
-The decision layer is pure: it neither mutates the agent nor executes effects, movement, purchases, or salary. `SimulationEngine` provides the context, stores only the latest `DecisionEvaluation` on the agent snapshot, and passes the chosen action to the existing execution path. The evaluation exposes every candidate, its base score, considerations, personality adjustment, mood adjustment, survival scales, final score, availability, reason, and chosen action. It is deliberately transient: SQLite does not retain a decision history and no per-tick decision events are emitted.
+The decision layer is pure: it neither mutates the agent nor executes effects, movement, purchases, or salary. `SimulationEngine` provides the context, stores only the latest `DecisionEvaluation` on the agent snapshot, and passes the chosen action to the existing execution path. The evaluation exposes every candidate, its base score, considerations, personality adjustment, mood adjustment, goal adjustment, survival scales, final score, availability, reason, and chosen action. It is deliberately transient: SQLite does not retain a decision history and no per-tick decision events are emitted.
 
 ### Personality
 
@@ -78,6 +80,14 @@ Recovery is exponential toward baseline with a 720 simulated-minute half-life. A
 `MoodInfluence` is pure and runs after personality. Positive mood can add at most +0.05 to `SOCIALIZE` and +0.02 to `WANDER`; negative mood applies the symmetric reductions and can add at most +0.03 to `REST`. A neutral deadband avoids numerical residue becoming behavior. The same smooth survival pressure used by personality suppresses mood influence to zero at hunger 95 or energy 10. Mood never changes candidate availability, executes actions, interrupts a commitment, moves an agent, pays salary, or mutates resources.
 
 Completed conversations include a shared pair-valence component capped at ±0.35 in the existing bounded affinity formula. The conversation outcome is calculated before its resulting mood stimulus, preventing same-event feedback. Formal bond state itself still never modifies affinity. In the deterministic 100-day validation the mean mood component was −0.0018, only three of 132,933 decisions changed winner, and no agent reached |80|, providing direct evidence that the layer is observable without runaway reinforcement.
+
+### Personal goals
+
+Milestone 3E adds one persistent medium-term `PersonalGoal` per agent without adding actions or execution rules. `goals.py` owns contextual selection, measurable progress, minimum duration, deadlines, limited abandonment, replacement delay, and same-type cooldown. Selection scores the five-candidate catalog deterministically from the world seed, stable agent ID, selection count, all existing traits where semantically relevant, money, needs, mood, known relationships, bounded recent social memories, and the previous goal. SHA-256-derived jitter separates close candidates without global randomness or fixed population quotas.
+
+The catalog uses only existing outcomes: `BUILD_SAVINGS` tracks current integer-cent balance toward a higher reserve; `SOCIAL_CONNECTION` counts completed conversations; `WORK_STABILITY` counts paid completed shifts; `PERSONAL_WELLBEING` accumulates simulated minutes with hunger at most 75 and energy at least 35; and `EXPLORE_SOCIAL_NETWORK` counts distinct completed-conversation partners. Goals last at least four to six simulated days depending on type, have explicit 18–24 day deadlines, wait two days before replacement, and cannot repeat for 12 days after ending. Completion requires both target and minimum duration. Abandonment is restricted to deadline or post-minimum-duration lack of progress. Terminal transitions are idempotent and emit no per-tick progress events.
+
+`GoalInfluence` is pure and runs after mood. It can add at most +0.06 to `WORK`, +0.055 to `SOCIALIZE`, or +0.04 to existing need-maintenance actions, and can reduce `WANDER` by at most 0.02 while saving. It never changes availability, selects a partner, creates an action, mutates progress, interrupts a commitment, or bypasses work/economic constraints. The same smooth survival scale reduces goal influence to zero at hunger 95 or energy 10. The resulting base/personality/mood/goal/final decomposition remains explicit in snapshot v0.5. Goal completion and abandonment may apply only the centralized small mood stimuli +4 and −2; the Milestone 3D recovery and social formulas are otherwise unchanged.
 
 `ActionExecutor` owns mutually exclusive action lifecycle, simulated-time duration, progress, need recovery, and start/finish transitions. `WANDER` is movement-backed and indefinite. `BUY_FOOD` takes 10 simulated minutes after reaching the market, `EAT` lasts 20, `REST` 60, and `SLEEP` 420. `WORK` travels to the assigned workplace, can enter `WAITING_TO_START` after an early arrival, and then runs until that day's configured shift end. Late arrivals work only the remaining scheduled duration. No salary is paid for an abandoned or incomplete shift.
 
@@ -124,6 +134,7 @@ The simulation currently emits:
 - `SOCIAL_APPROACH_STARTED`, `CONVERSATION_STARTED`, `CONVERSATION_FINISHED`, `AFFINITY_CHANGED`
 - `FRIENDSHIP_FORMED`, `FRIENDSHIP_ENDED`, `RIVALRY_FORMED`, `RIVALRY_ENDED`
 - `MOOD_CHANGED` (meaningful explicit stimulus only; never passive recovery)
+- `GOAL_STARTED`, `GOAL_COMPLETED`, `GOAL_ABANDONED` (lifecycle transitions only; never progress ticks)
 
 Low-resource events are emitted only when a mutation crosses the configured threshold, not on every tick.
 
@@ -131,7 +142,7 @@ Low-resource events are emitted only when a mutation crosses the configured thre
 
 The repository maps domain snapshots to SQLAlchemy tables. World state, agents, needs, and events are persisted in one transaction. Static locations are regenerated from the seed/versioned map definition; mutable agent state and the event sequence are stored. Deterministic per-agent journey generation avoids requiring a serialized random-number-generator object.
 
-Startup uses additive migrations for existing SQLite worlds. In addition to Milestone 2 fields and Milestone 3A personality columns, Milestone 3B adds nullable social reservation/cooldown columns plus normalized relationship, active-interaction, and memory tables. Mundo V2 adds the non-breaking `employment_version` column. Milestone 3C additively adds formal state, first/transition timestamps, transition idempotency key, and `relationship_version`. Milestone 3D adds `mood`, `mood_baseline`, `mood_updated_at`, and `mood_version` to agents with deterministic neutral defaults. Legacy relationship rows are marked version 1 and upgraded once from existing affinity, counts, timestamps, and bounded memories; derivation is conservative and emits no historical transition event. Existing affinity, memory, resources, employment, actions, bonds, and event history are not reset. Fresh databases receive the complete SQLAlchemy schema. Static locations are regenerated from the versioned seed map. Saves synchronize mood and bounded social state in the same transaction as agent state and structured events. On load, action and social normalization preserve valid in-progress work/conversations while repairing impossible partial states. `last_decision` remains intentionally transient.
+Startup uses additive migrations for existing SQLite worlds. In addition to Milestone 2 fields and Milestone 3A personality columns, Milestone 3B adds nullable social reservation/cooldown columns plus normalized relationship, active-interaction, and memory tables. Mundo V2 adds the non-breaking `employment_version` column. Milestone 3C additively adds formal state, first/transition timestamps, transition idempotency key, and `relationship_version`. Milestone 3D adds `mood`, `mood_baseline`, `mood_updated_at`, and `mood_version` to agents with deterministic neutral defaults. Milestone 3E additively stores the current goal's typed lifecycle, timestamps, progress, target, distinct-partner IDs, terminal reason/version, selection counter, next-selection timestamp, and per-type cooldowns. Legacy relationship rows are marked version 1 and upgraded once from existing affinity, counts, timestamps, and bounded memories; derivation is conservative and emits no historical transition event. Existing affinity, memory, resources, employment, actions, bonds, mood, and event history are not reset. Fresh databases receive the complete SQLAlchemy schema. Static locations are regenerated from the versioned seed map. Saves synchronize goals, mood, and bounded social state in the same transaction as agent state and structured events. On load, action and social normalization preserve valid in-progress work/conversations while repairing impossible partial states. A goal's stable ID and terminal status prevent duplicate completion across restart. `last_decision` remains intentionally transient.
 
 ### API
 
@@ -139,7 +150,7 @@ FastAPI routes only query the engine and serialize results. The WebSocket endpoi
 
 ### Frontend
 
-React owns dashboard layout, connection state, clock, categorized event feed, camera controls, and the selected-agent detail/debug panels. It renders the server-provided traits, live mood meter/tendency, seven decision candidates, separate base/personality/mood/final score breakdown, current social partner/phase, symmetric affinities, formal relationship badges, interaction counts/timestamps, and recent memories in Portuguese; it does not recalculate scores, mood, or relationships.
+React owns dashboard layout, connection state, clock, categorized event feed, camera controls, and the selected-agent detail/debug panels. It renders the server-provided traits, live mood meter/tendency, current goal description/progress/age/status/reason, seven decision candidates, separate base/personality/mood/goal/final score breakdown, current social partner/phase, symmetric affinities, formal relationship badges, interaction counts/timestamps, and recent memories in Portuguese; it does not recalculate scores, goal progress, mood, or relationships.
 
 Phaser owns canvas lifecycle and presentation. `AquariumScene` creates the illustrated 12-location map once, retains one composed character view per agent, reconciles those views against WebSocket snapshots, and interpolates only toward authoritative coordinates. Café Aurora, Escritório Azul, Oficina Rubi, Ateliê Central, and Mercado Coral have distinct renderer identities while their behavioral roles still come exclusively from backend functions. `visuals.ts` derives a stable placeholder appearance from world seed plus agent ID and maps authoritative action/status fields to presentation states. Appearance never reads personality, money, needs, mood, or social class. Walk cycles, action poses, indicators, social links, affinity feedback, brief neutral-symbol bond feedback, and a brief arrow only when a significant event leaves |mood| at least 60 are visual effects; they cannot complete actions or mutate domain state.
 

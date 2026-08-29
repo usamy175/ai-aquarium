@@ -64,11 +64,15 @@ Exit criterion: agents can sustain a simple multi-day routine and make explainab
 - [x] Milestone 3D: add persistent temporary emotional valence, meaningful structured stimuli, gradual simulated-time recovery, bounded Utility AI/social influence, migration-safe persistence, and selected-agent observability.
 - [x] Preserve all Milestone 3C bond thresholds, hysteresis, idempotency, partner variety, work/survival authority, and deterministic execution.
 - [x] Validate bounds, recovery, causes, persistence/restart, HTTP/WebSocket synchronization, controlled behavioral influence, frontend presentation, and deterministic 30/100-day stability.
+- [x] Milestone 3E: add deterministic persistent medium-term personal goals selected from personality plus current life context, with explicit progress, minimum duration, justified completion/abandonment, replacement delay, and repeat cooldown.
+- [x] Keep goals above instant decisions and below execution: a goal applies only a moderate explainable post-mood Utility AI adjustment, never creates actions, bypasses availability, chooses social partners, or overrides survival/work commitments.
+- [x] Persist the current goal lifecycle additively, emit only `GOAL_STARTED`/`GOAL_COMPLETED`/`GOAL_ABANDONED`, expose live progress and a separate goal score component, and validate restart idempotency.
+- [x] Validate controlled counterfactuals, four 30-day seeds, the seed-2026 30/100-day runs, HTTP/WebSocket synchronization, SQLite integrity, browser presentation, and preservation of the calibrated 3C/3D boundaries.
 - [ ] Add any separate sociability decay/recovery only in a future explicitly scoped slice.
 
 Exit criterion: the same situation produces character-dependent social choices and relationship changes.
 
-Milestone 3D was completed on 2026-08-28. It adds only one continuous mood dimension and intentionally adds no romance, attraction, jealousy, directional affection, gossip, groups, reputation, confrontation, dialogue, money transfer, new action, or advanced economy; see [CHECKPOINT.md](CHECKPOINT.md).
+Milestone 3E was completed on 2026-08-29. It adds only five measurable goals over existing actions and outcomes. It intentionally adds no romance, attraction, class, property, career progression, company ownership, reputation, groups, dialogue, mission text, LLM, new action, or advanced economy; see [CHECKPOINT.md](CHECKPOINT.md).
 
 ## Visual Pass V1 — Presentation
 
@@ -104,7 +108,7 @@ The final seed-2026 100-day run completed 846 shifts, 270 purchases, and 618 con
 
 ## Milestone 4 — Emergência
 
-- Add competing goals and longer action chains.
+- Add longer action chains or competing higher-level pressures only in a separately scoped milestone; do not replace the bounded Milestone 3E personal-goal contract implicitly.
 - Detect event patterns and assign story-interest scores.
 - Add rare rule-based incidents and consequences.
 - Build observability tools for explaining decisions and replaying seeds.

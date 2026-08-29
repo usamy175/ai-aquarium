@@ -28,6 +28,7 @@ from ai_aquarium.employment import (
     migrate_employment,
 )
 from ai_aquarium.events import EventFactory
+from ai_aquarium.goals import GoalTransition, PersonalGoalSystem
 from ai_aquarium.mood import (
     MoodCause,
     MoodParameters,
@@ -80,6 +81,7 @@ class SimulationEngine:
         persisted = repository.load(settings.recent_event_limit)
         if persisted is None:
             self.seed = settings.seed
+            self.goal_system = PersonalGoalSystem(self.seed)
             self.clock = WorldClock()
             self.agents = create_agents(
                 self.seed,
@@ -87,6 +89,11 @@ class SimulationEngine:
                 initial_money_cents=settings.initial_agent_money_cents,
                 initial_food_units=settings.initial_agent_food_units,
             )
+            for agent in self.agents:
+                agent.goal_available_at = (
+                    self.clock.total_minutes
+                    + self.goal_system.parameters.initial_selection_delay_minutes
+                )
             self.events: deque[WorldEvent] = deque(maxlen=settings.recent_event_limit)
             self.event_factory = EventFactory()
             self._unpersisted_events: list[WorldEvent] = []
@@ -95,6 +102,7 @@ class SimulationEngine:
                 self._emit_destination(agent)
         else:
             self.seed = persisted.seed
+            self.goal_system = PersonalGoalSystem(self.seed)
             self.clock = WorldClock(persisted.total_minutes)
             self.agents = persisted.agents
             self.events = deque(persisted.events, maxlen=settings.recent_event_limit)
@@ -235,6 +243,10 @@ class SimulationEngine:
                 )
                 for alert in alerts:
                     self._emit_need_alert(agent, alert)
+            self._advance_personal_goals(
+                elapsed_minutes=simulated_minutes,
+                world_minutes=interval_end,
+            )
             self._advance_social_interactions(
                 real_seconds=real_seconds,
                 interval_end=interval_end,
@@ -556,6 +568,16 @@ class SimulationEngine:
                 metadata=metadata,
                 importance=42,
             )
+            self._record_goal_event(
+                first,
+                EventType.CONVERSATION_FINISHED,
+                related_agent_id=second.id,
+            )
+            self._record_goal_event(
+                second,
+                EventType.CONVERSATION_FINISHED,
+                related_agent_id=first.id,
+            )
             self._emit(
                 EventType.AFFINITY_CHANGED,
                 agent_ids=[first.id, second.id],
@@ -833,6 +855,84 @@ class SimulationEngine:
                     cause=cause,
                     source_event_type=action_event.event_type,
                 )
+            self._record_goal_event(agent, action_event.event_type)
+
+    def _advance_personal_goals(
+        self,
+        *,
+        elapsed_minutes: float,
+        world_minutes: float,
+    ) -> None:
+        relationships = self.social_system.relationship_snapshots()
+        for agent in self.agents:
+            transition = self.goal_system.advance(
+                agent,
+                relationships,
+                world_minutes=world_minutes,
+                elapsed_minutes=elapsed_minutes,
+            )
+            if transition is not None:
+                self._emit_goal_transition(agent, transition)
+
+    def _record_goal_event(
+        self,
+        agent: AgentState,
+        event_type: EventType,
+        *,
+        related_agent_id: str | None = None,
+    ) -> None:
+        transition = self.goal_system.record_event(
+            agent,
+            event_type,
+            world_minutes=self.clock.total_minutes,
+            related_agent_id=related_agent_id,
+        )
+        if transition is not None:
+            self._emit_goal_transition(agent, transition)
+
+    def _emit_goal_transition(
+        self,
+        agent: AgentState,
+        transition: GoalTransition,
+    ) -> None:
+        goal = transition.goal
+        self._emit(
+            transition.event_type,
+            agent=agent,
+            location_id=agent.destination_id,
+            metadata={
+                "agent_name": agent.name,
+                "goal_id": goal.id,
+                "goal_type": goal.type.value,
+                "goal_status": goal.status.value,
+                "progress": round(goal.progress, 2),
+                "target": round(goal.target, 2),
+                "started_at": goal.started_at,
+                "ended_at": goal.ended_at,
+                "duration_minutes": (
+                    round(goal.ended_at - goal.started_at, 2)
+                    if goal.ended_at is not None
+                    else None
+                ),
+                "end_reason": (
+                    goal.end_reason.value if goal.end_reason is not None else None
+                ),
+            },
+            importance={
+                EventType.GOAL_STARTED: 40,
+                EventType.GOAL_COMPLETED: 72,
+                EventType.GOAL_ABANDONED: 58,
+            }[transition.event_type],
+        )
+        stimulus = stimulus_for_event(transition.event_type, self.mood_parameters)
+        if stimulus is not None:
+            cause, delta = stimulus
+            self._apply_mood_change(
+                agent,
+                delta=delta,
+                cause=cause,
+                source_event_type=transition.event_type,
+            )
 
     def _location_at(self, agent: AgentState) -> Location | None:
         return self._location_containing_point(agent.x, agent.y)

@@ -1,4 +1,11 @@
-import type { ActionStatus, ActionType, EventType, Location } from '../types';
+import type {
+  ActionStatus,
+  ActionType,
+  EventType,
+  Location,
+  PersonalGoal,
+  PersonalGoalType,
+} from '../types';
 
 export type HairStyle = 'crop' | 'wave' | 'tuft' | 'bun';
 export type Accessory = 'none' | 'glasses' | 'headband' | 'cap' | 'scarf';
@@ -31,7 +38,7 @@ export interface VisualStateInput {
   target_y: number;
 }
 
-export type EventCategory = 'world' | 'movement' | 'needs' | 'economy' | 'social' | 'mood';
+export type EventCategory = 'world' | 'movement' | 'needs' | 'economy' | 'social' | 'mood' | 'goal';
 export type LocationVisualStyle =
   | 'home'
   | 'atelier'
@@ -84,6 +91,7 @@ export function visualStateForAgent(agent: VisualStateInput): AgentVisualState {
 }
 
 export function eventCategory(type: EventType): EventCategory {
+  if (type.startsWith('GOAL_')) return 'goal';
   if (type === 'MOOD_CHANGED') return 'mood';
   if (
     type.startsWith('CONVERSATION')
@@ -102,6 +110,37 @@ export function eventCategory(type: EventType): EventCategory {
   }
   if (type === 'DESTINATION_CHOSEN' || type === 'AGENT_MOVED') return 'movement';
   return 'world';
+}
+
+export function goalLabel(type: PersonalGoalType): string {
+  const labels: Record<PersonalGoalType, string> = {
+    BUILD_SAVINGS: 'Construir reserva',
+    SOCIAL_CONNECTION: 'Fortalecer conexões',
+    WORK_STABILITY: 'Consolidar rotina de trabalho',
+    PERSONAL_WELLBEING: 'Cuidar do bem-estar',
+    EXPLORE_SOCIAL_NETWORK: 'Ampliar a rede social',
+  };
+  return labels[type];
+}
+
+export function goalProgressText(goal: PersonalGoal): string {
+  if (goal.type === 'BUILD_SAVINGS') {
+    const money = (value: number) => new Intl.NumberFormat('pt-BR', {
+      style: 'currency', currency: 'BRL', maximumFractionDigits: 0,
+    }).format(value / 100);
+    return `${money(goal.progress)} / ${money(goal.target)}`;
+  }
+  if (goal.type === 'WORK_STABILITY') {
+    return `${Math.floor(goal.progress)} / ${Math.floor(goal.target)} jornadas`;
+  }
+  if (goal.type === 'PERSONAL_WELLBEING') {
+    const days = (value: number) => (value / (24 * 60)).toFixed(1).replace('.', ',');
+    return `${days(goal.progress)} / ${days(goal.target)} dias saudáveis`;
+  }
+  if (goal.type === 'EXPLORE_SOCIAL_NETWORK') {
+    return `${Math.floor(goal.progress)} / ${Math.floor(goal.target)} pessoas`;
+  }
+  return `${Math.floor(goal.progress)} / ${Math.floor(goal.target)} conversas`;
 }
 
 export function moodLabel(value: number): string {

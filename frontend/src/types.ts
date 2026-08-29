@@ -26,6 +26,14 @@ export type ActionStatus = 'MOVING_TO_TARGET' | 'WAITING_TO_START' | 'IN_PROGRES
 export type SocialInteractionPhase = 'APPROACHING' | 'CONVERSING';
 export type SocialMemoryType = 'CONVERSATION';
 export type RelationshipState = 'NEUTRAL' | 'FRIEND' | 'RIVAL';
+export type PersonalGoalType =
+  | 'BUILD_SAVINGS'
+  | 'SOCIAL_CONNECTION'
+  | 'WORK_STABILITY'
+  | 'PERSONAL_WELLBEING'
+  | 'EXPLORE_SOCIAL_NETWORK';
+export type PersonalGoalStatus = 'ACTIVE' | 'COMPLETED' | 'ABANDONED';
+export type PersonalGoalEndReason = 'TARGET_REACHED' | 'STALLED' | 'DEADLINE_REACHED';
 export type PersonalityTrait =
   | 'sociability'
   | 'ambition'
@@ -56,6 +64,8 @@ export interface ActionDecisionEvaluation {
   personality_scale: number;
   mood_adjustment: number;
   mood_scale: number;
+  goal_adjustment: number;
+  goal_scale: number;
   target_agent_id: string | null;
   unavailable_reason: DecisionUnavailableReason | null;
 }
@@ -80,6 +90,23 @@ export interface SocialMemory {
   world_timestamp: number;
   affinity_delta: number;
   significance: number;
+}
+
+export interface PersonalGoal {
+  id: string;
+  type: PersonalGoalType;
+  status: PersonalGoalStatus;
+  started_at: number;
+  updated_at: number;
+  minimum_duration_until: number;
+  deadline_at: number;
+  last_progress_at: number;
+  progress: number;
+  target: number;
+  tracked_agent_ids: string[];
+  ended_at: number | null;
+  end_reason: PersonalGoalEndReason | null;
+  version: number;
 }
 
 export interface SocialRelationship {
@@ -175,6 +202,10 @@ export interface AgentState {
   social_interaction_id: string | null;
   social_cooldown_until: number;
   social_memories: SocialMemory[];
+  personal_goal: PersonalGoal | null;
+  goal_selection_count: number;
+  goal_available_at: number;
+  goal_cooldowns: Partial<Record<PersonalGoalType, number>>;
   personality: Personality;
   last_decision: DecisionEvaluation | null;
 }
@@ -211,7 +242,10 @@ export type EventType =
   | 'FRIENDSHIP_ENDED'
   | 'RIVALRY_FORMED'
   | 'RIVALRY_ENDED'
-  | 'MOOD_CHANGED';
+  | 'MOOD_CHANGED'
+  | 'GOAL_STARTED'
+  | 'GOAL_COMPLETED'
+  | 'GOAL_ABANDONED';
 
 export interface WorldEvent {
   id: string;

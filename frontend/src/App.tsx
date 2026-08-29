@@ -4,6 +4,8 @@ import { AquariumCanvas } from './aquarium/AquariumCanvas';
 import {
   appearanceForAgent,
   eventCategory,
+  goalLabel,
+  goalProgressText,
   moodLabel,
   moodTendency,
   type EventCategory,
@@ -13,6 +15,9 @@ import type {
   ConnectionStatus,
   DecisionUnavailableReason,
   LocationCategory,
+  PersonalGoalEndReason,
+  PersonalGoalStatus,
+  PersonalGoalType,
   PersonalityTrait,
   RelationshipState,
   WorldEvent,
@@ -90,6 +95,19 @@ const eventCategoryLabels: Record<EventCategory, string> = {
   economy: 'Rotina',
   social: 'Social',
   mood: 'Humor',
+  goal: 'Objetivo',
+};
+
+const goalStatusLabels: Record<PersonalGoalStatus, string> = {
+  ACTIVE: 'Em andamento',
+  COMPLETED: 'Concluído',
+  ABANDONED: 'Encerrado',
+};
+
+const goalEndReasonLabels: Record<PersonalGoalEndReason, string> = {
+  TARGET_REACHED: 'Meta atingida',
+  STALLED: 'Sem progresso por vários dias',
+  DEADLINE_REACHED: 'Prazo encerrado',
 };
 
 const locationCategoryLabels: Record<LocationCategory, string> = {
@@ -126,6 +144,10 @@ function formatSocialTimestamp(totalMinutes: number | null): string {
   const wholeMinutes = Math.floor(totalMinutes);
   const minuteOfDay = wholeMinutes % (24 * 60);
   return `dia ${Math.floor(wholeMinutes / (24 * 60)) + 1}, ${formatMinuteOfDay(minuteOfDay)}`;
+}
+
+function worldTotalMinutes(time: WorldTime): number {
+  return (time.day - 1) * 24 * 60 + time.hour * 60 + time.minute;
 }
 
 function describeEvent(event: WorldEvent): string {
@@ -194,6 +216,12 @@ function describeEvent(event: WorldEvent): string {
       return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} desenvolveram uma rivalidade`;
     case 'RIVALRY_ENDED':
       return `A rivalidade entre ${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} perdeu força`;
+    case 'GOAL_STARTED':
+      return `${agentName} decidiu ${goalLabel(String(event.metadata.goal_type) as PersonalGoalType).toLocaleLowerCase('pt-BR')}`;
+    case 'GOAL_COMPLETED':
+      return `${agentName} atingiu seu objetivo de ${goalLabel(String(event.metadata.goal_type) as PersonalGoalType).toLocaleLowerCase('pt-BR')}`;
+    case 'GOAL_ABANDONED':
+      return `${agentName} encerrou seu objetivo de ${goalLabel(String(event.metadata.goal_type) as PersonalGoalType).toLocaleLowerCase('pt-BR')}`;
     case 'MOOD_CHANGED': {
       const improved = Number(event.metadata.applied_delta ?? 0) > 0;
       const causes: Record<string, string> = {
@@ -206,11 +234,45 @@ function describeEvent(event: WorldEvent): string {
         HUNGER_HIGH: 'por causa da fome',
         ENERGY_LOW: 'por causa do cansaço',
         MONEY_LOW: 'por estar com pouco dinheiro',
+        GOAL_COMPLETED: 'por concluir um objetivo pessoal',
+        GOAL_ABANDONED: 'por deixar um objetivo para trás',
       };
       const cause = causes[String(event.metadata.cause)] ?? 'após um acontecimento marcante';
       return `${agentName} ficou ${improved ? 'mais animado' : 'mais abatido'} ${cause}`;
     }
   }
+}
+
+function GoalPanel({ agent, time }: { agent: AgentState; time: WorldTime | undefined }) {
+  const goal = agent.personal_goal;
+  if (!goal) {
+    return (
+      <div className="goal-box" aria-label="Objetivo pessoal do morador">
+        <div className="goal-heading"><span>Objetivo atual</span><strong>Em formação</strong></div>
+        <small>O morador ainda está reunindo contexto para escolher uma meta.</small>
+      </div>
+    );
+  }
+  const elapsedMinutes = Math.max(0, (time ? worldTotalMinutes(time) : goal.updated_at) - goal.started_at);
+  const elapsedDay = Math.floor(elapsedMinutes / (24 * 60)) + 1;
+  const progress = Math.min(100, goal.progress / goal.target * 100);
+  return (
+    <div className={`goal-box goal-${goal.status.toLowerCase()}`} aria-label="Objetivo pessoal do morador">
+      <div className="goal-heading">
+        <span>Objetivo atual</span>
+        <strong>{goalStatusLabels[goal.status]}</strong>
+      </div>
+      <h4>{goalLabel(goal.type)}</h4>
+      <div className="goal-progress-copy">
+        <strong>{goalProgressText(goal)}</strong>
+        <span>Dia {elapsedDay}</span>
+      </div>
+      <div className="goal-track" role="progressbar" aria-label="Progresso do objetivo" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
+        <span style={{ width: `${progress}%` }} />
+      </div>
+      {goal.end_reason && <small>{goalEndReasonLabels[goal.end_reason]}</small>}
+    </div>
+  );
 }
 
 function MoodPanel({ agent }: { agent: AgentState }) {
@@ -344,7 +406,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -417,6 +479,7 @@ export default function App() {
                   />
                 </div>
                 <MoodPanel agent={selectedAgent} />
+                <GoalPanel agent={selectedAgent} time={snapshot?.time} />
                 <div className="resource-row" aria-label="Recursos do morador">
                   <span>Dinheiro <strong>{formatMoney(selectedAgent.money_cents)}</strong></span>
                   <span>Comida <strong>{selectedAgent.food_units} {selectedAgent.food_units === 1 ? 'unidade' : 'unidades'}</strong></span>
@@ -514,6 +577,8 @@ export default function App() {
                           const personalityScale = candidate.personality_scale ?? 1;
                           const moodAdjustment = candidate.mood_adjustment ?? 0;
                           const moodScale = candidate.mood_scale ?? 1;
+                          const goalAdjustment = candidate.goal_adjustment ?? 0;
+                          const goalScale = candidate.goal_scale ?? 1;
                           return (
                             <article
                               className={`decision-item${chosen ? ' chosen' : ''}${candidate.available ? '' : ' unavailable'}`}
@@ -541,6 +606,9 @@ export default function App() {
                                   <span className={moodAdjustment >= 0 ? 'positive' : 'negative'}>
                                     Humor {formatSignedPercent(moodAdjustment)}
                                   </span>
+                                  <span className={goalAdjustment >= 0 ? 'positive' : 'negative'}>
+                                    Objetivo {formatSignedPercent(goalAdjustment)}
+                                  </span>
                                   <strong>Final {Math.round(candidate.score * 100)}%</strong>
                                 </div>
                               )}
@@ -561,6 +629,11 @@ export default function App() {
                               {candidate.available && moodAdjustment !== 0 && moodScale < 1 && (
                                 <small className="survival-note">
                                   Efeito do humor reduzido pelas necessidades urgentes ({Math.round(moodScale * 100)}%)
+                                </small>
+                              )}
+                              {candidate.available && goalAdjustment !== 0 && goalScale < 1 && (
+                                <small className="survival-note">
+                                  Efeito do objetivo reduzido pelas necessidades urgentes ({Math.round(goalScale * 100)}%)
                                 </small>
                               )}
                               <small>

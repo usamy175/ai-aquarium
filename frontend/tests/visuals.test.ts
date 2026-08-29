@@ -4,12 +4,15 @@ import test from 'node:test';
 import {
   appearanceForAgent,
   eventCategory,
+  goalLabel,
+  goalProgressText,
   locationVisualStyle,
   moodLabel,
   moodTendency,
   stableVisualHash,
   visualStateForAgent,
 } from '../src/aquarium/visuals.ts';
+import type { PersonalGoal } from '../src/types.ts';
 
 test('appearance is stable for the same seed and agent', () => {
   assert.deepEqual(appearanceForAgent(2026, 'agent-01'), appearanceForAgent(2026, 'agent-01'));
@@ -44,6 +47,21 @@ test('event categories remain presentation-only groupings', () => {
   assert.equal(eventCategory('AGENT_MOVED'), 'movement');
   assert.equal(eventCategory('WORLD_STARTED'), 'world');
   assert.equal(eventCategory('MOOD_CHANGED'), 'mood');
+  assert.equal(eventCategory('GOAL_COMPLETED'), 'goal');
+});
+
+test('goal presentation keeps explicit metric-specific copy', () => {
+  const base = {
+    id: 'goal-1', status: 'ACTIVE', started_at: 0, updated_at: 0,
+    minimum_duration_until: 0, deadline_at: 10_000, last_progress_at: 0,
+    tracked_agent_ids: [], ended_at: null, end_reason: null, version: 1,
+  } satisfies Omit<PersonalGoal, 'type' | 'progress' | 'target'>;
+  const savings: PersonalGoal = { ...base, type: 'BUILD_SAVINGS', progress: 7_300, target: 12_000 };
+  const exploration: PersonalGoal = { ...base, type: 'EXPLORE_SOCIAL_NETWORK', progress: 4, target: 6 };
+
+  assert.equal(goalLabel(savings.type), 'Construir reserva');
+  assert.match(goalProgressText(savings), /R\$.*73.*R\$.*120/);
+  assert.equal(goalProgressText(exploration), '4 / 6 pessoas');
 });
 
 test('mood presentation uses bounded readable bands and recovery direction', () => {
