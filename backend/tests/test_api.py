@@ -23,8 +23,8 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         assert health.status_code == 200
         assert health.json()["agents"] == 10
         assert world.status_code == 200
-        assert world.json()["version"] == "0.7"
-        assert websocket_world["version"] == "0.7"
+        assert world.json()["version"] == "0.8"
+        assert websocket_world["version"] == "0.8"
         assert len(world.json()["agents"]) == 10
         action_fields = {
             "hunger",
@@ -86,7 +86,15 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
             "goal_scale",
             "target_agent_id",
         }.issubset(candidate)
-        assert {"relationships", "active_social_interactions"}.issubset(world.json())
-        assert {"relationships", "active_social_interactions"}.issubset(websocket_world)
+        assert {
+            "relationships",
+            "romantic_interests",
+            "active_social_interactions",
+        }.issubset(world.json())
+        assert {
+            "relationships",
+            "romantic_interests",
+            "active_social_interactions",
+        }.issubset(websocket_world)
     finally:
         os.environ.pop("AQUARIUM_DATABASE_URL", None)

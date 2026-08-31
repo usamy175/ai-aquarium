@@ -26,6 +26,7 @@ export type ActionStatus = 'MOVING_TO_TARGET' | 'WAITING_TO_START' | 'IN_PROGRES
 export type SocialInteractionPhase = 'APPROACHING' | 'CONVERSING';
 export type SocialMemoryType = 'CONVERSATION';
 export type RelationshipState = 'NEUTRAL' | 'FRIEND' | 'RIVAL';
+export type RomanticInterestState = 'NONE' | 'INTERESTED';
 export type PersonalGoalType =
   | 'BUILD_SAVINGS'
   | 'SOCIAL_CONNECTION'
@@ -122,6 +123,25 @@ export interface SocialRelationship {
   state_changed_at: number | null;
   last_state_change_interaction_id: string | null;
   relationship_version: number;
+}
+
+export interface RomanticInterest {
+  source_agent_id: string;
+  target_agent_id: string;
+  attraction: number;
+  state: RomanticInterestState;
+  interaction_count: number;
+  first_interaction_at: number | null;
+  last_interaction_at: number | null;
+  last_evaluated_interaction_id: string | null;
+  state_changed_at: number | null;
+  last_state_change_interaction_id: string | null;
+  mutual_interest_started_at: number | null;
+  last_mutual_transition_interaction_id: string | null;
+  last_compatibility: number;
+  last_recent_consistency: number;
+  last_attraction_delta: number;
+  romantic_version: number;
 }
 
 export interface SocialInteraction {
@@ -306,7 +326,11 @@ export type EventType =
   | 'RECURRING_EXPENSE_PAID'
   | 'RECURRING_EXPENSE_MISSED'
   | 'FINANCIAL_RESERVE_LOW'
-  | 'HOME_CHANGED';
+  | 'HOME_CHANGED'
+  | 'ROMANTIC_INTEREST_FORMED'
+  | 'ROMANTIC_INTEREST_ENDED'
+  | 'MUTUAL_ROMANTIC_INTEREST_FORMED'
+  | 'MUTUAL_ROMANTIC_INTEREST_ENDED';
 
 export interface WorldEvent {
   id: string;
@@ -328,6 +352,7 @@ export interface WorldSnapshot {
   locations: Location[];
   agents: AgentState[];
   relationships: SocialRelationship[];
+  romantic_interests: RomanticInterest[];
   active_social_interactions: SocialInteraction[];
   events: WorldEvent[];
 }

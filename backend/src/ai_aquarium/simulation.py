@@ -16,6 +16,7 @@ from ai_aquarium.domain import (
     Location,
     LocationFunction,
     RelationshipState,
+    RomanticInterestState,
     SocialInteractionPhase,
     WebSocketEnvelope,
     WorldEvent,
@@ -45,6 +46,7 @@ from ai_aquarium.mood import (
 from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
+from ai_aquarium.romance import RomanticOutcome, RomanticSystem
 from ai_aquarium.social import SocialOutcome, SocialParameters, SocialSystem
 from ai_aquarium.world import (
     MAP_HEIGHT,
@@ -163,6 +165,10 @@ class SimulationEngine:
                 memory_limit=settings.social_memory_limit,
             ),
         )
+        self.romantic_system = RomanticSystem(
+            self.seed,
+            interests=([] if persisted is None else persisted.romantic_interests),
+        )
         self.social_system.migrate_legacy_relationships(
             self.agents, self.clock.total_minutes
         )
@@ -235,6 +241,7 @@ class SimulationEngine:
             locations=self.locations,
             agents=[agent.model_copy(deep=True) for agent in self.agents],
             relationships=self.social_system.relationship_snapshots(),
+            romantic_interests=self.romantic_system.snapshots(),
             active_social_interactions=self.social_system.interaction_snapshots(),
             events=list(reversed(self.events)),
         )
@@ -349,6 +356,9 @@ class SimulationEngine:
                 world_minutes=world_time.total_minutes,
                 world_hour=world_time.hour,
                 unavailable_agent_ids=unavailable_social_ids,
+                interested_target_ids=self.romantic_system.interested_targets(
+                    agent.id
+                ),
             )
             context = DecisionContext(
                 world_time=world_time,
@@ -636,6 +646,20 @@ class SimulationEngine:
                 metadata=metadata,
                 importance=max(32, outcome.significance),
             )
+            romantic_outcome = self.romantic_system.record_conversation(
+                first,
+                second,
+                self.social_system.relationship_between(first.id, second.id),
+                interaction_id=interaction.id,
+                world_minutes=interval_end,
+                mood_component=outcome.mood_component,
+            )
+            self._emit_romantic_outcome(
+                romantic_outcome,
+                first,
+                second,
+                interaction.location_id,
+            )
             conversation_stimulus = conversation_mood_stimulus(
                 outcome.affinity_delta,
                 self.mood_parameters,
@@ -664,6 +688,79 @@ class SimulationEngine:
             )
             self._begin_wander(first, interval_end)
             self._begin_wander(second, interval_end)
+
+    def _emit_romantic_outcome(
+        self,
+        outcome: RomanticOutcome,
+        first: AgentState,
+        second: AgentState,
+        location_id: str | None,
+    ) -> None:
+        if not outcome.applied:
+            return
+        agents_by_id = {first.id: first, second.id: second}
+        for update in outcome.directional_updates:
+            transition = update.transition
+            if transition is None:
+                continue
+            source = agents_by_id[update.source_agent_id]
+            target = agents_by_id[update.target_agent_id]
+            event_type = (
+                EventType.ROMANTIC_INTEREST_FORMED
+                if transition.current_state == RomanticInterestState.INTERESTED
+                else EventType.ROMANTIC_INTEREST_ENDED
+            )
+            self._emit(
+                event_type,
+                agent_ids=[source.id, target.id],
+                location_id=location_id,
+                metadata={
+                    "source_agent_id": source.id,
+                    "source_agent_name": source.name,
+                    "target_agent_id": target.id,
+                    "target_agent_name": target.name,
+                    "attraction_before": update.attraction_before,
+                    "attraction_delta": update.attraction_delta,
+                    "attraction_after": update.attraction_after,
+                    "compatibility": update.compatibility,
+                    "recent_consistency": update.recent_consistency,
+                    "interaction_id": transition.interaction_id,
+                },
+                importance=68 if event_type == EventType.ROMANTIC_INTEREST_FORMED else 58,
+            )
+
+        mutual = outcome.mutual_transition
+        if mutual is None:
+            return
+        agent_a = agents_by_id[mutual.agent_a]
+        agent_b = agents_by_id[mutual.agent_b]
+        event_type = (
+            EventType.MUTUAL_ROMANTIC_INTEREST_FORMED
+            if mutual.formed
+            else EventType.MUTUAL_ROMANTIC_INTEREST_ENDED
+        )
+        self._emit(
+            event_type,
+            agent_ids=[agent_a.id, agent_b.id],
+            location_id=location_id,
+            metadata={
+                "agent_a_id": agent_a.id,
+                "agent_a_name": agent_a.name,
+                "agent_b_id": agent_b.id,
+                "agent_b_name": agent_b.name,
+                "interaction_id": mutual.interaction_id,
+            },
+            importance=82 if mutual.formed else 64,
+        )
+        if mutual.formed:
+            for agent, related in ((agent_a, agent_b), (agent_b, agent_a)):
+                self._apply_mood_change(
+                    agent,
+                    delta=2.0,
+                    cause=MoodCause.MUTUAL_ROMANTIC_INTEREST,
+                    source_event_type=event_type,
+                    related_agent=related,
+                )
 
     def _emit_relationship_transition(
         self,
@@ -1110,6 +1207,7 @@ class SimulationEngine:
             agents=[agent.model_copy(deep=True) for agent in self.agents],
             new_events=pending_events,
             relationships=self.social_system.relationship_snapshots(),
+            romantic_interests=self.romantic_system.snapshots(),
             active_social_interactions=(
                 self.social_system.interaction_snapshots()
             ),

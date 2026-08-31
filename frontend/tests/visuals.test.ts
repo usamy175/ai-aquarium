@@ -46,6 +46,8 @@ test('event categories remain presentation-only groupings', () => {
   assert.equal(eventCategory('RECURRING_EXPENSE_PAID'), 'economy');
   assert.equal(eventCategory('FINANCIAL_RESERVE_LOW'), 'economy');
   assert.equal(eventCategory('HOME_CHANGED'), 'economy');
+  assert.equal(eventCategory('ROMANTIC_INTEREST_FORMED'), 'social');
+  assert.equal(eventCategory('MUTUAL_ROMANTIC_INTEREST_FORMED'), 'social');
   assert.equal(eventCategory('HUNGER_HIGH'), 'needs');
   assert.equal(eventCategory('AGENT_MOVED'), 'movement');
   assert.equal(eventCategory('WORLD_STARTED'), 'world');

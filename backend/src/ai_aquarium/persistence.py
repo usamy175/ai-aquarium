@@ -32,6 +32,8 @@ from ai_aquarium.domain import (
     Personality,
     PersonalityTrait,
     RelationshipState,
+    RomanticInterest,
+    RomanticInterestState,
     SocialInteraction,
     SocialInteractionPhase,
     SocialMemory,
@@ -247,6 +249,50 @@ class SocialInteractionRow(Base):
     location_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
+class RomanticInterestRow(Base):
+    __tablename__ = "romantic_interests"
+    __table_args__ = (
+        Index("idx_romantic_interests_source_state", "source_agent_id", "state"),
+    )
+
+    source_agent_id: Mapped[str] = mapped_column(
+        ForeignKey("agents.id"), primary_key=True
+    )
+    target_agent_id: Mapped[str] = mapped_column(
+        ForeignKey("agents.id"), primary_key=True
+    )
+    attraction: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    state: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=RomanticInterestState.NONE.value
+    )
+    interaction_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    first_interaction_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_interaction_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_evaluated_interaction_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
+    state_changed_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_state_change_interaction_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
+    mutual_interest_started_at: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    last_mutual_transition_interaction_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
+    last_compatibility: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    last_recent_consistency: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    last_attraction_delta: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    romantic_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
 class SocialMemoryRow(Base):
     __tablename__ = "social_memories"
     __table_args__ = (
@@ -284,6 +330,7 @@ class PersistedWorld:
     event_sequence: int
     agents: list[AgentState]
     relationships: list[SocialRelationship]
+    romantic_interests: list[RomanticInterest]
     active_social_interactions: list[SocialInteraction]
     events: list[WorldEvent]
 
@@ -505,6 +552,12 @@ class WorldRepository:
             interaction_rows = session.scalars(
                 select(SocialInteractionRow).order_by(SocialInteractionRow.id)
             ).all()
+            romantic_rows = session.scalars(
+                select(RomanticInterestRow).order_by(
+                    RomanticInterestRow.source_agent_id,
+                    RomanticInterestRow.target_agent_id,
+                )
+            ).all()
             return PersistedWorld(
                 seed=world.seed,
                 total_minutes=world.total_minutes,
@@ -512,6 +565,9 @@ class WorldRepository:
                 agents=agents,
                 relationships=[
                     self._relationship_from_row(row) for row in relationship_rows
+                ],
+                romantic_interests=[
+                    self._romantic_interest_from_row(row) for row in romantic_rows
                 ],
                 active_social_interactions=[
                     self._interaction_from_row(row) for row in interaction_rows
@@ -528,6 +584,7 @@ class WorldRepository:
         agents: Sequence[AgentState],
         new_events: Sequence[WorldEvent],
         relationships: Sequence[SocialRelationship] = (),
+        romantic_interests: Sequence[RomanticInterest] = (),
         active_social_interactions: Sequence[SocialInteraction] = (),
     ) -> None:
         with Session(self._engine) as session, session.begin():
@@ -552,9 +609,12 @@ class WorldRepository:
 
             session.execute(delete(SocialMemoryRow))
             session.execute(delete(SocialInteractionRow))
+            session.execute(delete(RomanticInterestRow))
             session.execute(delete(SocialRelationshipRow))
             for relationship in relationships:
                 session.add(self._relationship_to_row(relationship))
+            for interest in romantic_interests:
+                session.add(self._romantic_interest_to_row(interest))
             for interaction in active_social_interactions:
                 session.add(self._interaction_to_row(interaction))
             for agent in agents:
@@ -565,6 +625,7 @@ class WorldRepository:
         with Session(self._engine) as session, session.begin():
             session.execute(delete(SocialMemoryRow))
             session.execute(delete(SocialInteractionRow))
+            session.execute(delete(RomanticInterestRow))
             session.execute(delete(SocialRelationshipRow))
             session.execute(delete(EventRow))
             session.execute(delete(AgentRow))
@@ -878,6 +939,60 @@ class WorldRepository:
             state_changed_at=row.state_changed_at,
             last_state_change_interaction_id=row.last_state_change_interaction_id,
             relationship_version=row.relationship_version,
+        )
+
+    @staticmethod
+    def _romantic_interest_to_row(
+        interest: RomanticInterest,
+    ) -> RomanticInterestRow:
+        return RomanticInterestRow(
+            source_agent_id=interest.source_agent_id,
+            target_agent_id=interest.target_agent_id,
+            attraction=interest.attraction,
+            state=interest.state.value,
+            interaction_count=interest.interaction_count,
+            first_interaction_at=interest.first_interaction_at,
+            last_interaction_at=interest.last_interaction_at,
+            last_evaluated_interaction_id=interest.last_evaluated_interaction_id,
+            state_changed_at=interest.state_changed_at,
+            last_state_change_interaction_id=(
+                interest.last_state_change_interaction_id
+            ),
+            mutual_interest_started_at=interest.mutual_interest_started_at,
+            last_mutual_transition_interaction_id=(
+                interest.last_mutual_transition_interaction_id
+            ),
+            last_compatibility=interest.last_compatibility,
+            last_recent_consistency=interest.last_recent_consistency,
+            last_attraction_delta=interest.last_attraction_delta,
+            romantic_version=interest.romantic_version,
+        )
+
+    @staticmethod
+    def _romantic_interest_from_row(
+        row: RomanticInterestRow,
+    ) -> RomanticInterest:
+        return RomanticInterest(
+            source_agent_id=row.source_agent_id,
+            target_agent_id=row.target_agent_id,
+            attraction=row.attraction,
+            state=RomanticInterestState(row.state),
+            interaction_count=row.interaction_count,
+            first_interaction_at=row.first_interaction_at,
+            last_interaction_at=row.last_interaction_at,
+            last_evaluated_interaction_id=row.last_evaluated_interaction_id,
+            state_changed_at=row.state_changed_at,
+            last_state_change_interaction_id=(
+                row.last_state_change_interaction_id
+            ),
+            mutual_interest_started_at=row.mutual_interest_started_at,
+            last_mutual_transition_interaction_id=(
+                row.last_mutual_transition_interaction_id
+            ),
+            last_compatibility=row.last_compatibility,
+            last_recent_consistency=row.last_recent_consistency,
+            last_attraction_delta=row.last_attraction_delta,
+            romantic_version=row.romantic_version,
         )
 
     @staticmethod

@@ -1,84 +1,75 @@
-# Checkpoint — Milestone 4B emergent residential mobility
+# Checkpoint — Milestone 4C1 directional romantic interest
 
-Date: 2026-08-30
+Date: 2026-08-31
 
-Implementation base: `722fa4a0029dfe9b67ee7194ff4d1aea94509742` (`feat: add emergent personal economy`).
+Implementation base: `50dce7242d609adf282daf7a34da711e78708e8b` (`feat: add emergent residential mobility`).
 
-Scope status: Milestone 4B is complete. It adds periodic explainable residential evaluation, sustainable upgrades, pressure-driven downgrades, a real shared-home/profile transition, moving expense, persistence, one structured event, analytics, and selected-agent presentation. Milestone 4A accounting, Utility AI, personality, mood, goals, employment, social systems, deterministic execution, SQLite, HTTP, and WebSocket remain authoritative. There is no explicit class, owned/buyable property, loan, debt, financing, prestige, romance, own company, dynamic career, LLM, live, or Shorts integration.
+Scope status: Milestone 4C1 is complete. It adds gradual, persistent, directional attraction and the lifecycle states `NONE`/`INTERESTED` over the unchanged 4B world. It does not add dating, a formal romantic relationship, exclusivity, jealousy, courtship actions, romantic goals, orientation modeling, class, advanced economy, or any later milestone.
 
-## Architecture and decision contract
+## Architecture and behavioral contract
 
-- `economy.py` remains the owner of the five existing cost/comfort profiles and now evaluates housing every seven simulated days. `resources.py` remains the sole money mutator; `simulation.py` only orchestrates and publishes.
-- Evaluation uses deltas from persisted cumulative income, food expense, recurring expense, and missed-expense counters. It also reads current recurring cost, comfort, reserve days, critical needs, cooldown, and the active personal goal. A single high balance cannot create an upgrade.
-- Stable and pressure histories are persisted. An upgrade considers only the next profile after three consecutive stable periods, at least 90 reserve days before moving, at least 84 projected days afterward, projected recent-income coverage of at least 1.05, and an affordable move. Active incomplete `BUILD_SAVINGS` adds one stable period and 21 projected reserve days of caution.
-- A downgrade considers only the next cheaper profile after two pressure periods. Pressure is a recent missed charge, reserve at or below 28 days, or recent operating deficit while reserve is below 42 days. A savings goal never blocks this necessary direction.
-- Hunger at least 95 or energy at most 10 defers movement. Every move preserves one 3,600-cent food package, costs 500 cents, and starts a 42-day cooldown. Movement is adjacent-only, so agents cannot repeatedly optimize small differences.
-- The five physical homes are shared residential profile locations. `home_id`, cost, and comfort change atomically without displacing another agent. There is no ownership or capacity rule and no class/prestige meaning.
-- No `MOVE_HOME` action exists. Relocation is a planned periodic economic transition, not a physical activity with duration/effects. This avoids coupling housing to action commitment or interrupting survival/work.
-- `HousingEvaluation` persists why the agent changed or stayed: recent income/expense/misses, stable/pressure periods, current/candidate home, projected cost/surplus/coverage, reserve and cash before/after, moving cost, goal context, cooldown, decision, and reason codes. `STAY` produces no event. A change produces one `HOME_CHANGED` with direction and economic metadata.
+- `romance.py` is the domain owner. `RomanticInterest(A → B)` and `RomanticInterest(B → A)` are separate 0–100 records; symmetric affinity and `FRIEND`/`RIVAL` remain owned by `social.py`.
+- Attraction begins at zero and updates only after an idempotently completed conversation. The target combines affinity (46%), source-specific deterministic romantic compatibility (24%), the source's six recent bounded memories (20%), a small friendship bonus or strong rivalry penalty, and at most ±3 percentage points from the shared pre-outcome mood component.
+- Relationship maturity requires both repetition and simulated time. Learning moves at 14% toward the contextual target, with a deterministic interaction-specific interpretation signal and a four-point per-conversation cap. Equal seed, IDs, history, memory, and interaction replay equally; there is no probabilistic trigger.
+- Formation requires attraction at least 27, eight interactions, fourteen days of relationship age, three positive recent memories, and at least 60% positive consistency. Rivalry blocks formation. Release requires seven days in state, attraction at or below 18, and sustained negative evidence or rivalry.
+- Mutual interest is derived only when both directional states are active. Numeric changes are silent. Directional formation/end and mutual formation/end emit typed events keyed to the completed interaction; mutual formation alone applies the small centralized +2 mood stimulus.
+- An interested target receives at most +0.04 in partner ranking, less than the +0.06 friend bonus and attenuated by low novelty. Attraction cannot create social availability or bypass needs, schedules, distance, pair/general cooldowns, bilateral reservation, or committed actions. It never changes conversation outcomes, affinity, bonds, goals, money, housing, salary, or needs.
 
-## Persistence, idempotency, and interface
+## Persistence, transport, and interface
 
-- Snapshot schema is v0.7 and economy schema version is 2. Additive SQLite fields store moving expense, mobility activation, last evaluation period, accounting baselines, stability/pressure counters, change count, and JSON for the last evaluation/change.
-- Existing 4A worlds retain all prior accounting and start mobility history at migration time. No historical evaluation, change, income, expense, bond, goal, or event is fabricated or reset.
-- `last_housing_evaluation_period` makes each evaluation period exactly once. Agent state, new home/profile, moving expense, last evaluation/change, and `HOME_CHANGED` persist in the repository transaction with all other world state.
-- Restart tests cover immediately before and after a move, repeated evaluation of the same period, and the next recurring charge. The next charge uses the new housing cost exactly once.
-- The Portuguese selected-agent panel shows current residence, housing and total periodic cost, comfort, authoritative stay/change explanation, projected coverage and expense delta, last move, and total move count. It performs no economic calculation.
+- Snapshot schema is v0.8. `romantic_interests` is an additive normalized SQLite table with the directional composite primary key, attraction/state, history timing/counts, last evaluated interaction, state/mutual transition idempotency keys, explainability fields, and schema version.
+- A copied 4B database migrated with its 10 agents, 47,320 events, and 44 existing social relationships unchanged; it began with zero romantic rows rather than fabricated historical attraction. The migrated copy returned `integrity_check=ok` and zero foreign-key violations.
+- Fresh-world saves persist romance atomically with agents, relationships, memories, interactions, events, goals, mood, and economy. The restart test preserves mutual records and ignores a repeated completed interaction without duplicating an event.
+- HTTP and WebSocket expose the same immutable v0.8 representation. The Portuguese selected-agent panel keeps symmetric social affinity separate from a directional attraction/debug section and shows `source → target`, attraction, state, compatibility, and confirmed mutuality. There are no permanent hearts or visual redesign.
 
-## Controlled counterfactuals
+## Controlled validation
 
-- Three stable periods plus sufficient reserve/income move a resident from Casa Aurora to Casa Sol and charge exactly one configured move.
-- A resident with 50,000 cents but recent income below expenses stays; the explanation records insufficient stability and unsustainable projected cost.
-- Two missed/pressured periods move a resident from Casa Lago to Casa Ipê and reduce weekly cost by 100 cents.
-- Critical hunger blocks an otherwise eligible move for that evaluation period.
-- The 42-day cooldown blocks an immediate second upgrade even when test state is otherwise favorable.
-- An incomplete `BUILD_SAVINGS` goal delays a discretionary upgrade but does not block a required downgrade.
-- SQLite restart before/after the transition preserves the last explanation and prevents a second charge/event; the next recurring period bills the new profile.
-
-## Calibration rationale
-
-The first integrated 100-day run used a 1,200-cent move. No downgrade occurred even for residents with repeated misses because a one-step saving of 50–100 cents per week required 84–168 days merely to repay the move. The expensive transition trapped pressured agents behind its own cost; the altered residential/social trajectory also produced one prolonged critical-hunger episode. This was a causal design error, not an unattractive distribution.
-
-The minimal correction changed only the configurable moving cost to 500 cents. Its payback is 35–70 days for an adjacent downgrade, still material relative to weekly housing cost, while the food-package reserve, two-period pressure evidence, survival gate, one-step limit, and 42-day cooldown remain intact. No salary, food price, work rule, need rate, Utility AI score, goal effect, personality, mood, social formula, bond threshold, or encounter rule was calibrated.
+- Identical completed histories with the same seed replay to identical directional snapshots.
+- Equal positive histories with high versus low directional compatibility produce materially different growth.
+- High affinity without sufficient accumulated history does not form interest; friendship alone does not guarantee interest; rivalry reduces attraction to less than 70% of the equivalent neutral history.
+- One direction can form while its reverse remains `NONE`; two directions form one mutual transition exactly once; duplicate completion is ignored.
+- Sustained negative history plus rivalry can release an old interest through the lower hysteresis threshold.
+- Critical hunger keeps `SOCIALIZE` unavailable even with an interested target.
+- Across 400 controlled partner opportunities, the interested target is preferred but receives under 70%; all five candidates continue to be selected.
 
 ## Deterministic multi-seed simulations — 30 days
 
-| Seed | Up | Down | Never moved | Avg housing / comfort | Misses | Min money | Hunger max / energy min | Shifts / purchases / conversations |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 17 | 3 | 0 | 7 | 470 / 65.6 | 1 | 2,700 | 88.90 / 41.37 | 251 / 81 / 212 |
-| 404 | 2 | 0 | 8 | 470 / 65.6 | 3 | 1,000 | 100.00 / 40.62 | 246 / 82 / 207 |
-| 9001 | 1 | 0 | 9 | 455 / 64.4 | 2 | 1,100 | 89.77 / 41.12 | 253 / 81 / 219 |
-| 2026 | 1 | 1 | 8 | 450 / 64.0 | 4 | 1,400 | 88.72 / 41.50 | 252 / 84 / 219 |
+These approved runs were retained from the interrupted execution and were not repeated.
 
-Across the four runs there were seven upgrades and one downgrade; 7–9 of ten agents stayed in their original residence. Every run had zero balance, duplicate salary/recurring/move, invalid state, committed/social interruption, or deadlock. Seed 404 reproduced its documented pre-4B bounded hunger-100 limitation for one agent (77 five-minute observations); it was not caused by a move during critical need and recovered without inconsistency.
+| Seed | Interested directions | Mutual | Avg / max attraction | Conversations | Shifts / purchases | Hunger max / energy min | Min money / misses |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 17 | 0 | 0 | 8.10 / 25.48 | 212 | 251 / 81 | 88.90 / 41.37 | 2,700 / 1 |
+| 404 | 0 | 0 | 7.97 / 23.99 | 207 | 246 / 82 | 100.00 / 40.62 | 1,000 / 3 |
+| 9001 | 0 | 0 | 7.99 / 24.72 | 219 | 253 / 81 | 89.77 / 41.12 | 1,100 / 2 |
+| 2026 | 1 | 0 | 8.76 / 28.97 | 219 | 252 / 84 | 88.72 / 41.50 | 1,400 / 4 |
 
-Compared with the 4A seed-2026 30-day baseline, the final run kept 252 shifts and 36 paid/4 missed recurring periods, changed purchases from 81 to 84 and conversations from 221 to 219, raised maximum hunger from 87.67 to 88.72, kept minimum energy at 41.50, and lowered observed minimum money from 1,900 to 1,400 because two genuine move costs were paid.
+Seeds 17, 404, and 9001 formed no interest. Seed 2026 formed only `agent-08 → agent-04` at minute 34,150 (day 24), with attraction 27.49 and compatibility 0.6167. There was no quota, mutual state, release, duplicate, deadlock, or abnormal pair concentration. Every agent still had 8–9 distinct partners. Seed 404 reproduced its pre-existing bounded hunger-100 episode and recovered without inconsistency; it was not caused by romance.
 
 ## Deterministic seed 2026 — 100 days
 
-- Three upgrades, one downgrade, and seven agents that never moved. Final homes: Casa Aurora 2, Casa Ipê 2, Casa Lago 3, Casa Sol 1, Casa Cedro 2.
-- Average housing cost 465 cents/period, average comfort 65.2, average balance 15,640 cents, average reserve 138.03 days, final balance range 1,350–49,900, and balance population dispersion 16,106.94 cents.
-- Minimum observed money 350 cents, minimum reserve 3.27 days, 109 paid recurring periods, 31 explicit misses, and 2,000 cents in four moving costs. No agent reached zero.
-- Hunger maximum 88.72 and energy minimum 40.88; zero critical observations.
-- 845 completed shifts, 273 purchases, and 657 conversations. Goals: 81 completed and 7 abandoned; all 7 abandonments were `BUILD_SAVINGS`.
-- Social distribution stayed emergent: 20 positive, 1 neutral, and 24 negative affinities; formal states were 41 neutral, 3 friends, and 1 rival. No social rule was changed.
-- Zero duplicate salary, recurring charge, home change, or goal terminal; zero invalid domain/decision/social observation; zero committed/social interruption; zero deadlock or stuck action/interaction.
+- All 90 possible directional records accumulated real history. Fifteen directions (16.7%) ended `INTERESTED`: five mutual pairs and five additional unilateral directions. No interest dissolved and no transition duplicated.
+- Mutual pairs: `01 ↔ 06`, `02 ↔ 03`, `03 ↔ 04`, `04 ↔ 06`, and `04 ↔ 08`. Remaining unilateral directions: `01 → 04`, `05 → 02`, `07 → 03`, `09 → 03`, and `10 → 06`.
+- Mean attraction was 23.13 and maximum 58.10 (`06 → 01`). Incoming interest was concentrated but not exclusive: agents 03 and 04 received four directions each, 06 received three, 02 received two, and 01/08 received one each. All ten agents had at least one outgoing interest by day 100; this emerged without a quota.
+- The day-24 `08 → 04` interest remained unilateral for about nineteen days. `04 → 08` formed at minute 61,515 (day 43), producing one mutual event. `09 → 03` formed on day 31 and remained unilateral. `01 → 06` formed on day 39, the reverse direction on day 40, and their attractions reached 54.66/58.10 by day 100. `03 ↔ 04` formed together on day 55 and reached 54.55/53.85.
+- There were 652 conversations. Every one of the 45 pairs interacted, every agent had all nine possible partners, the busiest pair represented 6.13%, and the five busiest pairs 26.07%. Pair counts ranged from 2 to 40. This rejects partner monopolization despite the bounded preference.
+- Formal bonds ended as 41 neutral, two friends, and two rivals, with two formations of each and no bond release. Romance neither mutates nor guarantees those states: some mutual interests coincide with friendship because both consume positive history, while rival pairs did not form interest.
+- The world completed 838 shifts and 274 purchases. Hunger peaked at 89.60, energy bottomed at 40.87, and there were zero critical observations. Minimum observed money was 100 cents, no agent reached zero, final balances ranged from 1,300 to 53,100 cents, reserve reached a minimum 1.00 day, and 31 recurring expenses were missed. There were four housing upgrades and one downgrade.
+- Goals completed 75 times and abandoned 9 times. There were zero duplicate salary, recurring, home, goal, or romantic transitions; zero invalid resource/social/goal observations; zero committed/social interruption; and zero deadlock or stuck interaction.
 
-Compared with 4A, shifts stayed exactly 845; purchases changed +2, conversations +10, paid recurring periods −2, misses +2, goal completions +4, and abandonments −4. Maximum hunger was unchanged, minimum energy changed by −0.49, and minimum observed money improved from 250 to 350 cents. These are indirect deterministic trajectory changes from real home locations/costs, not alterations to existing decision or social formulas.
+Compared with the 4B seed-2026 baseline, conversations changed −5, shifts −7, purchases +1, maximum hunger +0.88, minimum energy −0.01, and observed minimum money −250 cents. Final bonds changed from three friends/one rival to two friends/two rivals, and home moves from four to five. These are bounded deterministic trajectory cascades after partner ranking changes, not direct romantic effects on work, needs, economy, housing, goals, affinity, or bond rules. All remain within the 4B sustainability envelope.
 
-## Emergent trajectories
+## Calibration decision
 
-- Agent 07 followed `higher income → reserve → sustainable upgrade`: at day 22 it moved Casa Ipê → Casa Lago after three stable periods, recent coverage 1.3913, reserve 158.20 days before and 135.47 after the 500-cent move. It ended with 49,900 cents and 410.94 reserve days.
-- Agent 09 upgraded Casa Sol → Casa Ipê around day 50 and Casa Ipê → Casa Lago around day 98, separated by more than the 42-day cooldown. The second decision had seven stable periods, coverage 1.1180, reserve 278.60 before and 241.71 after; it ended with 32,350 cents and 266.41 days.
-- Agent 08 followed `persistent pressure → downgrade → partial recovery`: after two pressure periods and a recent missed charge it moved Casa Lago → Casa Ipê on day 21, lowering periodic expense by 100. Coverage projected to 1.0141 and reserve changed from 35.41 to 35.47 after the move; it ended at 36.87 days. Continued misses show that housing alone did not script a full recovery.
+No post-simulation numeric calibration was justified. One hundred days naturally produced more interests than thirty days because the formation contract explicitly requires long history; the outcome stayed sparse at 15 of 90 directions. Although agents 03 and 04 attracted more incoming directions, the complete 45-pair network, nine partners per agent, 6.13% busiest-pair share, and absence of interruption show no behavioral isolation. Changing thresholds to make the distribution look more even would be artificial.
 
-## Validation and current limitations
+## Final validation and limitations
 
-- Backend: 144 tests pass. Ruff and mypy strict pass after the long-run reporting helper is included. Frontend: 6 tests pass; ESLint, TypeScript strict, and Vite build pass. The Starlette/httpx deprecation and large Phaser bundle warning remain non-blocking.
-- Live validation used a fresh isolated SQLite world. `/api/health` returned `ok`; `/api/world` returned snapshot v0.7 with seed 2026 and ten agents; backend logs confirmed accepted `/ws` connections, and the React client remained `Ao vivo` while state advanced. The real in-app browser showed the current home, housing/period costs, comfort, last evaluation explanation, projected coverage/expense delta, and last-change history without layout defects. Browser console warnings/errors: zero.
-- SQLite validation returned `integrity_check=ok`, zero foreign-key violations, ten agents, all 12 additive mobility columns, and a persisted last housing evaluation for all ten agents. The accelerated live world was used only for transport/presentation checks; its deliberately coarse clock was not used as a behavioral calibration result.
-- The evaluator uses one recent seven-day aggregate, not a transaction ledger or income forecast model. Large clock jumps advance conservatively by one observed history step because intervening cash-flow timing cannot be reconstructed.
-- A downgrade reduces future cost but cannot guarantee recovery; salaries, food, scheduling, goals, and encounters remain autonomous. Missed expenses still do not create debt, arrears, eviction, or welfare.
-- Shared profiles have no capacity or ownership. Housing does not affect personality, salary, social prestige, compatibility, or formal bonds. Comfort still affects only moderate sleep recovery.
+- Backend: 155 tests pass. Ruff passes for source, tests, and scripts. mypy strict passes for 22 source files.
+- Frontend: 6 tests pass; ESLint, TypeScript strict, and Vite production build pass. Only the existing Starlette/httpx deprecation and large Phaser bundle warnings remain non-blocking.
+- A fresh isolated live SQLite world returned `/api/health=ok`, HTTP snapshot v0.8 with ten agents, accepted live `/ws` connections, and persisted directional rows without duplicate keys. `integrity_check=ok` and foreign-key violations were zero.
+- The real browser stayed `Ao vivo`; its filled panel displayed `Caio → Hugo`, numeric attraction, compatibility, state, and lack of confirmed reciprocity separately from symmetric affinity. Layout defects and browser console warnings/errors were zero.
+- No dissolution occurred naturally in the four 30-day or seed-2026 100-day runs. Controlled history proves the release path and idempotency, but long-horizon frequency under adverse evolving histories remains future calibration evidence rather than a reason to force an ending.
+- The current preference model uses source-specific trait ideals only. It deliberately does not encode orientation, gender preference, physical attraction, dating availability, exclusivity, jealousy, courtship, or formal partnership.
+- Attraction is updated only by conversations and sees only the bounded memory window plus aggregate relationship state. It is not a full autobiographical or narrative model.
 
-Resume from the dedicated Milestone 4B commit recorded by `git log -1`. Confirm a clean Git tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any later milestone.
+Resume from the dedicated Milestone 4C1 commit recorded by `git log -1`. Confirm a clean Git tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any later milestone. Do not advance directly into dating or a formal romantic relationship without an explicitly scoped milestone.

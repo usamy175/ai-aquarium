@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 4B: deterministic personal accounting plus persistent, periodic, explainable residential mobility layered conservatively over the Milestone 4A world.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 4C1: gradual, directional, history-driven romantic attraction layered conservatively over the complete Milestone 4B world, without dating or a formal romantic relationship.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -19,6 +19,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/decision_engine.py`: pure Utility AI candidates, considerations, normalized scoring, and deterministic selection.
 - `backend/src/ai_aquarium/personality.py`: seeded personality generation and bounded score modifiers; no action effects.
 - `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, bounded memories, and formal bond transitions.
+- `backend/src/ai_aquarium/romance.py`: directional attraction learning, romantic compatibility, interest hysteresis, and mutual-state detection from completed social history.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
 - `backend/src/ai_aquarium/economy.py`: deterministic housing profiles, recurring-expense periods, reserve transitions, bounded sleep-comfort effect, and persistent residential evaluations/moves.
@@ -95,7 +96,7 @@ cd frontend; npm run dev
 20. Social interactions are bilateral reservations owned by `SocialSystem`. Both agents share one interaction ID and phase; never reserve one participant twice.
 21. Affinity is one symmetric pair record keyed by sorted agent IDs and clamped to −100..100. Do not create directional duplicates.
 22. Social memories are typed, bounded per agent, and persisted atomically with agents, relationships, interactions, and events.
-23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Romance, gossip, groups, reputation, gifts, and social obligations remain out of scope.
+23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Milestone 4C1 may apply only its bounded interested-target ranking bonus; dating, formal romantic relationships, jealousy, gossip, groups, reputation, gifts, and social obligations remain out of scope.
 24. Personality compatibility is centered against the fixed expected-pair baseline before affecting affinity. Preserve that neutral meaning and deterministic pair ordering; memories and cooldowns must not become implicit outcome modifiers.
 25. Location behavior is selected from structured `LocationFunction` capabilities. Do not infer food retail or employment behavior from display names or visual categories.
 26. Mundo V2 employment is deterministic from the world seed and stable agent IDs, independent of personality and input order. Preserve the fixed staffing mix unless a later scoped calibration explicitly changes it.
@@ -123,3 +124,8 @@ cd frontend; npm run dev
 48. A home change is an atomic planned economic transition, not a timed physical action. `resources.py` charges its configured cost, `economy.py` updates `home_id` plus profile fields, and `simulation.py` emits one `HOME_CHANGED` event. Do not add `MOVE_HOME` without a future physical workflow that materially requires it.
 49. Upgrades require multi-period stability, reserve before and after the move, and projected operating coverage. Downgrades require persistent pressure. Both remain subordinate to critical survival, use a long cooldown, move only one adjacent profile, and persist the last evaluation/change for explanation and restart idempotency.
 50. The five residences are shared residential profile locations with no ownership, capacity, prestige, or class semantics. Mobility may affect only actual home location, recurring cost, moderate sleep comfort, and accounting; it must not alter personality, salary, social compatibility, or bond rules.
+51. Romantic attraction is a distinct directional record: `A → B` and `B → A` never share state or numeric attraction. Keep it non-negative, bounded to 0–100, adult-only, and independent from symmetric affinity and formal friendship/rivalry.
+52. Update attraction only after an idempotently completed bilateral conversation, from accumulated interactions, relationship age, bounded recent memories, directional compatibility, affinity, formal bond, and the pre-outcome shared mood context. Never create strong attraction at initialization or from proximity alone.
+53. `INTERESTED` formation requires centralized minimum attraction, history, age, and positive consistency. Ending uses a lower threshold, minimum duration, and contrary history/rivalry. Emit directional and mutual events only on real transitions and persist the completed-interaction keys.
+54. Existing interest may modify social partner ranking only through a bounded bonus smaller than the friendship bonus and reduced by low novelty. It cannot change social availability, bypass cooldown/distance/work/survival rules, reserve a partner, or alter conversation outcomes.
+55. Romantic state must not mutate personality, goals, money, housing, salary, needs, affinity, or formal bonds. The UI may explain authoritative directional state, but dating, commitment, exclusivity, jealousy, courtship actions, romance goals, and formal partnership remain future scope.

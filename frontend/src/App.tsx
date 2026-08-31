@@ -258,6 +258,14 @@ function describeEvent(event: WorldEvent): string {
       return `${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} desenvolveram uma rivalidade`;
     case 'RIVALRY_ENDED':
       return `A rivalidade entre ${String(event.metadata.initiator_name)} e ${String(event.metadata.partner_name)} perdeu força`;
+    case 'ROMANTIC_INTEREST_FORMED':
+      return `${String(event.metadata.source_agent_name)} começou a demonstrar interesse por ${String(event.metadata.target_agent_name)}`;
+    case 'ROMANTIC_INTEREST_ENDED':
+      return `O interesse de ${String(event.metadata.source_agent_name)} por ${String(event.metadata.target_agent_name)} diminuiu`;
+    case 'MUTUAL_ROMANTIC_INTEREST_FORMED':
+      return `${String(event.metadata.agent_a_name)} e ${String(event.metadata.agent_b_name)} demonstram interesse mútuo`;
+    case 'MUTUAL_ROMANTIC_INTEREST_ENDED':
+      return `O interesse mútuo entre ${String(event.metadata.agent_a_name)} e ${String(event.metadata.agent_b_name)} deixou de existir`;
     case 'GOAL_STARTED':
       return `${agentName} decidiu ${goalLabel(String(event.metadata.goal_type) as PersonalGoalType).toLocaleLowerCase('pt-BR')}`;
     case 'GOAL_COMPLETED':
@@ -278,6 +286,7 @@ function describeEvent(event: WorldEvent): string {
         MONEY_LOW: 'por estar com pouco dinheiro',
         GOAL_COMPLETED: 'por concluir um objetivo pessoal',
         GOAL_ABANDONED: 'por deixar um objetivo para trás',
+        MUTUAL_ROMANTIC_INTEREST: 'ao perceber um interesse correspondido',
       };
       const cause = causes[String(event.metadata.cause)] ?? 'após um acontecimento marcante';
       return `${agentName} ficou ${improved ? 'mais animado' : 'mais abatido'} ${cause}`;
@@ -415,6 +424,11 @@ export default function App() {
       ))
       .sort((left, right) => right.affinity - left.affinity) ?? []
   ), [selectedAgentId, snapshot?.relationships]);
+  const selectedRomanticInterests = useMemo(() => (
+    snapshot?.romantic_interests
+      .filter((interest) => interest.source_agent_id === selectedAgentId)
+      .sort((left, right) => right.attraction - left.attraction) ?? []
+  ), [selectedAgentId, snapshot?.romantic_interests]);
   const selectedInteraction = useMemo(
     () => snapshot?.active_social_interactions.find(
       (interaction) => interaction.id === selectedAgent?.social_interaction_id,
@@ -457,7 +471,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · mobilidade 4B · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · mobilidade 4B · romance 4C1 · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -639,6 +653,39 @@ export default function App() {
                         ))}
                     </div>
                   )}
+                </div>
+                <div className="romance-box" aria-label="Interesse romântico direcional do morador">
+                  <div className="social-heading">
+                    <span>Interesse romântico</span><small>atração direcional · debug</small>
+                  </div>
+                  {selectedRomanticInterests.length > 0 ? (
+                    <div className="relationship-list">
+                      {selectedRomanticInterests.map((interest) => {
+                        const reciprocal = snapshot?.romantic_interests.find((candidate) => (
+                          candidate.source_agent_id === interest.target_agent_id
+                          && candidate.target_agent_id === selectedAgent.id
+                        ));
+                        const mutual = interest.state === 'INTERESTED' && reciprocal?.state === 'INTERESTED';
+                        return (
+                          <div className="relationship-item" key={`${interest.source_agent_id}-${interest.target_agent_id}`}>
+                            <span className="relationship-name">
+                              {selectedAgent.name} → {agentName(interest.target_agent_id)}
+                              <b className={`romantic-state romantic-${interest.state.toLowerCase()}`}>
+                                {interest.state === 'INTERESTED' ? 'Com interesse' : 'Nenhum'}
+                              </b>
+                            </span>
+                            <i className={interest.state === 'INTERESTED' ? 'positive' : ''}>
+                              {interest.attraction.toFixed(0)}
+                            </i>
+                            <small>
+                              compatibilidade {(interest.last_compatibility * 100).toFixed(0)}%
+                              <em>{mutual ? 'Interesse mútuo' : 'Sem reciprocidade confirmada'}</em>
+                            </small>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : <p>Ainda não há histórico suficiente de convivência.</p>}
                 </div>
                 <div className="decision-panel" aria-label="Avaliação da Utility AI">
                   <div className="decision-title">

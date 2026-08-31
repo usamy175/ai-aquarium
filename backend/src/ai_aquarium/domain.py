@@ -79,6 +79,11 @@ class RelationshipState(StrEnum):
     RIVAL = "RIVAL"
 
 
+class RomanticInterestState(StrEnum):
+    NONE = "NONE"
+    INTERESTED = "INTERESTED"
+
+
 class PersonalGoalType(StrEnum):
     BUILD_SAVINGS = "BUILD_SAVINGS"
     SOCIAL_CONNECTION = "SOCIAL_CONNECTION"
@@ -145,6 +150,10 @@ class EventType(StrEnum):
     RECURRING_EXPENSE_MISSED = "RECURRING_EXPENSE_MISSED"
     FINANCIAL_RESERVE_LOW = "FINANCIAL_RESERVE_LOW"
     HOME_CHANGED = "HOME_CHANGED"
+    ROMANTIC_INTEREST_FORMED = "ROMANTIC_INTEREST_FORMED"
+    ROMANTIC_INTEREST_ENDED = "ROMANTIC_INTEREST_ENDED"
+    MUTUAL_ROMANTIC_INTEREST_FORMED = "MUTUAL_ROMANTIC_INTEREST_FORMED"
+    MUTUAL_ROMANTIC_INTEREST_ENDED = "MUTUAL_ROMANTIC_INTEREST_ENDED"
 
 
 MoneyCents = Annotated[int, Field(ge=0)]
@@ -219,6 +228,33 @@ class SocialRelationship(BaseModel):
     def validate_pair(self) -> Self:
         if self.agent_a >= self.agent_b:
             raise ValueError("social relationship ids must be distinct and sorted")
+        return self
+
+
+class RomanticInterest(BaseModel):
+    """One agent's directional romantic attraction toward another adult agent."""
+
+    source_agent_id: str
+    target_agent_id: str
+    attraction: float = Field(default=0.0, ge=0, le=100)
+    state: RomanticInterestState = RomanticInterestState.NONE
+    interaction_count: int = Field(default=0, ge=0)
+    first_interaction_at: float | None = Field(default=None, ge=0)
+    last_interaction_at: float | None = Field(default=None, ge=0)
+    last_evaluated_interaction_id: str | None = None
+    state_changed_at: float | None = Field(default=None, ge=0)
+    last_state_change_interaction_id: str | None = None
+    mutual_interest_started_at: float | None = Field(default=None, ge=0)
+    last_mutual_transition_interaction_id: str | None = None
+    last_compatibility: float = Field(default=0.0, ge=0, le=1)
+    last_recent_consistency: float = Field(default=0.0, ge=0, le=1)
+    last_attraction_delta: float = Field(default=0.0, ge=-10, le=10)
+    romantic_version: int = Field(default=1, ge=1)
+
+    @model_validator(mode="after")
+    def validate_direction(self) -> Self:
+        if self.source_agent_id == self.target_agent_id:
+            raise ValueError("romantic interest requires two distinct agents")
         return self
 
 
@@ -538,7 +574,7 @@ class WorldEvent(BaseModel):
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.7"
+    version: str = "0.8"
     seed: int
     time: WorldTime
     map_width: int
@@ -546,6 +582,7 @@ class WorldSnapshot(BaseModel):
     locations: list[Location]
     agents: list[AgentState]
     relationships: list[SocialRelationship] = Field(default_factory=list)
+    romantic_interests: list[RomanticInterest] = Field(default_factory=list)
     active_social_interactions: list[SocialInteraction] = Field(default_factory=list)
     events: list[WorldEvent]
 

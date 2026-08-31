@@ -119,6 +119,12 @@ The final seed-2026 100-day run completed 846 shifts, 270 purchases, and 618 con
 - [x] Treat the five existing homes as shared profile locations without ownership, capacity, prestige, class, debt, property trading, or a synthetic `MOVE_HOME` action.
 - [x] Expose current home, comfort, periodic cost, last evaluation, projected coverage/expense delta, and last move/count in the selected-agent interface.
 - [x] Validate upgrade/no-upgrade/downgrade/survival/cooldown/restart/next-charge counterfactuals, additive SQLite migration, four deterministic 30-day seeds, and seed-2026 100-day sustainability.
+- [x] Milestone 4C1: add gradual directional attraction as a separate 0–100 record learned only from completed social history; preserve symmetric affinity and formal bonds.
+- [x] Add deterministic source-specific romantic compatibility, recent-memory consistency, relationship maturity, rivalry reduction, formation/release hysteresis, and completed-interaction idempotency without seeded strong attraction or random probability.
+- [x] Derive unilateral and mutual interest transitions, persist them in an additive normalized SQLite table, and emit only directional/mutual lifecycle events rather than numeric-update noise.
+- [x] Apply only a bounded interested-target partner preference smaller than friendship, preserving novelty, cooldowns, distance, work, survival, action commitment, and bilateral reservations.
+- [x] Expose authoritative direction, attraction, compatibility, state, and confirmed reciprocity in a separate selected-agent debug section without permanent hearts or a visual redesign.
+- [x] Validate controlled counterfactuals, deterministic replay/restart, four 30-day seeds, seed-2026 100-day evolution, HTTP/WebSocket, SQLite, and the absence of partner monopolization or cross-system regression.
 - Add longer action chains or competing higher-level pressures only in a separately scoped milestone; do not replace the bounded Milestone 3E personal-goal contract implicitly.
 - Detect event patterns and assign story-interest scores.
 - Add rare rule-based incidents and consequences.
@@ -126,6 +132,6 @@ The final seed-2026 100-day run completed 846 shifts, 270 purchases, and 618 con
 
 Exit criterion: multi-agent interactions regularly produce coherent, inspectable story arcs without scripted narratives.
 
-Milestone 4B was completed on 2026-08-30. In the final seed-2026 100-day run, three sustainable upgrades and one pressure-driven downgrade occurred while seven agents never moved. The world completed 845 shifts, 273 purchases, and 657 conversations with zero critical needs, zero balances, zero duplicate transitions, and zero deadlocks/inconsistencies. Residential mobility remains a narrow economic layer; it adds no class, property ownership, loans, debt, career progression, company ownership, romance, LLM, or content-platform integration.
+Milestone 4C1 was completed on 2026-08-31 over the unchanged 4B economy. Across four 30-day seeds, three formed no interest and seed 2026 formed one unilateral interest on day 24, without a population quota. By day 100, seed 2026 had five mutual pairs and five additional unilateral directions; all 45 social pairs still interacted, every agent retained nine distinct partners, and no romantic transition duplicated or dissolved. The world completed 838 shifts, 274 purchases, and 652 conversations with zero critical needs, zero balances, duplicate transitions, deadlocks, or interruptions. Attraction remains a narrow directional history layer; it adds no dating, formal partnership, exclusivity, jealousy, romantic goal/action, orientation model, class, property ownership, loans, debt, career progression, company ownership, LLM, or content-platform integration.
 
 LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.

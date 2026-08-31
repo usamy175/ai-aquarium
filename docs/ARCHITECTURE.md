@@ -16,6 +16,7 @@ FastAPI transport ──► SimulationEngine ──► World clock
                            │   ├──────────► EconomySystem → accounting + residential mobility
                            │   ├──────────► Utility AI → personality → mood → goal influence → action lifecycle
                            │   ├──────────► SocialSystem → affinity + memories + formal bonds + mood tone
+                           │   ├──────────► RomanticSystem → directional attraction + interest transitions
                            │   └──────────► Structured events
                            ▼
                     SQLAlchemy repository
@@ -31,7 +32,7 @@ The backend exclusively owns world time, positions, targets, and events. Phaser 
 
 ### Domain
 
-Pydantic models define transport-safe domain snapshots: `AgentState`, `Location`, `WorldTime`, `WorldEvent`, and `WorldSnapshot`. Event types and location types are enums rather than string literals. Mundo V2 adds location categories for presentation and explicit location functions (`RESIDENCE`, `WORKPLACE`, `FOOD_RETAIL`, `SOCIAL`, and `SERVICE`) for behavior; a visual category never grants a simulation capability.
+Pydantic models define transport-safe domain snapshots: `AgentState`, `Location`, `WorldTime`, `WorldEvent`, and `WorldSnapshot`. Event types and location types are enums rather than string literals. Mundo V2 adds location categories for presentation and explicit location functions (`RESIDENCE`, `WORKPLACE`, `FOOD_RETAIL`, `SOCIAL`, and `SERVICE`) for behavior; a visual category never grants a simulation capability. Snapshot v0.8 adds normalized directional `RomanticInterest` views while retaining symmetric `SocialRelationship` records as a separate concept.
 
 ### Simulation
 
@@ -130,7 +131,15 @@ Hysteresis gives bonds stability without permanence. A friend can return to neut
 
 Bond feedback is deliberately smaller than existing encounter signals. A friend receives at most +0.06 in partner ranking, reduced when novelty is low; a rival receives at most −0.04, and that penalty weakens with recency so renewed contact remains possible. Distance, affinity, pair cooldown, novelty, availability, and stable tie-breaking remain active. Bond state does not alter the conversation outcome formula, does not bypass work/survival availability, and does not create follow, confrontation, or obligation actions. Mood is independent temporary agent state, not a bond label. Future social features should consume the versioned relationship snapshot and structured transition events rather than couple new rules directly to `SimulationEngine` or the client.
 
-This slice deliberately has no romance, attraction, jealousy, gossip, groups, reputation, gifts, social obligations, confrontation, dialogue, or social need meter. Friendship and rivalry remain symmetric history labels; mood does not make them directional opinions or new actions.
+Milestone 4C1 adds `RomanticSystem` as a consumer of completed social history, without changing conversation effects. For every pair that interacts, it owns two independent records (`A → B` and `B → A`). Attraction begins at zero, remains bounded to 0–100, and is learned gradually only after an idempotently completed conversation. There is no strong seeded attraction; the seeded source-specific preference profile supplies only a directional compatibility predisposition and forms a future preference boundary without implementing orientation.
+
+Each update combines symmetric affinity (46%), directional romantic compatibility (24%), the source agent's six most recent bounded memories of that target (20%), a small friend bonus or a strong rival penalty, and at most ±3 percentage points from the shared pre-outcome mood component. Relationship maturity scales the result until both eight interactions and fourteen simulated days have accumulated. A bounded learning rate and deterministic interaction-specific interpretation signal move attraction by at most four points per conversation. Equal seed, IDs, state, memories, and completed interaction therefore replay identically.
+
+`NONE → INTERESTED` requires attraction at least 27, at least eight interactions, at least fourteen days of relationship age, three positive recent memories, and 60% positive consistency; rivalry blocks formation. Interest can end only after seven days in state, attraction at or below 18, and sustained negative evidence or rivalry. These separated thresholds provide hysteresis. A mutual state is derived only when both directional records are interested; it is not a third relationship model. Directional and mutual transitions carry the completed interaction ID and emit once. A mutual formation applies only the centralized +2 mood stimulus; unilateral attraction and numeric drift are silent.
+
+An interested target receives at most +0.04 in the existing partner ranking, below the +0.06 friendship bonus and attenuated as novelty falls. It cannot make `SOCIALIZE` available, bypass critical needs, schedules, distance, cooldowns, bilateral reservation, or action commitment. It does not change affinity outcomes, memories, bonds, goals, housing, work, or resources. The deterministic 100-day validation retained all 45 possible conversation pairs and limited the busiest pair to 6.13%, so no exclusivity mechanism or corrective quota was added.
+
+This slice deliberately has no dating, formal romantic relationship, jealousy, courtship action, romantic goal, exclusivity, orientation model, gossip, groups, reputation, gifts, social obligations, confrontation, dialogue, or social need meter. Friendship and rivalry remain symmetric history labels; attraction remains directional observability and a bounded preference only.
 
 ### Events
 
@@ -157,6 +166,8 @@ The simulation currently emits:
 - `RECURRING_EXPENSE_PAID`, `RECURRING_EXPENSE_MISSED` (one event per due period)
 - `FINANCIAL_RESERVE_LOW` (transition only; no per-tick warning)
 - `HOME_CHANGED` (one atomic upgrade/downgrade transition; residential evaluations that stay are silent)
+- `ROMANTIC_INTEREST_FORMED`, `ROMANTIC_INTEREST_ENDED` (directional transitions only)
+- `MUTUAL_ROMANTIC_INTEREST_FORMED`, `MUTUAL_ROMANTIC_INTEREST_ENDED` (derived pair transitions only)
 
 Low-resource events are emitted only when a mutation crosses the configured threshold, not on every tick.
 
@@ -164,7 +175,7 @@ Low-resource events are emitted only when a mutation crosses the configured thre
 
 The repository maps domain snapshots to SQLAlchemy tables. World state, agents, needs, and events are persisted in one transaction. Static locations are regenerated from the seed/versioned map definition; mutable agent state and the event sequence are stored. Deterministic per-agent journey generation avoids requiring a serialized random-number-generator object.
 
-Startup uses additive migrations for existing SQLite worlds. In addition to Milestone 2 fields and Milestone 3A personality columns, Milestone 3B adds nullable social reservation/cooldown columns plus normalized relationship, active-interaction, and memory tables. Mundo V2 adds the non-breaking `employment_version` column. Milestone 3C additively adds formal state, first/transition timestamps, transition idempotency key, and `relationship_version`. Milestone 3D adds `mood`, `mood_baseline`, `mood_updated_at`, and `mood_version` to agents with deterministic neutral defaults. Milestone 3E additively stores the current goal lifecycle. Milestone 4A adds housing cost/comfort, periodic timing/idempotency, cumulative accounting, missed-count, reserve latch, and economy version columns. Milestone 4B adds moving expense, activation/evaluation periods, recent-accounting baselines, stability/pressure counters, change count, and JSON explanations for the last evaluation/change. Existing worlds begin mobility history at migration time; no historical evaluation or move is fabricated. Existing affinity, memories, resources, employment, actions, bonds, mood, goals, 4A accounting, and events are not reset. Fresh databases receive the complete SQLAlchemy schema. Saves synchronize economy, goals, mood, and bounded social state in the same transaction as agent state and events. `last_decision` remains intentionally transient.
+Startup uses additive migrations for existing SQLite worlds. In addition to Milestone 2 fields and Milestone 3A personality columns, Milestone 3B adds nullable social reservation/cooldown columns plus normalized relationship, active-interaction, and memory tables. Mundo V2 adds the non-breaking `employment_version` column. Milestone 3C additively adds formal state, first/transition timestamps, transition idempotency key, and `relationship_version`. Milestone 3D adds `mood`, `mood_baseline`, `mood_updated_at`, and `mood_version` to agents with deterministic neutral defaults. Milestone 3E additively stores the current goal lifecycle. Milestone 4A adds housing cost/comfort, periodic timing/idempotency, cumulative accounting, missed-count, reserve latch, and economy version columns. Milestone 4B adds moving expense, activation/evaluation periods, recent-accounting baselines, stability/pressure counters, change count, and JSON explanations for the last evaluation/change. Milestone 4C1 adds the normalized `romantic_interests` table with a directional composite primary key and completed-interaction transition keys; no agent or relationship column is repurposed. Existing worlds begin with no fabricated attraction and retain affinity, memories, resources, employment, actions, bonds, mood, goals, accounting, mobility, and events. Fresh databases receive the complete SQLAlchemy schema. Saves synchronize romance, economy, goals, mood, and bounded social state in the same transaction as agent state and events. `last_decision` remains intentionally transient.
 
 ### API
 
@@ -172,7 +183,7 @@ FastAPI routes only query the engine and serialize results. The WebSocket endpoi
 
 ### Frontend
 
-React owns dashboard layout, connection state, clock, categorized event feed, camera controls, and the selected-agent detail/debug panels. It renders the server-provided traits, needs, mood, goal, economic accounting (saldo, renda, despesas, reserva, moradia, custo, conforto e patrimônio), last residential evaluation/change, seven decision candidates, social state, and recent memories in Portuguese; it does not recalculate scores, reserve, sustainability, projected coverage, net worth, goal progress, mood, or relationships.
+React owns dashboard layout, connection state, clock, categorized event feed, camera controls, and the selected-agent detail/debug panels. It renders the server-provided traits, needs, mood, goal, economic accounting (saldo, renda, despesas, reserva, moradia, custo, conforto e patrimônio), last residential evaluation/change, seven decision candidates, social state, recent memories, and a separate directional attraction/debug section in Portuguese; it does not recalculate scores, reserve, sustainability, projected coverage, net worth, goal progress, mood, relationships, attraction, or reciprocity.
 
 Phaser owns canvas lifecycle and presentation. `AquariumScene` creates the illustrated 12-location map once, retains one composed character view per agent, reconciles those views against WebSocket snapshots, and interpolates only toward authoritative coordinates. Café Aurora, Escritório Azul, Oficina Rubi, Ateliê Central, and Mercado Coral have distinct renderer identities while their behavioral roles still come exclusively from backend functions. `visuals.ts` derives a stable placeholder appearance from world seed plus agent ID and maps authoritative action/status fields to presentation states. Appearance never reads personality, money, needs, mood, or social class. Walk cycles, action poses, indicators, social links, affinity feedback, brief neutral-symbol bond feedback, and a brief arrow only when a significant event leaves |mood| at least 60 are visual effects; they cannot complete actions or mutate domain state.
 

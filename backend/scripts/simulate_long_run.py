@@ -14,6 +14,7 @@ from ai_aquarium.domain import (
     LocationFunction,
     PersonalGoalStatus,
     RelationshipState,
+    RomanticInterestState,
 )
 from ai_aquarium.economy import HOUSING_PROFILES
 from ai_aquarium.persistence import WorldRepository
@@ -91,6 +92,13 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
         friendship_durations: list[float] = []
         rivalry_durations: list[float] = []
         bond_transition_records: list[dict[str, object]] = []
+        romantic_transition_counts: Counter[str] = Counter()
+        romantic_transition_records: list[dict[str, object]] = []
+        seen_romantic_transition_keys: set[tuple[str, ...]] = set()
+        duplicate_romantic_transition_events = 0
+        romantic_daily_trajectories: dict[
+            str, list[dict[str, int | float | str]]
+        ] = defaultdict(list)
         social_component_totals: dict[str, float] = defaultdict(float)
         mood_totals: Counter[str] = Counter()
         mood_observations: Counter[str] = Counter()
@@ -374,6 +382,52 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                         and previous_state_duration is not None
                     ):
                         rivalry_durations.append(float(previous_state_duration))
+                if event.type in {
+                    EventType.ROMANTIC_INTEREST_FORMED,
+                    EventType.ROMANTIC_INTEREST_ENDED,
+                    EventType.MUTUAL_ROMANTIC_INTEREST_FORMED,
+                    EventType.MUTUAL_ROMANTIC_INTEREST_ENDED,
+                }:
+                    romantic_transition_counts[event.type.value] += 1
+                    interaction_id = str(event.metadata["interaction_id"])
+                    if event.type in {
+                        EventType.ROMANTIC_INTEREST_FORMED,
+                        EventType.ROMANTIC_INTEREST_ENDED,
+                    }:
+                        source_id = str(event.metadata["source_agent_id"])
+                        target_id = str(event.metadata["target_agent_id"])
+                        transition_key = (
+                            event.type.value,
+                            source_id,
+                            target_id,
+                            interaction_id,
+                        )
+                        record: dict[str, object] = {
+                            "type": event.type.value,
+                            "direction": f"{source_id}:{target_id}",
+                            "world_minutes": event.world_time.total_minutes,
+                            "attraction": event.metadata["attraction_after"],
+                            "compatibility": event.metadata["compatibility"],
+                        }
+                    else:
+                        agent_a = str(event.metadata["agent_a_id"])
+                        agent_b = str(event.metadata["agent_b_id"])
+                        pair = tuple(sorted((agent_a, agent_b)))
+                        transition_key = (
+                            event.type.value,
+                            pair[0],
+                            pair[1],
+                            interaction_id,
+                        )
+                        record = {
+                            "type": event.type.value,
+                            "pair": f"{pair[0]}:{pair[1]}",
+                            "world_minutes": event.world_time.total_minutes,
+                        }
+                    if transition_key in seen_romantic_transition_keys:
+                        duplicate_romantic_transition_events += 1
+                    seen_romantic_transition_keys.add(transition_key)
+                    romantic_transition_records.append(record)
                 if event.type == EventType.MOOD_CHANGED:
                     cause = str(event.metadata["cause"])
                     mood_event_causes[cause] += 1
@@ -705,6 +759,16 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                             "home_change_count": agent.home_change_count,
                         }
                     )
+                for interest in snapshot.romantic_interests:
+                    romantic_daily_trajectories[
+                        f"{interest.source_agent_id}:{interest.target_agent_id}"
+                    ].append(
+                        {
+                            "day": (step_index + 1) // (24 * 12),
+                            "attraction": interest.attraction,
+                            "state": interest.state.value,
+                        }
+                    )
 
         for _agent_id, extreme_started_at in extreme_mood_started_at.items():
             if extreme_started_at is not None:
@@ -888,6 +952,54 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
             for agent_id in sorted(agents_by_id)
         ]
         final_relationships = list(engine.social_system.relationships.values())
+        final_romantic_interests = engine.romantic_system.snapshots()
+        attraction_values = [
+            interest.attraction for interest in final_romantic_interests
+        ]
+        interested_directions = {
+            (interest.source_agent_id, interest.target_agent_id)
+            for interest in final_romantic_interests
+            if interest.state == RomanticInterestState.INTERESTED
+        }
+        mutual_interest_pairs = {
+            tuple(sorted((source_id, target_id)))
+            for source_id, target_id in interested_directions
+            if (target_id, source_id) in interested_directions
+        }
+        unilateral_directions = {
+            direction
+            for direction in interested_directions
+            if (direction[1], direction[0]) not in interested_directions
+        }
+        incoming_interest_by_agent = Counter(
+            target_id for _, target_id in interested_directions
+        )
+        agents_without_interest = [
+            agent.id
+            for agent in engine.agents
+            if not any(
+                source_id == agent.id
+                for source_id, _ in interested_directions
+            )
+        ]
+        ranked_attractions = sorted(
+            (
+                {
+                    "direction": (
+                        f"{interest.source_agent_id}:{interest.target_agent_id}"
+                    ),
+                    "attraction": interest.attraction,
+                    "state": interest.state.value,
+                    "compatibility": interest.last_compatibility,
+                    "interactions": interest.interaction_count,
+                }
+                for interest in final_romantic_interests
+            ),
+            key=lambda item: (
+                -float(item["attraction"]),
+                str(item["direction"]),
+            ),
+        )
         affinity_values = [relationship.affinity for relationship in final_relationships]
         ordered_affinities = sorted(affinity_values)
         total_conversations = sum(conversation_pairs.values())
@@ -1257,6 +1369,38 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
                 "social_action_interruptions": social_action_interruptions,
                 "invalid_social_observations": invalid_social_observations,
             },
+            "romance": {
+                "transitions": dict(sorted(romantic_transition_counts.items())),
+                "transition_records": romantic_transition_records,
+                "directional_records": len(final_romantic_interests),
+                "interested_directions": len(interested_directions),
+                "unilateral_interests": len(unilateral_directions),
+                "unilateral_directions": [
+                    f"{source_id}:{target_id}"
+                    for source_id, target_id in sorted(unilateral_directions)
+                ],
+                "mutual_interest_pairs": len(mutual_interest_pairs),
+                "mutual_pairs": [
+                    f"{pair[0]}:{pair[1]}"
+                    for pair in sorted(mutual_interest_pairs)
+                ],
+                "agents_without_interest": agents_without_interest,
+                "average_attraction": round(
+                    sum(attraction_values) / len(attraction_values), 2
+                ) if attraction_values else 0.0,
+                "maximum_attraction": round(max(attraction_values), 2)
+                if attraction_values else 0.0,
+                "top_directional_attractions": ranked_attractions[:10],
+                "incoming_interest_by_agent": dict(
+                    sorted(incoming_interest_by_agent.items())
+                ),
+                "duplicate_transition_events": (
+                    duplicate_romantic_transition_events
+                ),
+                "daily_trajectories": dict(
+                    sorted(romantic_daily_trajectories.items())
+                ),
+            },
             "behavior": {
                 "action_time_minutes": dict(sorted(action_time_minutes.items())),
                 "max_action_switches_per_agent": max(action_switches.values()),
@@ -1414,6 +1558,36 @@ async def run(days: int = 30, seed: int = 2026) -> dict[str, object]:
             for relationship in final_relationships
         ):
             raise RuntimeError("a formal relationship is missing transition state")
+        if duplicate_romantic_transition_events:
+            raise RuntimeError("a romantic transition event was emitted more than once")
+        romantic_keys = [
+            (interest.source_agent_id, interest.target_agent_id)
+            for interest in final_romantic_interests
+        ]
+        if len(romantic_keys) != len(set(romantic_keys)):
+            raise RuntimeError("duplicate directional romantic records were observed")
+        if any(
+            not 0 <= interest.attraction <= 100
+            or interest.source_agent_id == interest.target_agent_id
+            or interest.last_evaluated_interaction_id is None
+            for interest in final_romantic_interests
+        ):
+            raise RuntimeError("an invalid romantic-interest record was observed")
+        interests_by_direction = {
+            (interest.source_agent_id, interest.target_agent_id): interest
+            for interest in final_romantic_interests
+        }
+        if any(
+            (
+                interest.mutual_interest_started_at is None
+                or interests_by_direction[(target_id, source_id)].mutual_interest_started_at
+                is None
+            )
+            for source_id, target_id in interested_directions
+            if (target_id, source_id) in interested_directions
+            for interest in [interests_by_direction[(source_id, target_id)]]
+        ):
+            raise RuntimeError("mutual romantic state was not mirrored")
         if social_action_interruptions:
             raise RuntimeError("a social action was interrupted")
         if max_social_action_age >= 12 * 60:
@@ -1520,6 +1694,11 @@ def parse_args() -> argparse.Namespace:
         "--housing",
         action="store_true",
         help="Print residential mobility and cross-system validation metrics",
+    )
+    parser.add_argument(
+        "--romance",
+        action="store_true",
+        help="Print romantic-interest and cross-system validation metrics",
     )
     return parser.parse_args()
 
@@ -1788,6 +1967,117 @@ def housing_summary(summary: dict[str, object]) -> dict[str, object]:
     }
 
 
+def romance_summary(summary: dict[str, object]) -> dict[str, object]:
+    romance = summary["romance"]
+    social = summary["social"]
+    goals = summary["goals"]
+    resources = summary["resource_totals"]
+    economy = summary["economy"]
+    behavior = summary["behavior"]
+    assert isinstance(romance, dict)
+    assert isinstance(social, dict)
+    assert isinstance(goals, dict)
+    assert isinstance(resources, dict)
+    assert isinstance(economy, dict)
+    assert isinstance(behavior, dict)
+    trajectories = romance["daily_trajectories"]
+    top_attractions = romance["top_directional_attractions"]
+    assert isinstance(trajectories, dict)
+    assert isinstance(top_attractions, list)
+    trajectory_keys = [
+        str(item["direction"])
+        for item in top_attractions[:5]
+        if isinstance(item, dict) and "direction" in item
+    ]
+    def trajectory_checkpoints(values: object) -> object:
+        if not isinstance(values, list):
+            return values
+        checkpoints = {1, 7, 14, 21, 30, 45, 60, 75, 100}
+        selected: list[object] = []
+        previous_state: object = None
+        for observation in values:
+            if not isinstance(observation, dict):
+                continue
+            day = observation.get("day")
+            state = observation.get("state")
+            if day in checkpoints or state != previous_state:
+                selected.append(observation)
+            previous_state = state
+        if values and values[-1] not in selected:
+            selected.append(values[-1])
+        return selected
+    return {
+        "simulated_days": summary["simulated_days"],
+        "seed": summary["seed"],
+        "romance": {
+            key: value
+            for key, value in romance.items()
+            if key != "daily_trajectories"
+        },
+        "romantic_trajectory_examples": {
+            key: trajectory_checkpoints(trajectories[key])
+            for key in trajectory_keys
+            if key in trajectories
+        },
+        "social": {
+            key: social[key]
+            for key in (
+                "completed_conversations",
+                "conversation_count_range",
+                "busiest_pair_share",
+                "top_five_pair_share",
+                "distinct_partners_by_agent",
+                "formal_relationships",
+                "social_action_interruptions",
+                "invalid_social_observations",
+            )
+        },
+        "goals": {
+            "completed_by_type": goals["completed_by_type"],
+            "abandoned_by_type": goals["abandoned_by_type"],
+            "duplicate_terminal_events": goals["duplicate_terminal_events"],
+            "invalid_observations": goals["invalid_observations"],
+        },
+        "needs": summary["needs"],
+        "resources": {
+            key: resources[key]
+            for key in (
+                "completed_work_shifts",
+                "recurring_expense_misses",
+                "minimum_agent_money_cents",
+                "maximum_agent_money_cents",
+                "agents_that_reached_zero_money",
+                "duplicate_salary_payments",
+                "duplicate_recurring_expenses",
+                "duplicate_home_changes",
+                "invalid_state_observations",
+            )
+        },
+        "economy": {
+            key: economy[key]
+            for key in (
+                "average_balance_cents",
+                "average_reserve_days",
+                "minimum_reserve_days",
+                "balance_range_cents",
+                "balance_dispersion_cents",
+                "home_changes",
+            )
+        },
+        "purchases": summary["event_counts"].get(
+            EventType.FOOD_PURCHASED.value, 0
+        ),
+        "behavior": {
+            key: behavior[key]
+            for key in (
+                "committed_action_interruptions",
+                "max_timed_action_age_minutes",
+                "agents_without_core_completion",
+            )
+        },
+    }
+
+
 def diversity_summary(summary: dict[str, object]) -> dict[str, object]:
     goals = summary["goals"]
     social = summary["social"]
@@ -1884,6 +2174,8 @@ if __name__ == "__main__":
     result = asyncio.run(run(arguments.days, arguments.seed))
     if arguments.housing:
         result = housing_summary(result)
+    elif arguments.romance:
+        result = romance_summary(result)
     elif arguments.metrics:
         result = metrics_summary(result)
     elif arguments.diversity:

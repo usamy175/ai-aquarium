@@ -48,6 +48,7 @@ class SocialParameters:
     bond_release_net_delta: float = 0.75
     friend_partner_bonus: float = 0.06
     rival_partner_penalty: float = 0.04
+    romantic_partner_bonus: float = 0.04
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class SocialOpportunity:
     novelty_score: float
     relationship_state: RelationshipState
     bond_modifier: float
+    romantic_modifier: float
 
 
 @dataclass(frozen=True)
@@ -241,10 +243,12 @@ class SocialSystem:
         world_minutes: float,
         world_hour: int,
         unavailable_agent_ids: set[str] | None = None,
+        interested_target_ids: set[str] | None = None,
     ) -> SocialOpportunity | None:
         if not self._can_seek_socially(initiator, world_minutes, world_hour):
             return None
         unavailable = unavailable_agent_ids or set()
+        interested_targets = interested_target_ids or set()
         opportunities: list[SocialOpportunity] = []
         for candidate in agents:
             if candidate.id == initiator.id or candidate.id in unavailable:
@@ -280,6 +284,12 @@ class SocialSystem:
                 novelty_score=novelty_score,
                 recency_score=recency,
             )
+            romantic_modifier = (
+                self.parameters.romantic_partner_bonus
+                * (0.35 + 0.65 * novelty_score)
+                if candidate.id in interested_targets
+                else 0.0
+            )
             time_bucket = int(
                 world_minutes / max(1.0, self.parameters.general_cooldown_minutes)
             )
@@ -292,6 +302,7 @@ class SocialSystem:
                 + 0.30 * novelty_score
                 + 0.15 * tie_breaker
                 + bond_modifier
+                + romantic_modifier
             )
             opportunities.append(
                 SocialOpportunity(
@@ -302,6 +313,7 @@ class SocialSystem:
                     novelty_score=_clamp(novelty_score, 0.0, 1.0),
                     relationship_state=relationship.state,
                     bond_modifier=bond_modifier,
+                    romantic_modifier=romantic_modifier,
                 )
             )
         if not opportunities:
