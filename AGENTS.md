@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 4A: deterministic personal accounting, recurring expenses, housing cost/comfort, and financial reserve layered conservatively over the Milestone 3E world.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 4B: deterministic personal accounting plus persistent, periodic, explainable residential mobility layered conservatively over the Milestone 4A world.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -21,7 +21,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, bounded memories, and formal bond transitions.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
-- `backend/src/ai_aquarium/economy.py`: deterministic housing profiles, recurring-expense periods, reserve transitions, and bounded sleep-comfort effect.
+- `backend/src/ai_aquarium/economy.py`: deterministic housing profiles, recurring-expense periods, reserve transitions, bounded sleep-comfort effect, and persistent residential evaluations/moves.
 - `backend/src/ai_aquarium/employment.py`: versioned deterministic job assignment, work-window schedule math, legacy migration, and idempotent daily salary payment.
 - `backend/src/ai_aquarium/world.py`: deterministic versioned map, structured location capabilities, agents, and destinations.
 - `backend/src/ai_aquarium/simulation.py`: authoritative tick loop and orchestration.
@@ -119,3 +119,7 @@ cd frontend; npm run dev
 44. Keep liquid balance, cumulative income, cumulative expenses, reserve days, and net worth distinct. Until owned assets or debt are explicitly introduced, net worth equals liquid balance.
 45. Financial pressure may adjust the existing `WORK` consideration and goal context only. It cannot change action availability, work schedules, salary, purchase effects, social ranking, or critical survival authority.
 46. `BUILD_SAVINGS` remains a current-liquid-balance goal. Do not reinterpret it as protected cash, property, or investment without a separately scoped migration.
+47. Residential evaluations advance only from explicit simulated periods and persisted cumulative-accounting baselines. Never move from one instantaneous balance threshold, wall-clock time, or per-tick noise.
+48. A home change is an atomic planned economic transition, not a timed physical action. `resources.py` charges its configured cost, `economy.py` updates `home_id` plus profile fields, and `simulation.py` emits one `HOME_CHANGED` event. Do not add `MOVE_HOME` without a future physical workflow that materially requires it.
+49. Upgrades require multi-period stability, reserve before and after the move, and projected operating coverage. Downgrades require persistent pressure. Both remain subordinate to critical survival, use a long cooldown, move only one adjacent profile, and persist the last evaluation/change for explanation and restart idempotency.
+50. The five residences are shared residential profile locations with no ownership, capacity, prestige, or class semantics. Mobility may affect only actual home location, recurring cost, moderate sleep comfort, and accounting; it must not alter personality, salary, social compatibility, or bond rules.

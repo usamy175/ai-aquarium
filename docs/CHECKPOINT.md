@@ -1,90 +1,84 @@
-# Checkpoint — Milestone 4A emergent personal economy
+# Checkpoint — Milestone 4B emergent residential mobility
 
-Date: 2026-08-29
+Date: 2026-08-30
 
-Implementation base: `864ef090a9cb40b169a40fa4ad8e032083be5193` (`feat: add persistent personal goals`).
+Implementation base: `722fa4a0029dfe9b67ee7194ff4d1aea94509742` (`feat: add emergent personal economy`).
 
-Preserved social calibration: `94c18befafea2dc6bcbe5790ae58cdf12586d09e`, tagged `milestone-3b-calibrated`; `milestone-3b-social-foundation` remains unchanged.
+Scope status: Milestone 4B is complete. It adds periodic explainable residential evaluation, sustainable upgrades, pressure-driven downgrades, a real shared-home/profile transition, moving expense, persistence, one structured event, analytics, and selected-agent presentation. Milestone 4A accounting, Utility AI, personality, mood, goals, employment, social systems, deterministic execution, SQLite, HTTP, and WebSocket remain authoritative. There is no explicit class, owned/buyable property, loan, debt, financing, prestige, romance, own company, dynamic career, LLM, live, or Shorts integration.
 
-Scope status: Milestone 4A adds personal accounting, weekly housing/basic recurring expenses, housing comfort, reserve pressure, additive persistence, structured events, analytics, and compact selected-agent presentation. It adds no class enum, company ownership, loans/debt, protected savings account, property trading, career/promotion, romance, reputation, investment, LLM, or new action.
+## Architecture and decision contract
 
-## Architecture and accounting
+- `economy.py` remains the owner of the five existing cost/comfort profiles and now evaluates housing every seven simulated days. `resources.py` remains the sole money mutator; `simulation.py` only orchestrates and publishes.
+- Evaluation uses deltas from persisted cumulative income, food expense, recurring expense, and missed-expense counters. It also reads current recurring cost, comfort, reserve days, critical needs, cooldown, and the active personal goal. A single high balance cannot create an upgrade.
+- Stable and pressure histories are persisted. An upgrade considers only the next profile after three consecutive stable periods, at least 90 reserve days before moving, at least 84 projected days afterward, projected recent-income coverage of at least 1.05, and an affordable move. Active incomplete `BUILD_SAVINGS` adds one stable period and 21 projected reserve days of caution.
+- A downgrade considers only the next cheaper profile after two pressure periods. Pressure is a recent missed charge, reserve at or below 28 days, or recent operating deficit while reserve is below 42 days. A savings goal never blocks this necessary direction.
+- Hunger at least 95 or energy at most 10 defers movement. Every move preserves one 3,600-cent food package, costs 500 cents, and starts a 42-day cooldown. Movement is adjacent-only, so agents cannot repeatedly optimize small differences.
+- The five physical homes are shared residential profile locations. `home_id`, cost, and comfort change atomically without displacing another agent. There is no ownership or capacity rule and no class/prestige meaning.
+- No `MOVE_HOME` action exists. Relocation is a planned periodic economic transition, not a physical activity with duration/effects. This avoids coupling housing to action commitment or interrupting survival/work.
+- `HousingEvaluation` persists why the agent changed or stayed: recent income/expense/misses, stable/pressure periods, current/candidate home, projected cost/surplus/coverage, reserve and cash before/after, moving cost, goal context, cooldown, decision, and reason codes. `STAY` produces no event. A change produces one `HOME_CHANGED` with direction and economic metadata.
 
-- `economy.py` owns deterministic housing profiles, due-period calculation, reserve transitions, and the bounded sleep-comfort multiplier. `resources.py` remains the sole money mutator. `SimulationEngine` orchestrates and publishes events; FastAPI/React remain rule-free.
-- Every seven simulated days an agent owes a configurable 250-cent basic maintenance/utilities charge plus housing: Casa Aurora 400/comfort 60, Casa Ipê 500/68, Casa Lago 600/76, Casa Sol 450/64, and Casa Cedro 300/52 cents/comfort. Total recurring cost is therefore 550–850 cents.
-- Liquid balance, cumulative salary income, food expense, paid recurring expense, total expense, reserve days, and net worth are separate snapshot fields. Reserve days are `balance × period days / recurring cost`. With no owned assets or debt, 4A net worth intentionally equals liquid cash.
-- `last_recurring_expense_period` makes each paid or missed period exactly once. A charge never makes balance negative. It becomes a typed miss if funds are insufficient or payment would leave less than one 3,600-cent food package; the miss does not create debt, retry, eviction, or action lock.
-- `FINANCIAL_RESERVE_LOW` is a persistent, rearmed transition at 14 reserve days. It emits once on entry and silently clears after recovery. Routine balances remain snapshot state rather than event spam.
-- Housing comfort affects only sleep recovery through `0.96 + 0.08 × comfort/100`; it has no asset value or social-prestige meaning.
+## Persistence, idempotency, and interface
 
-## Utility AI and goals
+- Snapshot schema is v0.7 and economy schema version is 2. Additive SQLite fields store moving expense, mobility activation, last evaluation period, accounting baselines, stability/pressure counters, change count, and JSON for the last evaluation/change.
+- Existing 4A worlds retain all prior accounting and start mobility history at migration time. No historical evaluation, change, income, expense, bond, goal, or event is fabricated or reset.
+- `last_housing_evaluation_period` makes each evaluation period exactly once. Agent state, new home/profile, moving expense, last evaluation/change, and `HOME_CHANGED` persist in the repository transaction with all other world state.
+- Restart tests cover immediately before and after a move, repeated evaluation of the same period, and the next recurring charge. The next charge uses the new housing cost exactly once.
+- The Portuguese selected-agent panel shows current residence, housing and total periodic cost, comfort, authoritative stay/change explanation, projected coverage and expense delta, last move, and total move count. It performs no economic calculation.
 
-- The existing `WORK.financial_need` consideration now reads reserve days against a centralized 85-day contextual target at its unchanged 0.25 weight. No new modifier layer or action was added, and the complete consideration remains visible in `last_decision`.
-- Goal selection reads the same reserve context. `BUILD_SAVINGS` itself remains exactly a current-liquid-balance target: recurring charges and food purchases can reduce visible progress, and there is still no protected account.
-- Controlled counterfactuals show that identical balances with different reserve days produce ordered work pressure, while critical hunger still selects `EAT`. Availability, salary, schedules, action effects, partner ranking, affinity, mood, and committed-action lifecycle are unchanged.
+## Controlled counterfactuals
+
+- Three stable periods plus sufficient reserve/income move a resident from Casa Aurora to Casa Sol and charge exactly one configured move.
+- A resident with 50,000 cents but recent income below expenses stays; the explanation records insufficient stability and unsustainable projected cost.
+- Two missed/pressured periods move a resident from Casa Lago to Casa Ipê and reduce weekly cost by 100 cents.
+- Critical hunger blocks an otherwise eligible move for that evaluation period.
+- The 42-day cooldown blocks an immediate second upgrade even when test state is otherwise favorable.
+- An incomplete `BUILD_SAVINGS` goal delays a discretionary upgrade but does not block a required downgrade.
+- SQLite restart before/after the transition preserves the last explanation and prevents a second charge/event; the next recurring period bills the new profile.
 
 ## Calibration rationale
 
-The first 100-day implementation paid every affordable charge immediately and used a 70-day work-reserve target. It produced three critically hungry agents: a due charge could leave less than one food package, making survival temporarily unaffordable. Raising pressure alone to 85 days reduced but did not remove that ordering failure. The final minimal correction protects one purchasable food package when applying non-food recurring charges and records the charge as missed. No food price, salary, social formula, encounter rule, need rate, goal effect, or target was tuned to force attractive distributions.
+The first integrated 100-day run used a 1,200-cent move. No downgrade occurred even for residents with repeated misses because a one-step saving of 50–100 cents per week required 84–168 days merely to repay the move. The expensive transition trapped pressured agents behind its own cost; the altered residential/social trajectory also produced one prolonged critical-hunger episode. This was a causal design error, not an unattractive distribution.
 
-## Deterministic simulations
+The minimal correction changed only the configurable moving cost to 500 cents. Its payback is 35–70 days for an adjacent downgrade, still material relative to weekly housing cost, while the food-package reserve, two-period pressure evidence, survival gate, one-step limit, and 42-day cooldown remain intact. No salary, food price, work rule, need rate, Utility AI score, goal effect, personality, mood, social formula, bond threshold, or encounter rule was calibrated.
 
-### Seed 2026 — 30 days
+## Deterministic multi-seed simulations — 30 days
 
-- 252 paid shifts, 81 food purchases, 221 conversations, 36 recurring payments, and 4 explicit misses.
-- Hunger maximum 87.67, energy minimum 41.50, money minimum 1,900 cents, and reserve minimum 15.65 days; zero critical observations and zero balances.
-- Mean cumulative income 34,230 cents, expenses 31,665, balance/net worth 9,765, and final reserve 97.02 days.
-- Forty-four of 45 pairs interacted. Affinity was 26 positive/0 neutral/18 negative records, range −8.15..+10.95, mean +0.32, with 1–14 conversations per interacting pair and sociability/conversation correlation 0.8732. All 44 recorded formal states were neutral.
-- No duplicate salary/expense/goal terminal, invalid state/decision/social observation, deadlock, committed interruption, social interruption, or stuck action.
+| Seed | Up | Down | Never moved | Avg housing / comfort | Misses | Min money | Hunger max / energy min | Shifts / purchases / conversations |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 17 | 3 | 0 | 7 | 470 / 65.6 | 1 | 2,700 | 88.90 / 41.37 | 251 / 81 / 212 |
+| 404 | 2 | 0 | 8 | 470 / 65.6 | 3 | 1,000 | 100.00 / 40.62 | 246 / 82 / 207 |
+| 9001 | 1 | 0 | 9 | 455 / 64.4 | 2 | 1,100 | 89.77 / 41.12 | 253 / 81 / 219 |
+| 2026 | 1 | 1 | 8 | 450 / 64.0 | 4 | 1,400 | 88.72 / 41.50 | 252 / 84 / 219 |
 
-### Seed 2026 — 100 days
+Across the four runs there were seven upgrades and one downgrade; 7–9 of ten agents stayed in their original residence. Every run had zero balance, duplicate salary/recurring/move, invalid state, committed/social interruption, or deadlock. Seed 404 reproduced its documented pre-4B bounded hunger-100 limitation for one agent (77 five-minute observations); it was not caused by a move during critical need and recovered without inconsistency.
 
-- 845 paid shifts, 271 purchases, 647 conversations, 111 recurring payments, 29 explicit misses, 77 goals completed, and 11 abandoned.
-- Hunger maximum 88.72, energy minimum 41.37, money minimum 250 cents, reserve minimum 2.69 days, and zero critical observations or zero balances.
-- Mean cumulative income 114,660 cents, expenses 105,295, final balance/net worth 16,565, and final reserve 159.79 days. Paid recurring expenses totaled 77,350 cents.
-- All 45 social pairs interacted. Affinity range was −11.96..+33.28, mean +1.04, with 24 positive, 0 neutral, and 21 negative pairs; conversations per pair ranged 3–44 and sociability/conversation correlation was 0.9514.
-- Final formal states were 40 neutral, 4 friendships, and 1 rivalry. All 11 goal abandonments remained `BUILD_SAVINGS`; completions were 6 savings, 16 exploration, 16 wellbeing, 23 social connection, and 16 work stability.
-- There were zero duplicate salary/expense/goal terminal, invalid state/decision/social observation, deadlock, committed/social interruption, or stuck interaction.
+Compared with the 4A seed-2026 30-day baseline, the final run kept 252 shifts and 36 paid/4 missed recurring periods, changed purchases from 81 to 84 and conversations from 221 to 219, raised maximum hunger from 87.67 to 88.72, kept minimum energy at 41.50, and lowered observed minimum money from 1,900 to 1,400 because two genuine move costs were paid.
 
-### Final per-agent economy at day 100
+## Deterministic seed 2026 — 100 days
 
-| Agent | Home cost | Income | Expenses | Balance / net worth | Reserve | Misses | Shifts | Purchases | Conversations |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 01 | 650 | 101,400 | 106,000 | 2,600 | 28.00 d | 6 | 78 | 28 | 131 |
-| 02 | 750 | 113,100 | 107,700 | 12,600 | 117.60 d | 0 | 87 | 27 | 145 |
-| 03 | 850 | 133,500 | 109,100 | 31,600 | 260.24 d | 0 | 89 | 27 | 164 |
-| 04 | 700 | 102,000 | 102,800 | 6,400 | 64.00 d | 6 | 85 | 27 | 174 |
-| 05 | 550 | 105,300 | 104,900 | 7,600 | 96.73 d | 0 | 81 | 27 | 111 |
-| 06 | 650 | 101,400 | 103,050 | 5,550 | 59.77 d | 5 | 78 | 27 | 156 |
-| 07 | 750 | 152,000 | 107,700 | 51,500 | 480.67 d | 0 | 95 | 27 | 79 |
-| 08 | 850 | 97,200 | 101,450 | 2,950 | 24.29 d | 9 | 81 | 27 | 109 |
-| 09 | 700 | 138,000 | 107,000 | 38,200 | 382.00 d | 0 | 92 | 27 | 109 |
-| 10 | 550 | 102,700 | 103,250 | 6,650 | 84.64 d | 3 | 79 | 27 | 116 |
+- Three upgrades, one downgrade, and seven agents that never moved. Final homes: Casa Aurora 2, Casa Ipê 2, Casa Lago 3, Casa Sol 1, Casa Cedro 2.
+- Average housing cost 465 cents/period, average comfort 65.2, average balance 15,640 cents, average reserve 138.03 days, final balance range 1,350–49,900, and balance population dispersion 16,106.94 cents.
+- Minimum observed money 350 cents, minimum reserve 3.27 days, 109 paid recurring periods, 31 explicit misses, and 2,000 cents in four moving costs. No agent reached zero.
+- Hunger maximum 88.72 and energy minimum 40.88; zero critical observations.
+- 845 completed shifts, 273 purchases, and 657 conversations. Goals: 81 completed and 7 abandoned; all 7 abandonments were `BUILD_SAVINGS`.
+- Social distribution stayed emergent: 20 positive, 1 neutral, and 24 negative affinities; formal states were 41 neutral, 3 friends, and 1 rival. No social rule was changed.
+- Zero duplicate salary, recurring charge, home change, or goal terminal; zero invalid domain/decision/social observation; zero committed/social interruption; zero deadlock or stuck action/interaction.
 
-Daily trajectories show genuine divergence rather than fixed housing determinism: agent 07 grew from a 5,200-cent sampled minimum to 51,500, while agent 08 ranged from 550 to 8,400 and ended at 2,950. Agents 03 and 09 also accumulated large reserves despite higher recurring cost; income and action history, not housing alone, dominate the outcome.
+Compared with 4A, shifts stayed exactly 845; purchases changed +2, conversations +10, paid recurring periods −2, misses +2, goal completions +4, and abandonments −4. Maximum hunger was unchanged, minimum energy changed by −0.49, and minimum observed money improved from 250 to 350 cents. These are indirect deterministic trajectory changes from real home locations/costs, not alterations to existing decision or social formulas.
 
-Compared with the supplied 3E 100-day baseline, 4A produced +10 shifts (845 vs 835), +1 purchase (271 vs 270), −12 conversations (647 vs 659), −1.05 maximum hunger, equal minimum energy, +3 goal completions, and +2 abandonments. The minimum liquid balance fell from 2,400 to 250 cents because periodic expenses are now real, but the survival reserve prevented insolvency and critical hunger.
+## Emergent trajectories
 
-## Multi-seed 30-day check
+- Agent 07 followed `higher income → reserve → sustainable upgrade`: at day 22 it moved Casa Ipê → Casa Lago after three stable periods, recent coverage 1.3913, reserve 158.20 days before and 135.47 after the 500-cent move. It ended with 49,900 cents and 410.94 reserve days.
+- Agent 09 upgraded Casa Sol → Casa Ipê around day 50 and Casa Ipê → Casa Lago around day 98, separated by more than the 42-day cooldown. The second decision had seven stable periods, coverage 1.1180, reserve 278.60 before and 241.71 after; it ended with 32,350 cents and 266.41 days.
+- Agent 08 followed `persistent pressure → downgrade → partial recovery`: after two pressure periods and a recent missed charge it moved Casa Lago → Casa Ipê on day 21, lowering periodic expense by 100. Coverage projected to 1.0141 and reserve changed from 35.41 to 35.47 after the move; it ended at 36.87 days. Continued misses show that housing alone did not script a full recovery.
 
-Seeds 17, 404, and 9001 completed with 251–255 shifts, 81–82 purchases, 207–218 conversations, 37–39 recurring payments, 1–3 misses, zero duplicate payments, zero balances, zero invalid states, zero interruptions, and no deadlocks. Minimum money was 1,000–2,700 cents and average final balance/net worth was 9,205–9,880 cents.
+## Validation and current limitations
 
-Seeds 17 and 9001 had no critical needs. Seed 404 recorded one bounded hunger-100 episode (77 five-minute observations) despite retaining a non-negative balance and later recovering; it had no deadlock, stuck action, duplicate, or inconsistency. This is recorded as a current scheduling/affordability limitation rather than hidden by changing food, salary, or need parameters after observing the seed.
+- Backend: 144 tests pass. Ruff and mypy strict pass after the long-run reporting helper is included. Frontend: 6 tests pass; ESLint, TypeScript strict, and Vite build pass. The Starlette/httpx deprecation and large Phaser bundle warning remain non-blocking.
+- Live validation used a fresh isolated SQLite world. `/api/health` returned `ok`; `/api/world` returned snapshot v0.7 with seed 2026 and ten agents; backend logs confirmed accepted `/ws` connections, and the React client remained `Ao vivo` while state advanced. The real in-app browser showed the current home, housing/period costs, comfort, last evaluation explanation, projected coverage/expense delta, and last-change history without layout defects. Browser console warnings/errors: zero.
+- SQLite validation returned `integrity_check=ok`, zero foreign-key violations, ten agents, all 12 additive mobility columns, and a persisted last housing evaluation for all ten agents. The accelerated live world was used only for transport/presentation checks; its deliberately coarse clock was not used as a behavioral calibration result.
+- The evaluator uses one recent seven-day aggregate, not a transaction ledger or income forecast model. Large clock jumps advance conservatively by one observed history step because intervening cash-flow timing cannot be reconstructed.
+- A downgrade reduces future cost but cannot guarantee recovery; salaries, food, scheduling, goals, and encounters remain autonomous. Missed expenses still do not create debt, arrears, eviction, or welfare.
+- Shared profiles have no capacity or ownership. Housing does not affect personality, salary, social prestige, compatibility, or formal bonds. Comfort still affects only moderate sleep recovery.
 
-## Persistence, events, and UI
-
-- Snapshot schema is v0.6. Additive agent columns cover housing, periodic timing/idempotency, cumulative accounting, missed count, reserve latch, and economy version. Existing worlds begin their first period at migration time and retain all prior state; historical accounting is not fabricated.
-- Exact restart tests cover immediately before/at/after a due boundary for both payment and miss. Reload preserves counters and prevents a second application.
-- Events are `RECURRING_EXPENSE_PAID`, `RECURRING_EXPENSE_MISSED`, and transition-only `FINANCIAL_RESERVE_LOW`, all with integer-cent metadata and simulated period.
-- The selected-agent panel renders Saldo, Renda, Despesas, Reserva, Moradia, Custo moradia, and Patrimônio líquido from authoritative snapshots, plus readable Portuguese economic events.
-
-## Validation and limitations
-
-- Backend: 137 tests pass; Ruff and mypy strict pass. Frontend: 6 tests pass; ESLint, TypeScript strict, and Vite build pass. The known Starlette TestClient/httpx deprecation and large Phaser bundle warning are non-blocking.
-- Isolated live validation returned HTTP snapshot v0.6 with ten agents and all economic fields, maintained the browser WebSocket status `Ao vivo`, rendered the compact economic block without clipping or redesign, and produced no browser-console warning/error. SQLite reported `integrity_check = ok`, zero foreign-key violations, ten agent rows, and all 12 additive economy columns.
-- A missed recurring expense is counted but does not accumulate debt or cause eviction; later milestones must not infer an obligation ledger from the count.
-- Income/expense totals begin at 4A activation for migrated worlds. Housing is assigned, not owned, so net worth has no property value.
-- Financial reserve is derived, not a second account. `BUILD_SAVINGS` remains exposed to ordinary spending.
-- Seed 404's brief 30-day critical hunger shows that the minimal daily work/food scheduler can still have rare timing stress outside seed 2026. Loans, welfare, extra employers, price changes, and advanced economic safety nets remain out of scope.
-
-Resume from the dedicated Milestone 4A commit recorded by `git log -1`. Confirm a clean Git tree, read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file, then scope any later milestone separately.
+Resume from the dedicated Milestone 4B commit recorded by `git log -1`. Confirm a clean Git tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any later milestone.

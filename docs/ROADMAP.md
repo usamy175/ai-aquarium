@@ -113,11 +113,19 @@ The final seed-2026 100-day run completed 846 shifts, 270 purchases, and 618 con
 - [x] Apply paid/missed recurring periods exactly once across restart, never create negative balance or debt, and preserve one food-package survival reserve.
 - [x] Reuse the explainable `WORK` financial consideration and contextual goal selection; keep survival, schedules, action effects, and `BUILD_SAVINGS` liquid-balance semantics authoritative.
 - [x] Add structured transition events, additive SQLite migration, selected-agent economic presentation, controlled/restart tests, four-seed 30-day validation, and seed-2026 100-day validation.
+- [x] Milestone 4B: add persistent weekly residential evaluations using recent income/expenses, reserve, misses, current cost/comfort, survival state, and active personal goal; never move from an instantaneous balance threshold.
+- [x] Require multi-period stability plus projected affordability for adjacent upgrades, and persistent pressure for adjacent downgrades; protect one food package and enforce a 42-day cooldown.
+- [x] Apply a configurable moving cost through the existing money owner, update the real `home_id` and housing profile atomically, persist full stay/change explanations, and emit only one structured `HOME_CHANGED` event per actual move.
+- [x] Treat the five existing homes as shared profile locations without ownership, capacity, prestige, class, debt, property trading, or a synthetic `MOVE_HOME` action.
+- [x] Expose current home, comfort, periodic cost, last evaluation, projected coverage/expense delta, and last move/count in the selected-agent interface.
+- [x] Validate upgrade/no-upgrade/downgrade/survival/cooldown/restart/next-charge counterfactuals, additive SQLite migration, four deterministic 30-day seeds, and seed-2026 100-day sustainability.
 - Add longer action chains or competing higher-level pressures only in a separately scoped milestone; do not replace the bounded Milestone 3E personal-goal contract implicitly.
 - Detect event patterns and assign story-interest scores.
 - Add rare rule-based incidents and consequences.
 - Build observability tools for explaining decisions and replaying seeds.
 
 Exit criterion: multi-agent interactions regularly produce coherent, inspectable story arcs without scripted narratives.
+
+Milestone 4B was completed on 2026-08-30. In the final seed-2026 100-day run, three sustainable upgrades and one pressure-driven downgrade occurred while seven agents never moved. The world completed 845 shifts, 273 purchases, and 657 conversations with zero critical needs, zero balances, zero duplicate transitions, and zero deadlocks/inconsistencies. Residential mobility remains a narrow economic layer; it adds no class, property ownership, loans, debt, career progression, company ownership, romance, LLM, or content-platform integration.
 
 LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.

@@ -43,6 +43,16 @@ class RecurringExpenseTransaction:
     missed_reason: str | None = None
 
 
+@dataclass(frozen=True)
+class MovingCostTransaction:
+    applied: bool
+    money_before_cents: int
+    money_after_cents: int
+    moving_cost_cents: int
+    protected_balance_cents: int
+    failure_reason: str | None = None
+
+
 class AgentResourceService:
     """Owns the minimal money/food mutations; it has no action-selection rules."""
 
@@ -149,5 +159,38 @@ class AgentResourceService:
             housing_cost_cents=housing_cost_cents,
             basic_expense_cents=basic_expense_cents,
             total_cost_cents=total,
+            protected_balance_cents=protected_balance_cents,
+        )
+
+    @staticmethod
+    def pay_moving_cost(
+        agent: AgentState,
+        *,
+        moving_cost_cents: int,
+        protected_balance_cents: int = 0,
+    ) -> MovingCostTransaction:
+        """Apply one planned move without compromising the survival reserve."""
+
+        before = agent.money_cents
+        if before - moving_cost_cents < protected_balance_cents:
+            return MovingCostTransaction(
+                applied=False,
+                money_before_cents=before,
+                money_after_cents=before,
+                moving_cost_cents=moving_cost_cents,
+                protected_balance_cents=protected_balance_cents,
+                failure_reason=(
+                    "INSUFFICIENT_FUNDS"
+                    if before < moving_cost_cents
+                    else "SURVIVAL_RESERVE"
+                ),
+            )
+        agent.money_cents -= moving_cost_cents
+        agent.total_moving_expense_cents += moving_cost_cents
+        return MovingCostTransaction(
+            applied=True,
+            money_before_cents=before,
+            money_after_cents=agent.money_cents,
+            moving_cost_cents=moving_cost_cents,
             protected_balance_cents=protected_balance_cents,
         )

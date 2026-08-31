@@ -24,6 +24,7 @@ from ai_aquarium.domain import (
     ActionType,
     AgentState,
     EventType,
+    HousingEvaluation,
     PersonalGoal,
     PersonalGoalEndReason,
     PersonalGoalStatus,
@@ -96,12 +97,46 @@ class AgentRow(Base):
     total_recurring_expense_cents: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0
     )
+    total_moving_expense_cents: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
     missed_recurring_expense_count: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0
     )
     financial_reserve_low: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
+    housing_mobility_started_at: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    last_housing_evaluation_period: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    housing_stable_periods: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    housing_pressure_periods: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    housing_evaluation_income_baseline_cents: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    housing_evaluation_food_expense_baseline_cents: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    housing_evaluation_recurring_expense_baseline_cents: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    housing_evaluation_missed_baseline: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    home_change_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    last_housing_evaluation_json: Mapped[str | None] = mapped_column(
+        Text, nullable=True
+    )
+    last_home_change_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     economy_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sociability: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
     ambition: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
@@ -314,8 +349,26 @@ class WorldRepository:
             "total_income_cents": "INTEGER NOT NULL DEFAULT 0",
             "total_food_expense_cents": "INTEGER NOT NULL DEFAULT 0",
             "total_recurring_expense_cents": "INTEGER NOT NULL DEFAULT 0",
+            "total_moving_expense_cents": "INTEGER NOT NULL DEFAULT 0",
             "missed_recurring_expense_count": "INTEGER NOT NULL DEFAULT 0",
             "financial_reserve_low": "BOOLEAN NOT NULL DEFAULT 0",
+            "housing_mobility_started_at": "FLOAT NOT NULL DEFAULT 0.0",
+            "last_housing_evaluation_period": "INTEGER NOT NULL DEFAULT 0",
+            "housing_stable_periods": "INTEGER NOT NULL DEFAULT 0",
+            "housing_pressure_periods": "INTEGER NOT NULL DEFAULT 0",
+            "housing_evaluation_income_baseline_cents": (
+                "INTEGER NOT NULL DEFAULT 0"
+            ),
+            "housing_evaluation_food_expense_baseline_cents": (
+                "INTEGER NOT NULL DEFAULT 0"
+            ),
+            "housing_evaluation_recurring_expense_baseline_cents": (
+                "INTEGER NOT NULL DEFAULT 0"
+            ),
+            "housing_evaluation_missed_baseline": "INTEGER NOT NULL DEFAULT 0",
+            "home_change_count": "INTEGER NOT NULL DEFAULT 0",
+            "last_housing_evaluation_json": "TEXT",
+            "last_home_change_json": "TEXT",
             "economy_version": "INTEGER NOT NULL DEFAULT 0",
             "sociability": "INTEGER NOT NULL DEFAULT 50",
             "ambition": "INTEGER NOT NULL DEFAULT 50",
@@ -551,8 +604,36 @@ class WorldRepository:
         row.total_income_cents = agent.total_income_cents
         row.total_food_expense_cents = agent.total_food_expense_cents
         row.total_recurring_expense_cents = agent.total_recurring_expense_cents
+        row.total_moving_expense_cents = agent.total_moving_expense_cents
         row.missed_recurring_expense_count = agent.missed_recurring_expense_count
         row.financial_reserve_low = agent.financial_reserve_low
+        row.housing_mobility_started_at = agent.housing_mobility_started_at
+        row.last_housing_evaluation_period = agent.last_housing_evaluation_period
+        row.housing_stable_periods = agent.housing_stable_periods
+        row.housing_pressure_periods = agent.housing_pressure_periods
+        row.housing_evaluation_income_baseline_cents = (
+            agent.housing_evaluation_income_baseline_cents
+        )
+        row.housing_evaluation_food_expense_baseline_cents = (
+            agent.housing_evaluation_food_expense_baseline_cents
+        )
+        row.housing_evaluation_recurring_expense_baseline_cents = (
+            agent.housing_evaluation_recurring_expense_baseline_cents
+        )
+        row.housing_evaluation_missed_baseline = (
+            agent.housing_evaluation_missed_baseline
+        )
+        row.home_change_count = agent.home_change_count
+        row.last_housing_evaluation_json = (
+            agent.last_housing_evaluation.model_dump_json()
+            if agent.last_housing_evaluation is not None
+            else None
+        )
+        row.last_home_change_json = (
+            agent.last_home_change.model_dump_json()
+            if agent.last_home_change is not None
+            else None
+        )
         row.economy_version = agent.economy_version
         row.sociability = agent.personality.sociability
         row.ambition = agent.personality.ambition
@@ -652,8 +733,38 @@ class WorldRepository:
             total_income_cents=row.total_income_cents,
             total_food_expense_cents=row.total_food_expense_cents,
             total_recurring_expense_cents=row.total_recurring_expense_cents,
+            total_moving_expense_cents=row.total_moving_expense_cents,
             missed_recurring_expense_count=row.missed_recurring_expense_count,
             financial_reserve_low=row.financial_reserve_low,
+            housing_mobility_started_at=row.housing_mobility_started_at,
+            last_housing_evaluation_period=row.last_housing_evaluation_period,
+            housing_stable_periods=row.housing_stable_periods,
+            housing_pressure_periods=row.housing_pressure_periods,
+            housing_evaluation_income_baseline_cents=(
+                row.housing_evaluation_income_baseline_cents
+            ),
+            housing_evaluation_food_expense_baseline_cents=(
+                row.housing_evaluation_food_expense_baseline_cents
+            ),
+            housing_evaluation_recurring_expense_baseline_cents=(
+                row.housing_evaluation_recurring_expense_baseline_cents
+            ),
+            housing_evaluation_missed_baseline=(
+                row.housing_evaluation_missed_baseline
+            ),
+            home_change_count=row.home_change_count,
+            last_housing_evaluation=(
+                HousingEvaluation.model_validate_json(
+                    row.last_housing_evaluation_json
+                )
+                if row.last_housing_evaluation_json is not None
+                else None
+            ),
+            last_home_change=(
+                HousingEvaluation.model_validate_json(row.last_home_change_json)
+                if row.last_home_change_json is not None
+                else None
+            ),
             economy_version=row.economy_version,
             personality=Personality(
                 sociability=row.sociability,

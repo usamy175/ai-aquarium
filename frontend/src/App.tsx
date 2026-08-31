@@ -14,6 +14,7 @@ import type {
   AgentState,
   ConnectionStatus,
   DecisionUnavailableReason,
+  HousingDecision,
   LocationCategory,
   PersonalGoalEndReason,
   PersonalGoalStatus,
@@ -110,6 +111,32 @@ const goalEndReasonLabels: Record<PersonalGoalEndReason, string> = {
   DEADLINE_REACHED: 'Prazo encerrado',
 };
 
+const housingDecisionLabels: Record<HousingDecision, string> = {
+  STAY: 'Permanecer',
+  UPGRADE: 'Mais conforto',
+  DOWNGRADE: 'Menor custo',
+};
+
+const housingReasonLabels: Record<string, string> = {
+  CRITICAL_SURVIVAL_NEED: 'necessidade crítica priorizada',
+  MOVE_COOLDOWN_ACTIVE: 'mudança recente ainda em cooldown',
+  PERSISTENT_FINANCIAL_PRESSURE: 'pressão financeira persistente',
+  RECENT_EXPENSE_MISSED: 'despesa recente não coberta',
+  LOW_RESERVE_COVERAGE: 'baixa cobertura da reserva',
+  RECENT_OPERATING_DEFICIT: 'despesas recentes acima da renda',
+  PERSISTENT_PRESSURE_NOT_YET_ESTABLISHED: 'pressão ainda sem histórico suficiente',
+  LOWEST_COST_PROFILE: 'já está no menor custo',
+  ACTIVE_SAVINGS_GOAL_CAUTION: 'objetivo de reserva torna o upgrade mais cauteloso',
+  INSUFFICIENT_STABILITY_HISTORY: 'estabilidade recente ainda insuficiente',
+  CURRENT_RESERVE_BELOW_UPGRADE_MINIMUM: 'reserva atual abaixo do mínimo',
+  PROJECTED_RESERVE_TOO_LOW: 'reserva projetada insuficiente',
+  PROJECTED_COST_NOT_SUSTAINABLE: 'novo custo não se sustenta pela renda recente',
+  MOVING_COST_WOULD_BREACH_SURVIVAL_RESERVE: 'custo da mudança comprometeria a sobrevivência',
+  SUSTAINABLE_COMFORT_UPGRADE: 'upgrade sustentável após estabilidade',
+  HIGHEST_COMFORT_PROFILE: 'já está no maior conforto',
+  CURRENT_HOME_REMAINS_COHERENT: 'moradia atual continua coerente',
+};
+
 const locationCategoryLabels: Record<LocationCategory, string> = {
   RESIDENCE: 'Moradia',
   COMMERCE: 'Comércio',
@@ -131,6 +158,11 @@ function formatTime(time: WorldTime): string {
 
 function formatMoney(cents: number): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
+}
+
+function formatSignedMoney(cents: number): string {
+  if (cents === 0) return formatMoney(0);
+  return `${cents > 0 ? '+' : '−'}${formatMoney(Math.abs(cents))}`;
 }
 
 function formatMinuteOfDay(totalMinutes: number): string {
@@ -189,6 +221,10 @@ function describeEvent(event: WorldEvent): string {
       return `${agentName} não conseguiu cobrir as despesas recorrentes`;
     case 'FINANCIAL_RESERVE_LOW':
       return `${agentName} está com a reserva financeira baixa`;
+    case 'HOME_CHANGED':
+      return event.metadata.direction === 'UPGRADE'
+        ? `${agentName} mudou para uma moradia mais confortável`
+        : `${agentName} mudou para uma moradia de menor custo`;
     case 'EATING_STARTED':
       return `${agentName} começou a comer`;
     case 'AGENT_ATE':
@@ -389,6 +425,11 @@ export default function App() {
   const agentName = (agentId: string) => (
     snapshot?.agents.find((agent) => agent.id === agentId)?.name ?? agentId
   );
+  const locationName = (locationId: string | null) => (
+    locationId
+      ? snapshot?.locations.find((location) => location.id === locationId)?.name ?? locationId
+      : '—'
+  );
 
   useEffect(() => {
     if (!selectedAgentId && snapshot?.agents[0]) setSelectedAgentId(snapshot.agents[0].id);
@@ -416,7 +457,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · economia 4A · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · mobilidade 4B · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -497,6 +538,30 @@ export default function App() {
                   <span>Reserva <strong>{selectedAgent.financial_reserve_days.toFixed(1).replace('.', ',')} dias</strong></span>
                   <span>Moradia <strong>{selectedHome?.name ?? selectedAgent.home_id}</strong></span>
                   <span>Custo moradia <strong>{formatMoney(selectedAgent.housing_cost_cents)}/{selectedAgent.recurring_expense_period_days} dias</strong></span>
+                  <span>Conforto <strong>{selectedAgent.housing_comfort.toFixed(0)}/100</strong></span>
+                  <span>Custo periódico <strong>{formatMoney(selectedAgent.recurring_expense_cents)}/{selectedAgent.recurring_expense_period_days} dias</strong></span>
+                  <span className="economy-wide">
+                    Avaliação residencial
+                    <strong>
+                      {selectedAgent.last_housing_evaluation
+                        ? `${housingDecisionLabels[selectedAgent.last_housing_evaluation.decision]} · ${selectedAgent.last_housing_evaluation.reason_codes.slice(0, 2).map((reason) => housingReasonLabels[reason] ?? reason).join(' · ')}`
+                        : 'Aguardando histórico financeiro'}
+                    </strong>
+                    {selectedAgent.last_housing_evaluation && (
+                      <small>
+                        cobertura projetada {selectedAgent.last_housing_evaluation.projected_coverage_ratio.toFixed(2).replace('.', ',')}× · despesas {formatSignedMoney(selectedAgent.last_housing_evaluation.expected_expense_change_cents)}
+                      </small>
+                    )}
+                  </span>
+                  <span className="economy-wide">
+                    Última mudança
+                    <strong>
+                      {selectedAgent.last_home_change
+                        ? `${formatSocialTimestamp(selectedAgent.last_home_change.evaluated_at)} · ${locationName(selectedAgent.last_home_change.current_home_id)} → ${locationName(selectedAgent.last_home_change.candidate_home_id)}`
+                        : 'Nenhuma até agora'}
+                    </strong>
+                    <small>{selectedAgent.home_change_count} {selectedAgent.home_change_count === 1 ? 'mudança registrada' : 'mudanças registradas'}</small>
+                  </span>
                 </div>
                 <div className="resource-row" aria-label="Recursos do morador">
                   <span>Comida <strong>{selectedAgent.food_units} {selectedAgent.food_units === 1 ? 'unidade' : 'unidades'}</strong></span>

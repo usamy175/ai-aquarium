@@ -87,6 +87,22 @@ class SimulationEngine:
                 period_days=settings.recurring_expense_period_days,
                 basic_expense_cents=settings.basic_recurring_expense_cents,
                 reserve_low_days=settings.financial_reserve_low_days,
+                housing_evaluation_period_days=(
+                    settings.housing_evaluation_period_days
+                ),
+                moving_cost_cents=settings.housing_moving_cost_cents,
+                move_cooldown_days=settings.housing_move_cooldown_days,
+                upgrade_stable_periods=settings.housing_upgrade_stable_periods,
+                downgrade_pressure_periods=(
+                    settings.housing_downgrade_pressure_periods
+                ),
+                upgrade_reserve_days=settings.housing_upgrade_reserve_days,
+                upgrade_projected_reserve_days=(
+                    settings.housing_upgrade_projected_reserve_days
+                ),
+                upgrade_coverage_ratio=(
+                    settings.housing_upgrade_coverage_ratio
+                ),
             ),
         )
         self.decision_engine = UtilityDecisionEngine()
@@ -262,6 +278,16 @@ class SimulationEngine:
                     agent,
                     self.economy_system.advance(agent, interval_end),
                 )
+                if (
+                    agent.current_action == ActionType.WANDER
+                    and agent.social_interaction_id is None
+                ):
+                    self._emit_economy_events(
+                        agent,
+                        self.economy_system.evaluate_housing(
+                            agent, interval_end
+                        ),
+                    )
             self._advance_personal_goals(
                 elapsed_minutes=simulated_minutes,
                 world_minutes=interval_end,

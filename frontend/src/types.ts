@@ -34,6 +34,7 @@ export type PersonalGoalType =
   | 'EXPLORE_SOCIAL_NETWORK';
 export type PersonalGoalStatus = 'ACTIVE' | 'COMPLETED' | 'ABANDONED';
 export type PersonalGoalEndReason = 'TARGET_REACHED' | 'STALLED' | 'DEADLINE_REACHED';
+export type HousingDecision = 'STAY' | 'UPGRADE' | 'DOWNGRADE';
 export type PersonalityTrait =
   | 'sociability'
   | 'ambition'
@@ -163,6 +164,32 @@ export interface Location {
   housing_comfort: number | null;
 }
 
+export interface HousingEvaluation {
+  evaluated_at: number;
+  evaluation_period: number;
+  decision: HousingDecision;
+  current_home_id: string;
+  candidate_home_id: string | null;
+  reason_codes: string[];
+  recent_income_cents: number;
+  recent_expense_cents: number;
+  recent_missed_expense_count: number;
+  current_recurring_cost_cents: number;
+  projected_recurring_cost_cents: number;
+  expected_expense_change_cents: number;
+  projected_surplus_cents: number;
+  projected_coverage_ratio: number;
+  reserve_before_days: number;
+  reserve_after_days: number;
+  money_before_cents: number;
+  money_after_moving_cost_cents: number;
+  moving_cost_cents: number;
+  stable_periods: number;
+  pressure_periods: number;
+  cooldown_until: number;
+  active_goal_type: PersonalGoalType | null;
+}
+
 export interface AgentState {
   id: string;
   name: string;
@@ -194,8 +221,20 @@ export interface AgentState {
   total_income_cents: number;
   total_food_expense_cents: number;
   total_recurring_expense_cents: number;
+  total_moving_expense_cents: number;
   missed_recurring_expense_count: number;
   financial_reserve_low: boolean;
+  housing_mobility_started_at: number;
+  last_housing_evaluation_period: number;
+  housing_stable_periods: number;
+  housing_pressure_periods: number;
+  housing_evaluation_income_baseline_cents: number;
+  housing_evaluation_food_expense_baseline_cents: number;
+  housing_evaluation_recurring_expense_baseline_cents: number;
+  housing_evaluation_missed_baseline: number;
+  home_change_count: number;
+  last_housing_evaluation: HousingEvaluation | null;
+  last_home_change: HousingEvaluation | null;
   economy_version: number;
   recurring_expense_cents: number;
   total_expense_cents: number;
@@ -266,7 +305,8 @@ export type EventType =
   | 'GOAL_ABANDONED'
   | 'RECURRING_EXPENSE_PAID'
   | 'RECURRING_EXPENSE_MISSED'
-  | 'FINANCIAL_RESERVE_LOW';
+  | 'FINANCIAL_RESERVE_LOW'
+  | 'HOME_CHANGED';
 
 export interface WorldEvent {
   id: string;

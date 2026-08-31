@@ -99,6 +99,12 @@ class PersonalGoalEndReason(StrEnum):
     DEADLINE_REACHED = "DEADLINE_REACHED"
 
 
+class HousingDecision(StrEnum):
+    STAY = "STAY"
+    UPGRADE = "UPGRADE"
+    DOWNGRADE = "DOWNGRADE"
+
+
 class EventType(StrEnum):
     WORLD_STARTED = "WORLD_STARTED"
     WORLD_RESUMED = "WORLD_RESUMED"
@@ -138,6 +144,7 @@ class EventType(StrEnum):
     RECURRING_EXPENSE_PAID = "RECURRING_EXPENSE_PAID"
     RECURRING_EXPENSE_MISSED = "RECURRING_EXPENSE_MISSED"
     FINANCIAL_RESERVE_LOW = "FINANCIAL_RESERVE_LOW"
+    HOME_CHANGED = "HOME_CHANGED"
 
 
 MoneyCents = Annotated[int, Field(ge=0)]
@@ -292,6 +299,36 @@ class PersonalGoal(BaseModel):
         return self
 
 
+class HousingEvaluation(BaseModel):
+    """Persistent explanation for a periodic residential decision."""
+
+    model_config = ConfigDict(frozen=True)
+
+    evaluated_at: float = Field(ge=0)
+    evaluation_period: int = Field(ge=1)
+    decision: HousingDecision
+    current_home_id: str
+    candidate_home_id: str | None = None
+    reason_codes: list[str] = Field(default_factory=list)
+    recent_income_cents: MoneyCents
+    recent_expense_cents: MoneyCents
+    recent_missed_expense_count: int = Field(ge=0)
+    current_recurring_cost_cents: MoneyCents
+    projected_recurring_cost_cents: MoneyCents
+    expected_expense_change_cents: int
+    projected_surplus_cents: int
+    projected_coverage_ratio: float = Field(ge=0)
+    reserve_before_days: float = Field(ge=0)
+    reserve_after_days: float = Field(ge=0)
+    money_before_cents: MoneyCents
+    money_after_moving_cost_cents: MoneyCents
+    moving_cost_cents: MoneyCents
+    stable_periods: int = Field(ge=0)
+    pressure_periods: int = Field(ge=0)
+    cooldown_until: float = Field(ge=0)
+    active_goal_type: PersonalGoalType | None = None
+
+
 class ActionDecisionEvaluation(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -403,8 +440,20 @@ class AgentState(BaseModel):
     total_income_cents: MoneyCents = 0
     total_food_expense_cents: MoneyCents = 0
     total_recurring_expense_cents: MoneyCents = 0
+    total_moving_expense_cents: MoneyCents = 0
     missed_recurring_expense_count: int = Field(default=0, ge=0)
     financial_reserve_low: bool = False
+    housing_mobility_started_at: float = Field(default=0.0, ge=0)
+    last_housing_evaluation_period: int = Field(default=0, ge=0)
+    housing_stable_periods: int = Field(default=0, ge=0)
+    housing_pressure_periods: int = Field(default=0, ge=0)
+    housing_evaluation_income_baseline_cents: MoneyCents = 0
+    housing_evaluation_food_expense_baseline_cents: MoneyCents = 0
+    housing_evaluation_recurring_expense_baseline_cents: MoneyCents = 0
+    housing_evaluation_missed_baseline: int = Field(default=0, ge=0)
+    home_change_count: int = Field(default=0, ge=0)
+    last_housing_evaluation: HousingEvaluation | None = None
+    last_home_change: HousingEvaluation | None = None
     economy_version: int = Field(default=0, ge=0)
     personality: Personality = Field(default_factory=Personality)
     profession: str = "Funcionário"
@@ -446,7 +495,11 @@ class AgentState(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def total_expense_cents(self) -> int:
-        return self.total_food_expense_cents + self.total_recurring_expense_cents
+        return (
+            self.total_food_expense_cents
+            + self.total_recurring_expense_cents
+            + self.total_moving_expense_cents
+        )
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -485,7 +538,7 @@ class WorldEvent(BaseModel):
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.6"
+    version: str = "0.7"
     seed: int
     time: WorldTime
     map_width: int

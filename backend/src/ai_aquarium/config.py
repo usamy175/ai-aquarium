@@ -36,6 +36,14 @@ class Settings(BaseSettings):
     recurring_expense_period_days: int = Field(default=7, ge=1, le=31)
     basic_recurring_expense_cents: int = Field(default=250, ge=0)
     financial_reserve_low_days: float = Field(default=14.0, ge=0)
+    housing_evaluation_period_days: int = Field(default=7, ge=1, le=31)
+    housing_moving_cost_cents: int = Field(default=500, ge=0)
+    housing_move_cooldown_days: int = Field(default=42, ge=7, le=365)
+    housing_upgrade_stable_periods: int = Field(default=3, ge=2, le=12)
+    housing_downgrade_pressure_periods: int = Field(default=2, ge=2, le=12)
+    housing_upgrade_reserve_days: float = Field(default=90.0, ge=0)
+    housing_upgrade_projected_reserve_days: float = Field(default=84.0, ge=0)
+    housing_upgrade_coverage_ratio: float = Field(default=1.05, ge=1.0, le=5.0)
     work_start_minute: int = Field(default=8 * 60, ge=0, lt=24 * 60)
     work_end_minute: int = Field(default=16 * 60, gt=0, le=24 * 60)
     work_commute_lead_minutes: int = Field(default=60, ge=0, le=4 * 60)
@@ -54,4 +62,10 @@ class Settings(BaseSettings):
     def validate_work_schedule(self) -> Self:
         if self.work_end_minute <= self.work_start_minute:
             raise ValueError("work_end_minute must be after work_start_minute")
+        if self.housing_upgrade_projected_reserve_days > (
+            self.housing_upgrade_reserve_days
+        ):
+            raise ValueError(
+                "projected housing reserve cannot exceed the pre-move minimum"
+            )
         return self
