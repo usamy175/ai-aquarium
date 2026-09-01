@@ -1,4 +1,56 @@
-# Checkpoint — Visual Pass V2 spectator / content ready
+# Checkpoint — Milestone 5A1 Event Scoring Core + Story Threads
+
+Date: 2026-09-01
+
+Implementation base: `4b055b490dd3aeb4442db5d532316bcac819645c` (`feat: complete spectator visual pass v2`).
+
+Scope status: Milestone 5A1 is complete as an observer-only backend/domain layer. Every structured event now produces a deterministic, explainable `ScoredEvent` and meaningful transitions may update a bounded `StoryThread`. No Utility AI, agent decision, action, movement, need, resource, economy, housing, goal, mood, social, attraction, dating, clock, event-generation, Spectator, Debug, card, or camera rule changed. Director selection, `DirectedMoment`, recording, generated narrative, LLMs, and publication integrations remain out of scope.
+
+## Event observation architecture
+
+- `event_scoring.py` is isolated from every behavior service. `SimulationEngine._emit` creates and records the authoritative `WorldEvent`, then sends that immutable record to `EventScoringSystem` exactly once.
+- Snapshot v0.10 adds bounded `scored_events` and `story_threads`. They are inspection/future-5A2 data only; the frontend was not changed and still uses its existing explicit Visual Pass V2 allowlist.
+- The exact score is `clamp(base + rarity + repetition + magnitude + continuity, 0, 100)`. Each component is rounded and persisted separately, so its sum reproduces the final score.
+- Base scores cover every `EventType` and are validated as exhaustive. Routine actions use 3–10, salary 14, conversation 20, affinity 25, survival/economic pressure 30–52, goals/formal social/housing/interest 50–70, mutual interest 70, dating start 80, and dating end 84.
+- Rarity is `cap / sqrt(previous_count + 1)`: at most +3 for base ≤24 and +8 otherwise. Repetition is keyed by event type plus participants, not unique ID, and fades linearly from at most −16 to zero across three simulated days. Directional interest retains source/target order; symmetric participants and pair-thread IDs are canonical.
+- Magnitude reads only existing event metadata plus at most four points of bounded recent economic-pressure context. It distinguishes need severity, reserve and expense coverage, low balance, affinity delta, housing cost/reserve change, attraction/stability evidence, goal duration, and salary size without introducing any domain state or action.
+- Explicit continuity links goals, formal bonds, economic pressure → downgrade, unilateral → mutual interest → dating, and dating → breakup. It contributes up to +10 and fades to +5 over 60 days. The scorer consults the bounded recent-event window and the latest matching thread summary, so high-volume movement events cannot erase a multi-day arc. Upgrades do not inherit crisis continuity.
+- Threads exist only for meaningful survival, economic-pressure, housing, personal-goal, formal-social, and romantic events. They store IDs/category/participants, first and last simulated timestamp, event count, cumulative/peak relevance, last type, and active state. There is no prose or visual instruction.
+- Scored history and thread summaries are capped independently at 128. Threads expire after 60 inactive simulated days; pruning prefers the least-recent inactive summary, then enforces the hard cap on active summaries. A later event starts a fresh summary under the stable conceptual ID.
+
+## Persistence, replay, and controlled evidence
+
+- One additive `event_scoring_state` SQLite row stores version, last source-event sequence, cumulative event-type counts, 128 recent scores, 128 thread summaries, and expiry count. It is saved atomically with source events and all existing world state. Legacy worlds bootstrap once from their retained recent event window; no existing table or field is repurposed.
+- The known replay fixture feeds salary → unilateral interest → mutual interest → dating without running a long world. Replaying the same sequence twice yields identical scores, components, semantic keys, and thread IDs.
+- Controlled tests prove: dating start scores over 50 points above salary; immediate semantic repetition scores lower; the penalty is zero after a full three-day gap; prior romantic steps add continuity; severe reserve pressure scores above mild pressure; recent pressure raises economic magnitude only within its cap; JSON/SQLite restart preserves continuity; pair IDs are canonical; history/threads are bounded and expire; duplicate scoring is idempotent while retained; and observing never mutates the source event.
+- The first 10-day analysis exposed one actual retention flaw: 128 raw events covered only hours because of movement volume, so goal completion could lose its start. Continuity was moved to consult the already-bounded thread summary. No base score was changed to shape the resulting distribution.
+
+## Deterministic real-event analysis — seed 2026, 30 days
+
+- 11,213 events scored; minimum/mean/maximum `0.00 / 4.35 / 85.48`.
+- Buckets: 10,818 `<25`; 362 `25–49`; 22 `50–74`; 11 `75+`.
+- `<25` was dominated by 4,277 destinations and 2,975 arrivals, followed by 252 each of work start, work finish, and salary. `25–49` was led by 219 affinity changes, 80 low-food transitions, 34 goal starts, and 27 hunger alerts.
+- `50–74` was dominated by 14 goal completions and four missed expenses, followed by one home change, one unilateral romantic interest, one low-money transition, and one additional event. `75+` contained ten completed goals and one home change whose preceding pressure formed real continuity.
+- 7,136 events received a repetition penalty; 27 received continuity; 26 conceptual threads were created. The largest retained thread was `survival:agent-08` with 13 events and 462.93 cumulative relevance. No thread expired because the run was shorter than 60 days.
+- Routine events peaked at 25. Economy contributed six events at 50+. Romance did not dominate: its one natural interest transition stayed at 50–74 and no formal relationship formed at this horizon.
+- The distribution is intentionally low-heavy because 64.7% of all source events are destination/arrival records. It is not evidence that narrative types are suppressed: goals, housing pressure/change, economic misses, and interest all reached their intended bands. No threshold was tuned to produce a visually balanced histogram.
+- Behavioral baseline matched the existing 4C2 seed-2026 30-day record exactly: 219 conversations, 252 paid shifts, 84 purchases, hunger maximum 88.72, energy minimum 41.50, and minimum balance 1,400 cents. This directly confirms that the observer did not perturb the world.
+
+## Final validation and limitations
+
+- Backend line before edits: 168 tests. Current suite: 182 tests pass; Ruff passes including the analysis script; mypy strict passes for 24 source files.
+- Frontend remains unchanged. Its 12 tests, ESLint, TypeScript strict, and Vite production build pass; only the pre-existing Starlette/httpx deprecation and large Phaser bundle warnings remain.
+- Additive SQLite creation/round-trip, scoring-state JSON, legacy-table migration, source/scored event correspondence, snapshot v0.10 HTTP/WebSocket transport, and integrity checks are covered/validated without touching the normal persistent database.
+- Scoring uses explicit known event types and predecessor rules, not semantic inference. A future new `EventType` intentionally fails parameter construction until categorized and assigned a base.
+- A thread retains its latest transition summary, not a complete narrative log. SQLite `events` remains the audit history; the observer state stays bounded.
+- No 100-day scoring run was required: the 30-day behavior matched the documented baseline exactly, controlled replay covers rare relationship arcs, and this slice cannot feed back into simulation behavior.
+- There is no Director policy, priority queue across events, `DirectedMoment`, camera command, new card, recording, generated text, or UI consumption.
+
+Resume from the dedicated Milestone 5A1 commit recorded by `git log -1`. Confirm a clean tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this checkpoint before any next slice. Do not begin Director/5A2 without an explicitly scoped request.
+
+---
+
+## Previous checkpoint — Visual Pass V2 spectator / content ready
 
 Date: 2026-08-31
 
@@ -121,4 +173,4 @@ Seed 2026 likewise matched the documented 4C1 baseline exactly through 100 days 
 - Stability updates only when the pair completes a conversation. Prolonged disconnection is therefore evaluated on renewed contact rather than by a background per-tick breakup sweep.
 - The system has no dating phase/action, romantic goal, orientation model, cohabitation, marriage, sex, children, jealousy, infidelity, multiple partners, dating market, gifts, obligations, or dialogue. It is a deliberately small formal layer over ordinary `SOCIALIZE`.
 
-Resume from the dedicated Visual Pass V2 commit recorded by `git log -1`. Confirm a clean Git tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any later milestone. Preserve both presentation modes and the frontend-only authority boundary. Do not begin Director/Event Scoring or any later feature without an explicitly scoped milestone.
+Historical continuation note: Visual Pass V2 was the base for the explicitly scoped Milestone 5A1 above. Preserve both presentation modes and the frontend-only authority boundary.

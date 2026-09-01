@@ -82,3 +82,25 @@ async def test_need_threshold_crossings_become_structured_events(tmp_path: Path)
 
     assert EventType.HUNGER_HIGH in event_types
     assert EventType.ENERGY_LOW in event_types
+
+
+@pytest.mark.asyncio
+async def test_every_emitted_event_is_observed_once_by_event_scoring(
+    tmp_path: Path,
+) -> None:
+    database_url = f"sqlite:///{(tmp_path / 'scored-events.db').as_posix()}"
+    engine = SimulationEngine(
+        settings_for(tmp_path / "scored-events.db"), WorldRepository(database_url)
+    )
+    agent = engine.agents[0]
+    agent.target_x = agent.x
+    agent.target_y = agent.y
+
+    snapshot = await engine.step(0.1)
+    scored_by_event_id = {item.event_id: item for item in snapshot.scored_events}
+
+    assert {event.id for event in snapshot.events} == set(scored_by_event_id)
+    assert all(
+        scored_by_event_id[event.id].event_type == event.type
+        for event in snapshot.events
+    )

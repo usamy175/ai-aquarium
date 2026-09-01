@@ -174,6 +174,17 @@ class EventType(StrEnum):
     ROMANTIC_RELATIONSHIP_ENDED = "ROMANTIC_RELATIONSHIP_ENDED"
 
 
+class StoryCategory(StrEnum):
+    WORLD = "world"
+    ROUTINE = "routine"
+    SURVIVAL = "survival"
+    ECONOMY = "economy"
+    HOUSING = "housing"
+    SOCIAL = "social"
+    ROMANCE = "romance"
+    PERSONAL_GOAL = "personal_goal"
+
+
 MoneyCents = Annotated[int, Field(ge=0)]
 TraitValue = Annotated[int, Field(ge=0, le=100)]
 
@@ -624,10 +635,61 @@ class WorldEvent(BaseModel):
     importance: int = Field(default=20, ge=0, le=100)
 
 
+class EventScoreComponents(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    base: float = Field(ge=0, le=100)
+    rarity: float = Field(ge=0)
+    repetition: float = Field(le=0)
+    magnitude: float = Field(ge=0)
+    continuity: float = Field(ge=0)
+
+
+class ScoredEvent(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    event_id: str
+    event_sequence: int = Field(ge=1)
+    event_type: EventType
+    category: StoryCategory
+    participant_ids: list[str] = Field(default_factory=list)
+    world_timestamp: float = Field(ge=0)
+    score: float = Field(ge=0, le=100)
+    components: EventScoreComponents
+    semantic_key: str
+    story_thread_id: str | None = None
+
+
+class StoryThread(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    category: StoryCategory
+    participant_ids: list[str] = Field(default_factory=list)
+    started_at: float = Field(ge=0)
+    last_event_at: float = Field(ge=0)
+    event_count: int = Field(ge=1)
+    cumulative_score: float = Field(ge=0)
+    peak_score: float = Field(ge=0, le=100)
+    last_event_type: EventType
+    active: bool = True
+
+
+class EventScoringState(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    version: int = Field(default=1, ge=1)
+    last_scored_sequence: int = Field(default=0, ge=0)
+    event_type_counts: dict[str, int] = Field(default_factory=dict)
+    recent_scored_events: list[ScoredEvent] = Field(default_factory=list)
+    story_threads: list[StoryThread] = Field(default_factory=list)
+    expired_thread_count: int = Field(default=0, ge=0)
+
+
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.9"
+    version: str = "0.10"
     seed: int
     time: WorldTime
     map_width: int
@@ -639,6 +701,8 @@ class WorldSnapshot(BaseModel):
     romantic_relationships: list[RomanticRelationship] = Field(default_factory=list)
     active_social_interactions: list[SocialInteraction] = Field(default_factory=list)
     events: list[WorldEvent]
+    scored_events: list[ScoredEvent] = Field(default_factory=list)
+    story_threads: list[StoryThread] = Field(default_factory=list)
 
 
 class WebSocketEnvelope(BaseModel):

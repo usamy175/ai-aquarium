@@ -19,6 +19,9 @@ FastAPI transport ──► SimulationEngine ──► World clock
                            │   ├──────────► RomanticSystem → directional attraction + interest transitions
                            │   ├──────────► RomanticRelationshipSystem → dating stability + lifecycle
                            │   └──────────► Structured events
+                           │                    │
+                           │                    ▼
+                           │              Event Scoring → Story Threads
                            ▼
                     SQLAlchemy repository
                            ▼
@@ -33,7 +36,7 @@ The backend exclusively owns world time, positions, targets, and events. Phaser 
 
 ### Domain
 
-Pydantic models define transport-safe domain snapshots: `AgentState`, `Location`, `WorldTime`, `WorldEvent`, and `WorldSnapshot`. Event types and location types are enums rather than string literals. Mundo V2 adds location categories for presentation and explicit location functions (`RESIDENCE`, `WORKPLACE`, `FOOD_RETAIL`, `SOCIAL`, and `SERVICE`) for behavior; a visual category never grants a simulation capability. Snapshot v0.9 exposes normalized directional `RomanticInterest` views, symmetric `RomanticRelationship` dating views, and the independent symmetric `SocialRelationship` records.
+Pydantic models define transport-safe domain snapshots: `AgentState`, `Location`, `WorldTime`, `WorldEvent`, `ScoredEvent`, `StoryThread`, and `WorldSnapshot`. Event types and location types are enums rather than string literals. Mundo V2 adds location categories for presentation and explicit location functions (`RESIDENCE`, `WORKPLACE`, `FOOD_RETAIL`, `SOCIAL`, and `SERVICE`) for behavior; a visual category never grants a simulation capability. Snapshot v0.10 exposes normalized directional `RomanticInterest` views, symmetric `RomanticRelationship` dating views, the independent symmetric `SocialRelationship` records, and bounded observer-only scoring/thread views.
 
 ### Simulation
 
@@ -179,11 +182,65 @@ The simulation currently emits:
 
 Low-resource events are emitted only when a mutation crosses the configured threshold, not on every tick.
 
+### Event scoring and story threads
+
+Milestone 5A1 adds `EventScoringSystem` as a synchronous observer after `EventFactory` creates a `WorldEvent`. It receives only the immutable event and its own bounded historical summary. Its output cannot affect candidate availability or scores, actions, movement, needs, resources, economy, goals, mood, social state, attraction, or dating. It does not poll agents or run each frame. The engine exposes the latest observer state in snapshot v0.10 only for inspection and future 5A2 consumption; neither Spectator nor Debug uses it yet.
+
+Every event receives one deterministic score:
+
+```text
+final = clamp(base + rarity + repetition + magnitude + continuity, 0, 100)
+```
+
+Components are rounded to two decimals before the final sum and remain individually present in `ScoredEvent`. `BASE_SCORES` and all limits live together in `event_scoring.py`/`EventScoringParameters`. Base values are:
+
+| Base | Event types |
+| ---: | --- |
+| 3 | `AGENT_MOVED` |
+| 4 | `DESTINATION_CHOSEN` |
+| 5 | `FOOD_PURCHASE_STARTED`, `WORK_COMMUTE_STARTED`, `EATING_STARTED`, `REST_STARTED`, `SLEEP_STARTED` |
+| 6 | `EATING_FINISHED` |
+| 7 | `REST_FINISHED` |
+| 8 | `FOOD_CONSUMED`, `WORK_STARTED`, `SLEEP_FINISHED`, `SOCIAL_APPROACH_STARTED` |
+| 9 | `AGENT_ATE` |
+| 10 | `FOOD_PURCHASED`, `WORK_FINISHED`, `CONVERSATION_STARTED` |
+| 12 | `WORLD_RESUMED` |
+| 14 | `SALARY_RECEIVED` |
+| 18 | `RECURRING_EXPENSE_PAID` |
+| 20 | `CONVERSATION_FINISHED` |
+| 22 | `MOOD_CHANGED` |
+| 25 | `WORLD_STARTED`, `AFFINITY_CHANGED` |
+| 30 | `FOOD_LOW` |
+| 35 | `GOAL_STARTED` |
+| 38 | `HUNGER_HIGH`, `ENERGY_LOW` |
+| 42 | `FOOD_PURCHASE_FAILED`, `MONEY_LOW` |
+| 48 | `FINANCIAL_RESERVE_LOW` |
+| 50 | `GOAL_ABANDONED` |
+| 52 | `RECURRING_EXPENSE_MISSED`, `ROMANTIC_INTEREST_ENDED` |
+| 58 | `FRIENDSHIP_ENDED`, `RIVALRY_ENDED`, `ROMANTIC_INTEREST_FORMED` |
+| 62 | `FRIENDSHIP_FORMED`, `GOAL_COMPLETED`, `HOME_CHANGED`, `MUTUAL_ROMANTIC_INTEREST_ENDED` |
+| 66 | `RIVALRY_FORMED` |
+| 70 | `MUTUAL_ROMANTIC_INTEREST_FORMED` |
+| 80 | `ROMANTIC_RELATIONSHIP_STARTED` |
+| 84 | `ROMANTIC_RELATIONSHIP_ENDED` |
+
+Rarity is global per event type and decays as `cap / sqrt(previous_count + 1)`. Events whose base is at most 24 have a cap of +3, so a first trivial event cannot become important; other types cap at +8. Semantic repetition uses event type plus participants rather than event ID. Symmetric events sort participants; directional interest preserves source/target order. A repeated key receives as much as −16 and the penalty fades linearly to zero over three simulated days.
+
+Magnitude uses only metadata already present in the structured event and bounded observer history. It distinguishes hunger/energy severity, low balance, failed purchases, missed-expense coverage, reserve depletion, affinity delta, bond strength, housing cost/reserve change, attraction/stability evidence, goal duration, and salary amount. Economic pressure may add at most +4 for prior low-money, failed-purchase, missed-expense, or low-reserve observations involving that same agent inside the continuity window; this captures a trajectory without creating debt, a new need, or a hidden economic rule.
+
+Continuity uses explicit predecessor sets, canonical participants, and the latest matching recent event or thread summary. Examples are goal start → completion/abandonment, affinity change → formal bond transition, low reserve/missed expense → downgrade, unilateral interest → mutual interest → dating, and dating → breakup. Its maximum is +10, fading to +5 at the end of a 60-day window. An upgrade never inherits crisis continuity merely because a prior low-reserve event exists.
+
+Only meaningful survival, economic-pressure, housing, goal, formal-social, and romantic transitions create threads. Routine movement, work, meals, salaries, and ordinary conversations are scored but do not create permanent narrative containers. IDs are stable and broad (`survival:agent-03`, `economy:agent-08`, `housing:agent-03`, `goal:agent-05`, `social:agent-01:agent-02`, `romance:agent-04:agent-08`); pair IDs are canonical even when attraction itself is directional. A thread stores category, participants, first/last simulated timestamp, event count, cumulative and peak score, last event type, and active state—never prose, camera state, or visual instructions.
+
+Recent scored events and threads are each capped at 128. Threads become inactive after 60 simulated days without a relevant event. Capacity pruning removes the least-recent inactive summary first, then the least-recent active summary if the hard limit is reached; a later event can begin a fresh summary under the same conceptual ID. This bound is independent of the unbounded SQLite `events` audit history.
+
+`backend/scripts/analyze_event_scores.py` is the deterministic real-event replay/analysis entry point. The focused test fixture feeds a known salary → unilateral interest → mutual interest → relationship sequence directly to the scorer, so complete arcs and counterfactuals do not require a 100-day world run.
+
 ### Persistence
 
 The repository maps domain snapshots to SQLAlchemy tables. World state, agents, needs, and events are persisted in one transaction. Static locations are regenerated from the seed/versioned map definition; mutable agent state and the event sequence are stored. Deterministic per-agent journey generation avoids requiring a serialized random-number-generator object.
 
-Startup uses additive migrations for existing SQLite worlds. In addition to Milestone 2 fields and Milestone 3A personality columns, Milestone 3B adds nullable social reservation/cooldown columns plus normalized relationship, active-interaction, and memory tables. Mundo V2 adds the non-breaking `employment_version` column. Milestone 3C additively adds formal state, first/transition timestamps, transition idempotency key, and `relationship_version`. Milestone 3D adds `mood`, `mood_baseline`, `mood_updated_at`, and `mood_version` to agents with deterministic neutral defaults. Milestone 3E additively stores the current goal lifecycle. Milestone 4A adds housing cost/comfort, periodic timing/idempotency, cumulative accounting, missed-count, reserve latch, and economy version columns. Milestone 4B adds moving expense, activation/evaluation periods, recent-accounting baselines, stability/pressure counters, change count, and JSON explanations for the last evaluation/change. Milestone 4C1 adds the normalized `romantic_interests` table with a directional composite primary key and completed-interaction transition keys. Milestone 4C2 adds the normalized symmetric `romantic_relationships` table, including stability/history evidence, active duration/counts, and completed-interaction evaluation/transition keys. No older column is repurposed. Existing worlds retain affinity, memories, resources, employment, actions, bonds, mood, goals, accounting, mobility, events, and directional attraction, and begin with no fabricated formal relationship. Fresh databases receive the complete SQLAlchemy schema. Saves validate active exclusivity and synchronize romance, economy, goals, mood, and bounded social state in the same transaction as agent state and events. `last_decision` remains intentionally transient.
+Startup uses additive migrations for existing SQLite worlds. In addition to Milestone 2 fields and Milestone 3A personality columns, Milestone 3B adds nullable social reservation/cooldown columns plus normalized relationship, active-interaction, and memory tables. Mundo V2 adds the non-breaking `employment_version` column. Milestone 3C additively adds formal state, first/transition timestamps, transition idempotency key, and `relationship_version`. Milestone 3D adds `mood`, `mood_baseline`, `mood_updated_at`, and `mood_version` to agents with deterministic neutral defaults. Milestone 3E additively stores the current goal lifecycle. Milestone 4A adds housing cost/comfort, periodic timing/idempotency, cumulative accounting, missed-count, reserve latch, and economy version columns. Milestone 4B adds moving expense, activation/evaluation periods, recent-accounting baselines, stability/pressure counters, change count, and JSON explanations for the last evaluation/change. Milestone 4C1 adds the normalized `romantic_interests` table with a directional composite primary key and completed-interaction transition keys. Milestone 4C2 adds the normalized symmetric `romantic_relationships` table, including stability/history evidence, active duration/counts, and completed-interaction evaluation/transition keys. Milestone 5A1 adds one `event_scoring_state` row containing only the bounded scored-event/thread summaries, cumulative type counts, last sequence, and expiry count needed for deterministic restart continuity. A legacy world with no row bootstraps from its retained recent events once; subsequent event and scoring state saves are atomic. No older column is repurposed. Existing worlds retain affinity, memories, resources, employment, actions, bonds, mood, goals, accounting, mobility, events, and directional attraction, and begin with no fabricated formal relationship. Fresh databases receive the complete SQLAlchemy schema. Saves validate active exclusivity and synchronize romance, economy, goals, mood, bounded social state, and observer summaries in the same transaction as agent state and events. `last_decision` remains intentionally transient.
 
 ### API
 

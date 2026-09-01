@@ -5,6 +5,7 @@ from ai_aquarium.clock import WorldClock
 from ai_aquarium.config import Settings
 from ai_aquarium.domain import EventType, RelationshipState, SocialRelationship
 from ai_aquarium.employment import EMPLOYMENT_VERSION, generate_employment
+from ai_aquarium.event_scoring import EventScoringSystem
 from ai_aquarium.events import EventFactory
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.personality import generate_personalities
@@ -55,6 +56,42 @@ def test_repository_round_trip(tmp_path: Path) -> None:
     assert loaded.total_minutes == 365
     assert loaded.agents[0] == agents[0]
     assert loaded.events == [event]
+
+
+def test_repository_round_trip_preserves_event_scoring_state(tmp_path: Path) -> None:
+    repository = WorldRepository(f"sqlite:///{(tmp_path / 'scoring.db').as_posix()}")
+    agents = create_agents(42, create_locations())
+    factory = EventFactory()
+    scorer = EventScoringSystem()
+    interest = factory.create(
+        EventType.ROMANTIC_INTEREST_FORMED,
+        WorldClock(1_000).snapshot(),
+        agent_ids=[agents[0].id, agents[1].id],
+        metadata={"attraction_after": 31.0},
+    )
+    scorer.score(interest)
+
+    repository.save(
+        seed=42,
+        total_minutes=1_000,
+        event_sequence=factory.sequence,
+        agents=agents,
+        new_events=[interest],
+        event_scoring_state=scorer.state(),
+    )
+    loaded = repository.load()
+
+    assert loaded is not None
+    assert loaded.event_scoring_state == scorer.state()
+    restored = EventScoringSystem(loaded.event_scoring_state)
+    mutual = factory.create(
+        EventType.MUTUAL_ROMANTIC_INTEREST_FORMED,
+        WorldClock(2_000).snapshot(),
+        agent_ids=[agents[1].id, agents[0].id],
+    )
+    scored = restored.score(mutual)
+    assert scored.components.continuity > 0
+    assert scored.story_thread_id == f"romance:{agents[0].id}:{agents[1].id}"
 
 
 def test_repository_round_trip_preserves_formal_relationship_state(
@@ -170,7 +207,14 @@ def test_repository_migrates_milestone_one_agent_table(tmp_path: Path) -> None:
 
     migrated = sqlite3.connect(database_path)
     columns = {row[1] for row in migrated.execute("PRAGMA table_info(agents)")}
+    tables = {
+        row[0]
+        for row in migrated.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
     migrated.close()
+    assert "event_scoring_state" in tables
     assert {
         "hunger",
         "energy",

@@ -151,7 +151,7 @@ The final seed-2026 100-day run completed 846 shifts, 270 purchases, and 618 con
 - [x] Apply a bounded novelty-attenuated dating preference without permanent reservation or partner monopolization, and expose the symmetric state separately from directional attraction in the selected-agent interface.
 - [x] Validate thirteen controlled scenarios, additive SQLite migration, HTTP/WebSocket/browser, four deterministic seeds at both 30 and 100 days, exact 4C1 comparison, and an artificial complete formation/deterioration/breakup trajectory.
 - Add longer action chains or competing higher-level pressures only in a separately scoped milestone; do not replace the bounded Milestone 3E personal-goal contract implicitly.
-- Detect event patterns and assign story-interest scores.
+- [x] Move event-pattern observation and story-interest scoring into the separately bounded Milestone 5A1 core below.
 - Add rare rule-based incidents and consequences.
 - Build observability tools for explaining decisions and replaying seeds.
 
@@ -160,5 +160,24 @@ Exit criterion: multi-agent interactions regularly produce coherent, inspectable
 Milestone 4C1 was completed on 2026-08-31 over the unchanged 4B economy. Across four 30-day seeds, three formed no interest and seed 2026 formed one unilateral interest on day 24, without a population quota. By day 100, seed 2026 had five mutual pairs and five additional unilateral directions; all 45 social pairs still interacted, every agent retained nine distinct partners, and no romantic transition duplicated or dissolved. The world completed 838 shifts, 274 purchases, and 652 conversations with zero critical needs, zero balances, duplicate transitions, deadlocks, or interruptions. Attraction remains a narrow directional history layer; it adds no dating, formal partnership, exclusivity, jealousy, romantic goal/action, orientation model, class, property ownership, loans, debt, career progression, company ownership, LLM, or content-platform integration.
 
 Milestone 4C2 was completed on 2026-08-31 without recalibrating the 4C1 attraction model. No 30-day seed formed a formal relationship. At 100 days, seeds 2026 and 9001 each formed one sustainable relationship after 59 and 30 simulated days of mutual interest respectively; seeds 17 and 404 formed none, despite three and six mutual-interest pairs. No natural breakup was forced, while controlled long history proved the minimum-duration, deterioration, breakup, restart, and re-entry paths. Across all 100-day seeds there were no overlapping partners, duplicate transitions, invalid states, deadlocks, or interruptions. In the exact seed-9001 comparison with 4C1, conversations, work, purchases, needs, economy, goals, home moves, and formal bonds were unchanged; both dating agents still spoke more often with third parties than with each other. Formal dating remains sparse, history-driven, and separate from marriage, sex, children, jealousy, infidelity, multiple dating, polyamory, dating markets, romantic actions/goals, and every advanced-system boundary listed above.
+
+## Milestone 5A — Story observation
+
+### Milestone 5A1 — Event Scoring Core + Story Threads
+
+Status: complete on 2026-09-01. This slice is an observer over existing structured events and adds no Director or simulation behavior.
+
+- [x] Score every emitted `WorldEvent` deterministically from 0–100 with separately exposed base, rarity, semantic repetition, magnitude, and story-continuity components.
+- [x] Keep exact base values and temporal/history parameters centralized and enforce complete coverage of the event enum.
+- [x] Prevent rarity from promoting trivial events, fade semantic repetition over three simulated days, and use only existing event metadata/history for bounded magnitude.
+- [x] Form broad, canonical, bounded survival/economy/housing/goal/social/romance `StoryThread` summaries without prose or scripted narratives.
+- [x] Preserve story continuity for 60 simulated days through restart using one additive SQLite observer-state row saved atomically with events.
+- [x] Expose bounded `scored_events` and `story_threads` in snapshot v0.10 for inspection/future 5A2, without changing either frontend mode.
+- [x] Add a direct known-sequence replay fixture plus counterfactuals for relevance ordering, repetition/fade, continuity, economic magnitude, restart, deterministic replay, bounds, expiry, idempotency, and observer non-mutation.
+- [x] Run a deterministic seed-2026 30-day real-event analysis and confirm the pre-existing behavioral baseline exactly: 219 conversations, 252 paid shifts, 84 purchases, hunger 88.72 maximum, energy 41.50 minimum, and 1,400-cent minimum balance.
+
+Observed score distribution over those 30 days: 11,213 total; min/mean/max 0.00/4.35/85.48; 10,818 below 25, 362 at 25–49, 22 at 50–74, and 11 at 75+. Repetition reduced 7,136 routine/semantic repeats, continuity benefited 27 events, 26 conceptual threads were created, the largest retained thread had 13 events, and none expired inside the shorter-than-expiry run. Routine score peaked at 25; economy still contributed six events at 50+; the sole natural romantic-interest transition landed at 50–74; no formal relationship occurred at this 30-day horizon. The low-heavy distribution reflects the real stream's 7,252 destination/arrival events rather than a calibration target.
+
+Milestone 5A1 deliberately does not implement event selection policy, `DirectedMoment`, cards, camera control, Director HUD, recording, rolling buffers, generated narrative, LLMs, or publication integrations. Those require separately scoped later slices.
 
 LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.

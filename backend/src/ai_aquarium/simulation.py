@@ -35,6 +35,7 @@ from ai_aquarium.employment import (
     generate_employment,
     migrate_employment,
 )
+from ai_aquarium.event_scoring import EventScoringSystem
 from ai_aquarium.events import EventFactory
 from ai_aquarium.goals import GoalTransition, PersonalGoalSystem
 from ai_aquarium.mood import (
@@ -117,6 +118,7 @@ class SimulationEngine:
         self.mood_parameters = MoodParameters()
         persisted = repository.load(settings.recent_event_limit)
         if persisted is None:
+            self.event_scoring_system = EventScoringSystem()
             self.seed = settings.seed
             self.goal_system = PersonalGoalSystem(self.seed)
             self.clock = WorldClock()
@@ -138,6 +140,11 @@ class SimulationEngine:
             for agent in self.agents:
                 self._emit_destination(agent)
         else:
+            self.event_scoring_system = EventScoringSystem(
+                persisted.event_scoring_state
+            )
+            if persisted.event_scoring_state is None:
+                self.event_scoring_system.replay(persisted.events)
             self.seed = persisted.seed
             self.goal_system = PersonalGoalSystem(self.seed)
             self.clock = WorldClock(persisted.total_minutes)
@@ -229,6 +236,7 @@ class SimulationEngine:
         )
         self.events.append(event)
         self._unpersisted_events.append(event)
+        self.event_scoring_system.score(event)
         return event
 
     def _emit_destination(self, agent: AgentState) -> None:
@@ -258,6 +266,8 @@ class SimulationEngine:
             ),
             active_social_interactions=self.social_system.interaction_snapshots(),
             events=list(reversed(self.events)),
+            scored_events=self.event_scoring_system.recent_snapshots(),
+            story_threads=self.event_scoring_system.thread_snapshots(),
         )
 
     async def start(self) -> None:
@@ -1337,6 +1347,7 @@ class SimulationEngine:
             active_social_interactions=(
                 self.social_system.interaction_snapshots()
             ),
+            event_scoring_state=self.event_scoring_system.state(),
         )
         if pending_events:
             persisted_ids = {event.id for event in pending_events}

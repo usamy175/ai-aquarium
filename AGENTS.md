@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Visual Pass V2: a spectator-ready presentation over the completed Milestone 4C2 simulation, with no new decision or domain behavior.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5A1: deterministic event scoring and bounded story-thread summaries that observe the completed Milestone 4C2 simulation without changing agent or presentation behavior.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -11,6 +11,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/domain.py`: typed domain snapshots and enums.
 - `backend/src/ai_aquarium/clock.py`: simulation time; no wall-clock business rules.
 - `backend/src/ai_aquarium/events.py`: structured event creation.
+- `backend/src/ai_aquarium/event_scoring.py`: observer-only deterministic relevance scoring, semantic repetition, continuity, and bounded story threads.
 - `backend/src/ai_aquarium/needs.py`: pure hunger/energy progression and threshold detection.
 - `backend/src/ai_aquarium/mood.py`: pure mood recovery, bounded stimuli, causes, and centralized parameters.
 - `backend/src/ai_aquarium/mood_influence.py`: bounded, survival-scaled mood adjustments to existing Utility AI scores.
@@ -142,3 +143,8 @@ cd frontend; npm run dev
 64. Character appearance is a fixed ten-entry visual catalog keyed by stable agent ID. Appearance must not depend on personality, mood, money, housing, relationships, or frame rate; unexpected future IDs may use only a deterministic fallback.
 65. Day/night tint, action poses, mood cues, event cards, indicators, selection, and camera movement are non-authoritative. They consume simulated time and existing structured events but never create domain actions, outcomes, dialogue, or events.
 66. Important-event presentation uses an explicit bounded allowlist, one visible card, a short queue, and finite indicators. Automatic focus is optional, must yield to manual camera input, and is only a reusable visual primitive—not Director/Event Scoring.
+67. `EventScoringSystem` observes each immutable `WorldEvent` only after it is produced. It must never alter Utility AI, availability, actions, movement, needs, resources, economy, goals, mood, social state, attraction, dating, simulation time, or event metadata.
+68. Keep event relevance deterministic and explainable as clamped base + rarity + semantic repetition + magnitude + continuity. Base values and all limits belong in `event_scoring.py`; no ML, LLM, wall-clock time, random signal, opaque heuristic, or visual state may participate.
+69. Semantic repetition keys use event meaning plus participants rather than unique event ID. Directional romantic transitions preserve source/target order; symmetric story IDs sort participant IDs. Rarity must remain capped below narrative significance for routine events.
+70. Observer history is bounded to 128 scored events and 128 thread summaries. Repetition fades to zero after three simulated days; continuity and active threads expire after 60 simulated days. Persist only the bounded observer state needed for restart determinism, atomically with the source events.
+71. `ScoredEvent` and `StoryThread` are observability/future-5A2 inputs, not presentation commands. Do not add `DirectedMoment`, Director selection, cards, camera behavior, recording, generated prose, or frontend consumption without a separately scoped milestone.

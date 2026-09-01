@@ -23,6 +23,7 @@ from ai_aquarium.domain import (
     ActionStatus,
     ActionType,
     AgentState,
+    EventScoringState,
     EventType,
     HousingEvaluation,
     PersonalGoal,
@@ -383,6 +384,13 @@ class EventRow(Base):
     importance: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class EventScoringStateRow(Base):
+    __tablename__ = "event_scoring_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    state_json: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 @dataclass(frozen=True)
 class PersistedWorld:
     seed: int
@@ -394,6 +402,7 @@ class PersistedWorld:
     romantic_relationships: list[RomanticRelationship]
     active_social_interactions: list[SocialInteraction]
     events: list[WorldEvent]
+    event_scoring_state: EventScoringState | None
 
 
 class WorldRepository:
@@ -625,6 +634,7 @@ class WorldRepository:
                     RomanticRelationshipRow.agent_b,
                 )
             ).all()
+            event_scoring_row = session.get(EventScoringStateRow, 1)
             return PersistedWorld(
                 seed=world.seed,
                 total_minutes=world.total_minutes,
@@ -644,6 +654,11 @@ class WorldRepository:
                     self._interaction_from_row(row) for row in interaction_rows
                 ],
                 events=[self._event_from_row(row) for row in reversed(event_rows)],
+                event_scoring_state=(
+                    EventScoringState.model_validate_json(event_scoring_row.state_json)
+                    if event_scoring_row is not None
+                    else None
+                ),
             )
 
     def save(
@@ -658,6 +673,7 @@ class WorldRepository:
         romantic_interests: Sequence[RomanticInterest] = (),
         romantic_relationships: Sequence[RomanticRelationship] = (),
         active_social_interactions: Sequence[SocialInteraction] = (),
+        event_scoring_state: EventScoringState | None = None,
     ) -> None:
         with Session(self._engine) as session, session.begin():
             world = session.get(WorldStateRow, 1)
@@ -678,6 +694,13 @@ class WorldRepository:
             for event in new_events:
                 if session.get(EventRow, event.id) is None:
                     session.add(self._event_to_row(event))
+
+            if event_scoring_state is not None:
+                scoring_row = session.get(EventScoringStateRow, 1)
+                if scoring_row is None:
+                    scoring_row = EventScoringStateRow(id=1, state_json="{}")
+                    session.add(scoring_row)
+                scoring_row.state_json = event_scoring_state.model_dump_json()
 
             session.execute(delete(SocialMemoryRow))
             session.execute(delete(SocialInteractionRow))
@@ -701,6 +724,7 @@ class WorldRepository:
 
     def clear(self) -> None:
         with Session(self._engine) as session, session.begin():
+            session.execute(delete(EventScoringStateRow))
             session.execute(delete(SocialMemoryRow))
             session.execute(delete(SocialInteractionRow))
             session.execute(delete(RomanticRelationshipRow))
