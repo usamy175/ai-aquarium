@@ -2,15 +2,26 @@ import { useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 
 import type { AgentState, WorldSnapshot } from '../types';
+import type { ImportantEventCard, InterfaceMode } from './spectator';
 import { AquariumScene } from './AquariumScene';
 
 interface AquariumCanvasProps {
   snapshot: WorldSnapshot;
   selectedAgentId: string | null;
   onSelectAgent: (agent: AgentState) => void;
+  mode: InterfaceMode;
+  importantFocus: ImportantEventCard | null;
+  autoFocusImportantEvents: boolean;
 }
 
-export function AquariumCanvas({ snapshot, selectedAgentId, onSelectAgent }: AquariumCanvasProps) {
+export function AquariumCanvas({
+  snapshot,
+  selectedAgentId,
+  onSelectAgent,
+  mode,
+  importantFocus,
+  autoFocusImportantEvents,
+}: AquariumCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<AquariumScene | null>(null);
   const selectRef = useRef(onSelectAgent);
@@ -42,10 +53,16 @@ export function AquariumCanvas({ snapshot, selectedAgentId, onSelectAgent }: Aqu
   }, []);
 
   useEffect(() => sceneRef.current?.setSnapshot(snapshot), [snapshot]);
+  useEffect(() => sceneRef.current?.setPresentationMode(mode === 'spectator'), [mode]);
   useEffect(() => {
     sceneRef.current?.setSelectedAgent(selectedAgentId);
     if (following) sceneRef.current?.setFollowSelected(true);
   }, [following, selectedAgentId]);
+  useEffect(() => {
+    if (autoFocusImportantEvents && importantFocus) {
+      sceneRef.current?.focusImportantEvent(importantFocus.agentIds);
+    }
+  }, [autoFocusImportantEvents, importantFocus]);
 
   const toggleFollow = () => {
     const enabled = !following;

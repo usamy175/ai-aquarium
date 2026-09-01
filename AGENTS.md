@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 4C2: exclusive, symmetric, persistent `DATING` relationships that emerge conservatively from Milestone 4C1 attraction and completed social history.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Visual Pass V2: a spectator-ready presentation over the completed Milestone 4C2 simulation, with no new decision or domain behavior.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -30,6 +30,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
 - `backend/src/ai_aquarium/api.py`: thin HTTP/WebSocket transport.
 - `frontend/src/aquarium/`: Phaser rendering only.
+- `frontend/src/aquarium/spectator.ts`: pure presentation policy for modes, ambient time, important-event cards, temporary indicators, selection, and camera framing.
 - `frontend/src/`: React presentation and transport client.
 
 The backend owns all simulation state. Never move decision rules, movement authority, time progression, or economic logic into Phaser/React. Routes must not contain simulation rules. Domain code must not import FastAPI, Phaser, React, or database models.
@@ -136,3 +137,8 @@ cd frontend; npm run dev
 59. Dating stability is a separate bounded 0–100 value derived from both directional attractions, symmetric affinity, recent conversation memories, interaction frequency/recency, and a small mood context. It must not be aliased to affinity or changed directly by economic state.
 60. Breakup requires minimum relationship duration, low-stability hysteresis across multiple completed interactions, and a structural deterioration reason. A breakup preserves directional attractions, affinity, friendship/rivalry, goals, and accounting; it emits one event plus bounded memories and temporary mood stimuli.
 61. Dating may only strengthen existing partner ranking by a bounded novelty-attenuated amount. It cannot reserve a partner permanently, create `DATE`, bypass cooldown/distance/work/survival/action commitment, or prevent either participant from socializing with third parties.
+62. Spectator and Debug are frontend presentation modes over the same immutable snapshot. Switching modes must never restart, advance, mutate, or reinterpret the world.
+63. Spectator mode exposes only human-readable summaries by default. Debug mode must retain Utility AI, score decomposition, personality, mood, goals, accounting, housing explanations, relationships, directional attraction, and dating stability.
+64. Character appearance is a fixed ten-entry visual catalog keyed by stable agent ID. Appearance must not depend on personality, mood, money, housing, relationships, or frame rate; unexpected future IDs may use only a deterministic fallback.
+65. Day/night tint, action poses, mood cues, event cards, indicators, selection, and camera movement are non-authoritative. They consume simulated time and existing structured events but never create domain actions, outcomes, dialogue, or events.
+66. Important-event presentation uses an explicit bounded allowlist, one visible card, a short queue, and finite indicators. Automatic focus is optional, must yield to manual camera input, and is only a reusable visual primitive—not Director/Event Scoring.

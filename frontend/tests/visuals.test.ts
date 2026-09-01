@@ -12,7 +12,39 @@ import {
   stableVisualHash,
   visualStateForAgent,
 } from '../src/aquarium/visuals.ts';
-import type { PersonalGoal } from '../src/types.ts';
+import {
+  ambientPresentation,
+  cameraFocusForPoints,
+  importantEventCard,
+  isSpectatorEvent,
+  mergeEventCardQueue,
+  selectedAgentFrom,
+  temporaryIndicatorForEvent,
+  toggleInterfaceMode,
+} from '../src/aquarium/spectator.ts';
+import type { AgentState, PersonalGoal, WorldEvent } from '../src/types.ts';
+
+function eventFixture(type: WorldEvent['type'], id = type): WorldEvent {
+  return {
+    id,
+    sequence: 1,
+    type,
+    world_time: { day: 4, hour: 18, minute: 30 },
+    agent_ids: ['agent-01', 'agent-02'],
+    location_id: null,
+    metadata: {
+      agent_name: 'Ana',
+      agent_a_name: 'Ana',
+      agent_b_name: 'Bruno',
+      initiator_name: 'Ana',
+      partner_name: 'Bruno',
+      source_agent_name: 'Ana',
+      target_agent_name: 'Bruno',
+      affinity_delta: 2,
+    },
+    importance: 80,
+  };
+}
 
 test('appearance is stable for the same seed and agent', () => {
   assert.deepEqual(appearanceForAgent(2026, 'agent-01'), appearanceForAgent(2026, 'agent-01'));
@@ -88,4 +120,62 @@ test('world v2 workplaces keep distinct structured visual identities', () => {
   assert.equal(locationVisualStyle({ kind: 'WORKSHOP', category: 'WORKSHOP' }), 'workshop');
   assert.equal(locationVisualStyle({ kind: 'MARKET', category: 'COMMERCE' }), 'market');
   assert.equal(locationVisualStyle({ kind: 'WORKPLACE', category: 'WORKSHOP' }), 'atelier');
+});
+
+test('spectator and debug modes toggle without touching world state', () => {
+  const world = Object.freeze({ day: 9, money: 8_400 });
+  assert.equal(toggleInterfaceMode('spectator'), 'debug');
+  assert.equal(toggleInterfaceMode('debug'), 'spectator');
+  assert.deepEqual(world, { day: 9, money: 8_400 });
+});
+
+test('important event cards are explicit, bounded, ordered, and deduplicated', () => {
+  const friendship = importantEventCard(eventFixture('FRIENDSHIP_FORMED', 'friendship'));
+  const romance = importantEventCard(eventFixture('ROMANTIC_RELATIONSHIP_STARTED', 'romance'));
+  const routine = importantEventCard(eventFixture('AGENT_MOVED', 'movement'));
+  assert.ok(friendship);
+  assert.ok(romance);
+  assert.equal(routine, null);
+  assert.equal(isSpectatorEvent(eventFixture('FRIENDSHIP_FORMED')), true);
+  assert.equal(isSpectatorEvent(eventFixture('AGENT_MOVED')), false);
+  const queue = mergeEventCardQueue([friendship], [friendship, romance], 2);
+  assert.deepEqual(queue.map((card) => card.id), ['friendship', 'romance']);
+});
+
+test('camera focus primitives frame one or two agents smoothly', () => {
+  assert.deepEqual(cameraFocusForPoints([], 0.6), null);
+  assert.deepEqual(cameraFocusForPoints([{ x: 100, y: 200 }], 0.6), { x: 100, y: 200, zoom: 1.8 });
+  const pair = cameraFocusForPoints([{ x: 100, y: 100 }, { x: 490, y: 230 }], 0.6);
+  assert.ok(pair);
+  assert.equal(pair.x, 295);
+  assert.equal(pair.y, 165);
+  assert.ok(pair.zoom >= 0.6 && pair.zoom < 1.8);
+});
+
+test('selection resolves authoritative agents without creating a copy', () => {
+  const ana = { id: 'agent-01', name: 'Ana' } as AgentState;
+  const bruno = { id: 'agent-02', name: 'Bruno' } as AgentState;
+  assert.equal(selectedAgentFrom([ana, bruno], 'agent-02'), bruno);
+  assert.equal(selectedAgentFrom([ana, bruno], 'missing'), null);
+});
+
+test('day and night presentation derives only from simulated time', () => {
+  const noon = ambientPresentation({ day: 20, hour: 12, minute: 0 });
+  const night = ambientPresentation({ day: 20, hour: 23, minute: 0 });
+  const duskA = ambientPresentation({ day: 20, hour: 18, minute: 0 });
+  const duskB = ambientPresentation({ day: 20, hour: 18, minute: 1 });
+  assert.equal(noon.phase, 'day');
+  assert.equal(night.phase, 'night');
+  assert.ok(night.opacity > noon.opacity);
+  assert.ok(Math.abs(duskA.opacity - duskB.opacity) < 0.01);
+});
+
+test('temporary indicators have finite lifecycles and do not mutate events', () => {
+  const event = eventFixture('AFFINITY_CHANGED');
+  const before = structuredClone(event);
+  const indicator = temporaryIndicatorForEvent(event);
+  assert.ok(indicator);
+  assert.match(indicator.symbol, /💬/u);
+  assert.ok(indicator.durationMs >= 1_000 && indicator.durationMs <= 3_000);
+  assert.deepEqual(event, before);
 });

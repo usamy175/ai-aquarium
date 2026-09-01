@@ -9,6 +9,11 @@ import {
   type AgentAppearance,
   type AgentVisualState,
 } from './visuals';
+import {
+  cameraFocusForPoints,
+  moodPresentation,
+  temporaryIndicatorForEvent,
+} from './spectator';
 
 interface AgentView {
   container: Phaser.GameObjects.Container;
@@ -17,6 +22,9 @@ interface AgentView {
   rightLeg: Phaser.GameObjects.Rectangle;
   indicator: Phaser.GameObjects.Text;
   activity: Phaser.GameObjects.Text;
+  name: Phaser.GameObjects.Text;
+  face: Phaser.GameObjects.Text;
+  feedback?: Phaser.GameObjects.Text;
   selection: Phaser.GameObjects.Ellipse;
   targetX: number;
   targetY: number;
@@ -28,9 +36,9 @@ const INDICATORS: Partial<Record<AgentVisualState, string>> = {
   EAT: '🍴',
   REST: '◡',
   SLEEP: 'Zz',
-  WORK: '⚒',
-  BUY_FOOD: '▣',
-  SOCIALIZE: '•••',
+  WORK: '💼',
+  BUY_FOOD: '🛒',
+  SOCIALIZE: '💬',
 };
 
 function colorValue(hex: string): number {
@@ -47,6 +55,8 @@ export class AquariumScene extends Phaser.Scene {
   private minimumZoom = 1;
   private dragPointer: { x: number; y: number } | null = null;
   private readonly seenEventIds = new Set<string>();
+  private spectatorMode = true;
+  private importantFocusReturn?: Phaser.Time.TimerEvent;
 
   constructor(
     snapshot: WorldSnapshot,
@@ -79,6 +89,7 @@ export class AquariumScene extends Phaser.Scene {
       view.container.y = Phaser.Math.Linear(view.container.y, view.targetY, smoothing);
       this.animateAgent(view, time);
     }
+    this.refreshAgentLabels();
     this.drawSocialConnections();
   }
 
@@ -95,37 +106,84 @@ export class AquariumScene extends Phaser.Scene {
       const selected = id === agentId;
       view.selection.setVisible(selected);
       view.activity.setVisible(selected);
+      view.name.setVisible(selected || (this.spectatorMode && this.cameras.main.zoom >= 1.12));
       view.container.setDepth(selected ? 20 : 10 + view.container.y / 1_000);
     }
   }
 
+  setPresentationMode(spectatorMode: boolean): void {
+    this.spectatorMode = spectatorMode;
+    if (!this.sys.isActive()) return;
+    this.refreshAgentLabels();
+  }
+
   focusAgent(agentId: string): void {
-    const view = this.agentViews.get(agentId);
-    if (!view) return;
     this.setSelectedAgent(agentId);
+    this.focusAgents([agentId]);
+  }
+
+  focusAgents(agentIds: readonly string[]): void {
+    const points = agentIds
+      .map((agentId) => this.agentViews.get(agentId)?.container)
+      .filter((view): view is Phaser.GameObjects.Container => Boolean(view))
+      .map((view) => ({ x: view.x, y: view.y }));
+    const focus = cameraFocusForPoints(points, this.minimumZoom);
+    if (!focus) return;
     this.cameras.main.stopFollow();
     this.onFollowChange(false);
-    this.cameras.main.zoomTo(Math.max(this.cameras.main.zoom, 1.35), 280, 'Sine.easeOut');
-    this.cameras.main.pan(view.container.x, view.container.y, 320, 'Sine.easeInOut');
+    this.cameras.main.zoomTo(focus.zoom, 360, 'Sine.easeInOut');
+    this.cameras.main.pan(focus.x, focus.y, 420, 'Sine.easeInOut');
+  }
+
+  focusLocation(locationId: string): void {
+    const location = this.snapshot.locations.find((item) => item.id === locationId);
+    if (!location) return;
+    this.cameras.main.stopFollow();
+    this.onFollowChange(false);
+    this.cameras.main.zoomTo(Math.max(this.minimumZoom, 1.3), 360, 'Sine.easeInOut');
+    this.cameras.main.pan(
+      location.x + location.width / 2,
+      location.y + location.height / 2,
+      420,
+      'Sine.easeInOut',
+    );
+  }
+
+  focusImportantEvent(agentIds: readonly string[]): void {
+    this.cancelImportantFocus();
+    this.focusAgents(agentIds);
+    this.importantFocusReturn = this.time.delayedCall(3_800, () => {
+      this.importantFocusReturn = undefined;
+      this.returnToOverview();
+    });
+  }
+
+  followAgent(agentId: string | null): void {
+    if (!agentId) {
+      this.cameras.main.stopFollow();
+      this.onFollowChange(false);
+      return;
+    }
+    const view = this.agentViews.get(agentId);
+    if (!view) return;
+    this.cancelImportantFocus();
+    this.setSelectedAgent(agentId);
+    this.cameras.main.startFollow(view.container, true, 0.08, 0.08);
+    this.onFollowChange(true);
   }
 
   setFollowSelected(enabled: boolean): void {
-    const selectedView = this.selectedAgentId ? this.agentViews.get(this.selectedAgentId) : null;
-    if (enabled && selectedView && this.selectedAgentId) {
-      this.cameras.main.startFollow(selectedView.container, true, 0.08, 0.08);
-      this.onFollowChange(true);
-      return;
-    }
-    this.cameras.main.stopFollow();
-    this.onFollowChange(false);
+    this.followAgent(enabled ? this.selectedAgentId : null);
   }
 
   zoomBy(amount: number): void {
+    this.cancelImportantFocus();
     const zoom = Phaser.Math.Clamp(this.cameras.main.zoom + amount, this.minimumZoom, 2.2);
     this.cameras.main.zoomTo(zoom, 180, 'Sine.easeOut');
   }
 
-  resetCamera(): void {
+  returnToOverview(): void {
+    this.cancelImportantFocus();
     this.setFollowSelected(false);
     this.cameras.main.zoomTo(this.minimumZoom, 220, 'Sine.easeOut');
     this.cameras.main.pan(
@@ -136,8 +194,13 @@ export class AquariumScene extends Phaser.Scene {
     );
   }
 
+  resetCamera(): void {
+    this.returnToOverview();
+  }
+
   private bindCameraControls(): void {
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.cancelImportantFocus();
       this.dragPointer = { x: pointer.x, y: pointer.y };
     });
     this.input.on('pointerup', () => {
@@ -168,6 +231,18 @@ export class AquariumScene extends Phaser.Scene {
     this.minimumZoom = Math.min(1, Math.max(0.55, Math.min(fitWidth, fitHeight)));
     if (camera.zoom < this.minimumZoom || camera.zoom === 1) camera.setZoom(this.minimumZoom);
     camera.centerOn(this.snapshot.map_width / 2, this.snapshot.map_height / 2);
+  }
+
+  private cancelImportantFocus(): void {
+    this.importantFocusReturn?.remove(false);
+    this.importantFocusReturn = undefined;
+  }
+
+  private refreshAgentLabels(): void {
+    const showSupportingNames = this.spectatorMode && this.cameras.main.zoom >= 1.12;
+    for (const [id, view] of this.agentViews) {
+      view.name.setVisible(id === this.selectedAgentId || showSupportingNames);
+    }
   }
 
   private drawMap(): void {
@@ -272,6 +347,15 @@ export class AquariumScene extends Phaser.Scene {
     details.lineStyle(2, 0x51757a, 0.55);
     details.lineBetween(x + 29, y + 37, x + 29, y + 57);
     details.lineBetween(x + width - 29, y + 37, x + width - 29, y + 57);
+    const comfort = (location.housing_comfort ?? 50) / 100;
+    details.fillStyle(0xf4d66f, 0.65 + comfort * 0.3).fillCircle(x + width - 12, y + 11, 3 + comfort * 2);
+    if (comfort >= 0.55) {
+      details.fillStyle(0x527b4d, 1).fillRoundedRect(x + 8, y + height - 13, 18, 7, 3);
+      details.fillStyle(0xe98b7e, 1).fillCircle(x + 12, y + height - 15, 3).fillCircle(x + 21, y + height - 16, 3);
+    }
+    if (comfort >= 0.72) {
+      details.lineStyle(2, 0xf7ead0, 0.9).strokeRoundedRect(x + 12, y + 30, width - 24, height - 37, 4);
+    }
   }
 
   private drawWorkplaceDetails(location: Location): void {
@@ -386,6 +470,7 @@ export class AquariumScene extends Phaser.Scene {
         existing.targetY = agent.y;
         existing.state = state;
         existing.activity.setText(visualStateLabel(state));
+        existing.face.setText(moodPresentation(agent.mood).face);
         this.updateIndicator(existing, agent);
         continue;
       }
@@ -402,7 +487,19 @@ export class AquariumScene extends Phaser.Scene {
     const rightLeg = this.add.rectangle(4, 6, 6, 13, colorValue(appearance.trousers)).setOrigin(0.5, 0);
     const torso = this.add.rectangle(0, -3, 21, 22, colorValue(appearance.shirt)).setStrokeStyle(1, 0xffffff, 0.36);
     const head = this.add.circle(0, -20, 9, colorValue(appearance.skin)).setStrokeStyle(1, 0x5d4034, 0.2);
-    const body = this.add.container(0, 0, [leftLeg, rightLeg, torso, head, this.createHair(appearance), this.createAccessory(appearance)]);
+    const face = this.add.text(0, -18, moodPresentation(agent.mood).face, {
+      color: '#593f37', fontFamily: 'Arial, sans-serif', fontSize: '8px', fontStyle: 'bold',
+    }).setOrigin(0.5);
+    const body = this.add.container(0, 0, [
+      leftLeg,
+      rightLeg,
+      torso,
+      this.createOutfitDetail(appearance),
+      head,
+      this.createHair(appearance),
+      face,
+      this.createAccessory(appearance),
+    ]);
     const indicator = this.add.text(0, -46, '', {
       color: '#17343b', fontFamily: 'Arial, sans-serif', fontSize: '13px', fontStyle: 'bold',
       backgroundColor: '#fff8e8ee', padding: { x: 5, y: 3 },
@@ -427,7 +524,7 @@ export class AquariumScene extends Phaser.Scene {
     });
     container.setDepth(10);
     const view: AgentView = {
-      container, body, leftLeg, rightLeg, indicator, activity, selection,
+      container, body, leftLeg, rightLeg, indicator, activity, name, face, selection,
       targetX: agent.x, targetY: agent.y, state,
       phaseOffset: (stablePhase(agent.id) % 1000) / 1000 * Math.PI * 2,
     };
@@ -456,6 +553,18 @@ export class AquariumScene extends Phaser.Scene {
     if (appearance.accessory === 'cap') item.fillStyle(accent, 1).fillRoundedRect(-8, -29, 16, 7, 3).fillRect(3, -23, 9, 2);
     if (appearance.accessory === 'scarf') item.fillStyle(accent, 1).fillRoundedRect(-10, -12, 20, 4, 2).fillRect(5, -9, 4, 9);
     return item;
+  }
+
+  private createOutfitDetail(appearance: AgentAppearance): Phaser.GameObjects.Graphics {
+    const detail = this.add.graphics();
+    const accent = colorValue(appearance.accent);
+    if (appearance.outfitStyle === 'stripe') detail.fillStyle(accent, 0.9).fillRect(-10, -5, 20, 4);
+    if (appearance.outfitStyle === 'vest') {
+      detail.lineStyle(3, accent, 0.9).lineBetween(-6, -12, -2, 6).lineBetween(6, -12, 2, 6);
+    }
+    if (appearance.outfitStyle === 'apron') detail.fillStyle(accent, 0.78).fillRoundedRect(-7, -7, 14, 14, 2);
+    if (appearance.outfitStyle === 'sash') detail.lineStyle(4, accent, 0.9).lineBetween(-8, -11, 7, 7);
+    return detail;
   }
 
   private updateIndicator(view: AgentView, agent: AgentState): void {
@@ -508,9 +617,8 @@ export class AquariumScene extends Phaser.Scene {
     for (const event of events) {
       if (this.seenEventIds.has(event.id)) continue;
       this.seenEventIds.add(event.id);
-      if (event.type === 'AFFINITY_CHANGED') this.showAffinityFeedback(event);
-      if (event.type === 'FRIENDSHIP_FORMED') this.showBondFeedback(event, '◆', '#2d9479');
-      if (event.type === 'RIVALRY_FORMED') this.showBondFeedback(event, '△', '#c65353');
+      const presentation = temporaryIndicatorForEvent(event);
+      if (presentation) this.showEventFeedback(event, presentation.symbol, presentation.color, presentation.durationMs);
       if (event.type === 'MOOD_CHANGED') this.showMoodFeedback(event);
     }
     if (this.seenEventIds.size > 300) {
@@ -520,32 +628,23 @@ export class AquariumScene extends Phaser.Scene {
     }
   }
 
-  private showAffinityFeedback(event: WorldEvent): void {
-    const delta = Number(event.metadata.affinity_delta ?? 0);
-    if (delta === 0) return;
+  private showEventFeedback(event: WorldEvent, symbol: string, color: string, duration: number): void {
     for (const agentId of event.agent_ids) {
       const view = this.agentViews.get(agentId);
       if (!view) continue;
-      const feedback = this.add.text(view.container.x, view.container.y - 52, delta > 0 ? '✦' : '×', {
-        color: delta > 0 ? '#2d9479' : '#c65353', fontFamily: 'Arial, sans-serif', fontSize: '18px', fontStyle: 'bold',
-      }).setOrigin(0.5).setDepth(20);
-      this.tweens.add({
-        targets: feedback, y: feedback.y - 22, alpha: 0, duration: 1_400, ease: 'Sine.easeOut',
-        onComplete: () => feedback.destroy(),
-      });
-    }
-  }
-
-  private showBondFeedback(event: WorldEvent, symbol: string, color: string): void {
-    for (const agentId of event.agent_ids) {
-      const view = this.agentViews.get(agentId);
-      if (!view) continue;
-      const feedback = this.add.text(view.container.x, view.container.y - 58, symbol, {
-        color, fontFamily: 'Arial, sans-serif', fontSize: '20px', fontStyle: 'bold',
+      view.feedback?.destroy();
+      const feedback = this.add.text(0, -58, symbol, {
+        color, fontFamily: 'Arial, sans-serif', fontSize: '16px', fontStyle: 'bold',
+        backgroundColor: '#fff8e8e8', padding: { x: 5, y: 3 },
       }).setOrigin(0.5).setDepth(21);
+      view.container.add(feedback);
+      view.feedback = feedback;
       this.tweens.add({
-        targets: feedback, y: feedback.y - 26, alpha: 0, duration: 1_800, ease: 'Sine.easeOut',
-        onComplete: () => feedback.destroy(),
+        targets: feedback, y: feedback.y - 22, alpha: 0, duration, ease: 'Sine.easeOut',
+        onComplete: () => {
+          if (view.feedback === feedback) view.feedback = undefined;
+          feedback.destroy();
+        },
       });
     }
   }

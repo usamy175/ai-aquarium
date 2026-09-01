@@ -89,6 +89,25 @@ Status: complete. This pass changes representation only and leaves Milestone 3B 
 
 No new action, need, location, profession, relationship state, dialogue, Director behavior, camera automation, audio, or simulation rule is part of this pass.
 
+## Visual Pass V2 — Spectator / Content Ready
+
+Status: complete. This pass changes only frontend presentation over the unchanged Milestone 4C2 snapshot and event stream.
+
+- [x] Add instant `Spectator`/`Debug` switching without reconnecting or restarting the world; retain every technical Visual V1 panel in Debug.
+- [x] Make Spectator the concise default with readable activity, mood, profession, home, goal, partner, money, pressure, friends, and rivals.
+- [x] Replace open-ended appearance generation for the current cast with a fixed deterministic ten-character catalog using hair, clothing detail, accessory, silhouette, and distinct palettes.
+- [x] Keep names restrained by zoom/selection, add a clear selection ring, and preserve the eight authoritative action presentations without introducing actions.
+- [x] Add subtle backend-mood face cues and finite, replacement-based social/romantic indicators with no dialogue or visual spam.
+- [x] Preserve distinct workplace facades and add moderate comfort-linked residential care details without class or prestige labels.
+- [x] Add a smooth simulated-time dawn/day/dusk/night overlay and a compact safe-area HUD.
+- [x] Add one-at-a-time important-event cards with a four-item deduplicated queue and a small explicit event allowlist; routine history remains available in Debug.
+- [x] Expose eased agent, multi-agent, location, follow, and overview camera primitives plus optional event auto-focus that yields to manual control.
+- [x] Simplify the Spectator feed while retaining the full categorized feed in Debug.
+- [x] Validate desktop 16:9, 1366×768 notebook, 390×844 vertical, mode switching, selection, follow, zoom, pan, day/night, work, sleep, conversation, formal dating, cards, auto-focus on/off, WebSocket reconnect, clean console, and isolated SQLite.
+- [x] Expand frontend presentation tests from 6 to 12 for mode policy, card queue, camera framing, selection, deterministic appearance, simulated-time ambient state, finite indicators, and non-mutation.
+
+No Director/Event Scoring, recording, rolling buffer, FFmpeg, Short Factory, publication integration, chat/gifts, generated dialogue, voice, new social/economic state, or simulation rule is part of this pass.
+
 ## Mundo V2 — Workplaces and professions
 
 Status: complete. This slice expands the existing town and routine model without adding a new milestone or changing Milestone 3B social formulas.

@@ -1,8 +1,46 @@
-# Checkpoint — Milestone 4C2 emergent romantic relationships
+# Checkpoint — Visual Pass V2 spectator / content ready
 
 Date: 2026-08-31
 
-Implementation base: `55759e18e59299499bef7508ec617493a2fb9419` (`feat: add directional romantic interest`).
+Implementation base: `403b18e081db4e09510d976b75aefe1d3464b5e6` (`feat: add emergent romantic relationships`).
+
+Scope status: Visual Pass V2 is complete as a frontend-only presentation layer over the unchanged Milestone 4C2 domain. It adds no action, score, decision, need, economy, mood, goal, affinity, attraction, dating, movement, persistence, or event-generation rule. Director/Event Scoring, recording, rolling buffer, Short Factory, publication integrations, LLM/dialogue/voice, and later social/economic systems remain explicitly out of scope.
+
+## Presentation architecture
+
+- `Spectator` is the default. Its selected-agent view is intentionally human: identity, visible mood band, current activity, profession, home and restrained comfort/cost context, goal, formal partner, money/material pressure, friends, and rivals. It never displays Utility score internals.
+- `Debug` retains the complete Visual V1 observability surface: needs, mood/recovery, goal/progress, resources, accounting, residential evaluation/change, employment, personality, every social relation and recent memory, dating stability/history, directional attraction, Utility candidates/modifiers/considerations, and position.
+- Both modes consume the same live `WorldSnapshot`; the React toggle performs no reconnect, restart, persistence write, or simulation call.
+- `spectator.ts` contains pure/testable presentation policy: mode toggling, simulated-time ambient interpolation, explicit important-event mapping, a deduplicated maximum-four-card queue, selected-agent resolution, finite indicator lifecycle, and one/multi-agent camera framing.
+- The ten current agent IDs map to a fixed authored appearance catalog. Hair, skin, shirt, trousers, outfit detail, accent, and accessory make every current resident distinct. A deterministic fallback exists only for unexpected future IDs. Mood changes only a small face mark and never changes identity.
+- Existing Phaser objects are retained and updated. Each agent can own at most one temporary social/romantic feedback object, which is replaced rather than stacked and destroys itself after 1.7–2.3 seconds. The DOM contains one canvas, one ambient overlay, at most one event card, and bounded feed rows.
+- The simulated clock exclusively drives smoothly interpolated dawn/day/dusk/night tint. The overlay is presentation-only and remains below labels, HUD, controls, and cards.
+- Camera primitives are `focusAgent`, `focusAgents`, `followAgent`, `focusLocation`, and `returnToOverview`. Important-event focus composes these primitives for 3.8 seconds. Drag, zoom, selection, follow, or overview cancels pending automatic return. Auto Focus can be disabled while cards continue normally.
+- Spectator uses an explicit allowlist for friendship/rivalry transitions, romantic interest/relationships, completed goals, home changes, missed expenses, and low reserve. It shows one non-blocking card and a short queue; retained history is marked seen on first load and is not replayed. Debug retains the complete event feed.
+
+## Validation
+
+- Baseline before edits: 168 backend tests, 6 frontend tests, Ruff, mypy strict, ESLint, TypeScript strict, and Vite build all passed.
+- Final frontend coverage is 12 tests. Added cases cover mode policy, event-card allowlist/queue/deduplication, camera framing, selected-agent identity, smooth simulated-time ambient derivation, finite indicator lifecycle, deterministic ten-character catalog, and proof that presentation helpers do not mutate their inputs.
+- Real-browser validation used a fresh isolated SQLite world and a temporary fixture derived from the real v0.9 snapshot. The normal persistent database was never opened by the fixture and no demonstration state was written to it.
+- Verified in the real browser: Spectator, Debug, immediate switching, canvas selection, visible selected state, follow start/stop, zoom, pan, overview, event auto-focus on/off, friendship, rivalry, formal romance, work, sleep, active conversation, day/dusk/night, concise/full feeds, 1440×810, 1366×768, and 390×844.
+- Cards were observed for `FRIENDSHIP_FORMED`, `RIVALRY_FORMED`, and `ROMANTIC_RELATIONSHIP_STARTED`. Auto-focus framed involved agents; disabling it kept the overview stable while the card/feed still updated.
+- A clean browser session reported zero console errors or warnings. Across a 12-second live sample, the canvas count stayed at one and DOM nodes changed only from 146 to 141 as finite cards expired; there was no accumulating visual object/DOM symptom.
+- HTTP returned snapshot v0.9 with ten agents. Real and fixture WebSockets delivered `world_update` v0.9, and the UI transitioned away from `Ao vivo` during a controlled stop then returned to `Ao vivo` after restart. The isolated real database returned `integrity_check=ok` and zero foreign-key violations.
+- The Vite production payload changed from 1,436.62 kB / 393.41 kB gzip JS and 22.12 kB / 5.31 kB gzip CSS to approximately 1,449.40 kB / 396.76 kB gzip JS and 28.42 kB / 6.58 kB gzip CSS. The small increase is bounded presentation code; the existing Phaser chunk-size warning remains non-blocking.
+- `git diff 403b18e -- backend` is empty. Therefore deterministic decisions, conversations, shifts, purchases, needs, economy, goals, bonds, attraction, and formal romance remain byte-for-byte on the 4C2 backend. The validated 30/100-day metrics below remain the causal baseline; no long simulation was repeated for a frontend-only diff.
+
+## Current limitations
+
+- Important-event relevance is a deliberately small explicit allowlist, not Event Scoring or a Director.
+- Cards contain deterministic template copy from structured metadata; there is no generated dialogue.
+- Automatic focus is a short two-agent/agent framing primitive. It does not choose scenes, predict stories, record footage, or preserve a rolling buffer.
+- Agents use lightweight code-native figures rather than frame-rich sprite sheets. Recognition comes from the fixed catalog, action pose, accessory/outfit detail, name-on-focus/zoom, and selection mark.
+- The existing large Phaser bundle warning remains. No new dependency, particle system, generated texture loop, or per-frame DOM update was added.
+
+## Behavioral baseline — Milestone 4C2
+
+The 4C2 implementation base was `55759e18e59299499bef7508ec617493a2fb9419` (`feat: add directional romantic interest`).
 
 Scope status: Milestone 4C2 is complete. It adds sparse, exclusive, symmetric, persistent `DATING` relationships and history-driven breakup over the unchanged 4C1 directional-attraction model. It does not add marriage, sexual behavior, children, jealousy, infidelity, simultaneous relationships, polyamory, a dating market, romance actions/goals, gossip, class, advanced economy, LLMs, or later milestones.
 
@@ -83,4 +121,4 @@ Seed 2026 likewise matched the documented 4C1 baseline exactly through 100 days 
 - Stability updates only when the pair completes a conversation. Prolonged disconnection is therefore evaluated on renewed contact rather than by a background per-tick breakup sweep.
 - The system has no dating phase/action, romantic goal, orientation model, cohabitation, marriage, sex, children, jealousy, infidelity, multiple partners, dating market, gifts, obligations, or dialogue. It is a deliberately small formal layer over ordinary `SOCIALIZE`.
 
-Resume from the dedicated Milestone 4C2 commit recorded by `git log -1`. Confirm a clean Git tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any later milestone. Do not advance beyond 4C2 without an explicitly scoped milestone.
+Resume from the dedicated Visual Pass V2 commit recorded by `git log -1`. Confirm a clean Git tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any later milestone. Preserve both presentation modes and the frontend-only authority boundary. Do not begin Director/Event Scoring or any later feature without an explicitly scoped milestone.

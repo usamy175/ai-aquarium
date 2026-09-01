@@ -9,6 +9,7 @@ import type {
 
 export type HairStyle = 'crop' | 'wave' | 'tuft' | 'bun';
 export type Accessory = 'none' | 'glasses' | 'headband' | 'cap' | 'scarf';
+export type OutfitStyle = 'plain' | 'stripe' | 'vest' | 'apron' | 'sash';
 export type AgentVisualState =
   | 'IDLE'
   | 'WALK'
@@ -27,6 +28,7 @@ export interface AgentAppearance {
   accent: string;
   hairStyle: HairStyle;
   accessory: Accessory;
+  outfitStyle: OutfitStyle;
 }
 
 export interface VisualStateInput {
@@ -49,13 +51,18 @@ export type LocationVisualStyle =
   | 'office'
   | 'workshop';
 
-const skinTones = ['#f6d0ad', '#e8b98d', '#ca8f68', '#9b6249', '#734634'] as const;
-const hairColors = ['#2f211d', '#51352a', '#7a4d32', '#b36f3d', '#d1a45d', '#263447'] as const;
-const shirtColors = ['#e46166', '#e99b45', '#4e9fa8', '#557fc2', '#8165b6', '#4f9a68', '#ca638f'] as const;
-const trouserColors = ['#263b53', '#334f4a', '#4d405b', '#5a463d', '#3e4b68'] as const;
-const accentColors = ['#f6cf63', '#75d7c0', '#f38a7f', '#91b8ed', '#d9a3e8'] as const;
-const hairStyles: readonly HairStyle[] = ['crop', 'wave', 'tuft', 'bun'];
-const accessories: readonly Accessory[] = ['none', 'glasses', 'headband', 'cap', 'scarf'];
+const AGENT_APPEARANCE_CATALOG: readonly AgentAppearance[] = [
+  { skin: '#e8b98d', hair: '#2f211d', shirt: '#e46166', trousers: '#263b53', accent: '#f6cf63', hairStyle: 'wave', accessory: 'headband', outfitStyle: 'stripe' },
+  { skin: '#ca8f68', hair: '#51352a', shirt: '#4e9fa8', trousers: '#334f4a', accent: '#f38a7f', hairStyle: 'crop', accessory: 'glasses', outfitStyle: 'vest' },
+  { skin: '#f6d0ad', hair: '#b36f3d', shirt: '#557fc2', trousers: '#3e4b68', accent: '#75d7c0', hairStyle: 'tuft', accessory: 'scarf', outfitStyle: 'sash' },
+  { skin: '#9b6249', hair: '#263447', shirt: '#e99b45', trousers: '#5a463d', accent: '#91b8ed', hairStyle: 'bun', accessory: 'none', outfitStyle: 'apron' },
+  { skin: '#734634', hair: '#2f211d', shirt: '#8165b6', trousers: '#263b53', accent: '#f6cf63', hairStyle: 'crop', accessory: 'cap', outfitStyle: 'stripe' },
+  { skin: '#e8b98d', hair: '#d1a45d', shirt: '#4f9a68', trousers: '#4d405b', accent: '#d9a3e8', hairStyle: 'bun', accessory: 'glasses', outfitStyle: 'plain' },
+  { skin: '#ca8f68', hair: '#7a4d32', shirt: '#ca638f', trousers: '#334f4a', accent: '#75d7c0', hairStyle: 'wave', accessory: 'scarf', outfitStyle: 'vest' },
+  { skin: '#f6d0ad', hair: '#263447', shirt: '#e99b45', trousers: '#3e4b68', accent: '#f38a7f', hairStyle: 'tuft', accessory: 'cap', outfitStyle: 'apron' },
+  { skin: '#9b6249', hair: '#51352a', shirt: '#557fc2', trousers: '#5a463d', accent: '#f6cf63', hairStyle: 'crop', accessory: 'headband', outfitStyle: 'sash' },
+  { skin: '#734634', hair: '#d1a45d', shirt: '#4e9fa8', trousers: '#4d405b', accent: '#91b8ed', hairStyle: 'bun', accessory: 'none', outfitStyle: 'stripe' },
+] as const;
 
 export function stableVisualHash(value: string): number {
   let hash = 0x811c9dc5;
@@ -66,21 +73,13 @@ export function stableVisualHash(value: string): number {
   return hash >>> 0;
 }
 
-function pick<T>(values: readonly T[], hash: number, shift: number): T {
-  return values[(hash >>> shift) % values.length] as T;
-}
-
 export function appearanceForAgent(seed: number, agentId: string): AgentAppearance {
-  const hash = stableVisualHash(`${seed}:${agentId}:visual-v1`);
-  return {
-    skin: pick(skinTones, hash, 0),
-    hair: pick(hairColors, hash, 3),
-    shirt: pick(shirtColors, hash, 6),
-    trousers: pick(trouserColors, hash, 10),
-    accent: pick(accentColors, hash, 14),
-    hairStyle: pick(hairStyles, hash, 18),
-    accessory: pick(accessories, hash, 21),
-  };
+  const catalogMatch = /^agent-(\d{2})$/.exec(agentId);
+  const catalogNumber = catalogMatch ? Number(catalogMatch[1]) : 0;
+  const index = catalogNumber >= 1 && catalogNumber <= AGENT_APPEARANCE_CATALOG.length
+    ? catalogNumber - 1
+    : stableVisualHash(`${seed}:${agentId}:visual-v2`) % AGENT_APPEARANCE_CATALOG.length;
+  return { ...AGENT_APPEARANCE_CATALOG[index] as AgentAppearance };
 }
 
 export function visualStateForAgent(agent: VisualStateInput): AgentVisualState {

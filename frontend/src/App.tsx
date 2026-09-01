@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { AquariumCanvas } from './aquarium/AquariumCanvas';
 import {
@@ -10,6 +10,16 @@ import {
   moodTendency,
   type EventCategory,
 } from './aquarium/visuals';
+import {
+  ambientPresentation,
+  importantEventCard,
+  isSpectatorEvent,
+  mergeEventCardQueue,
+  moodPresentation,
+  selectedAgentFrom,
+  type ImportantEventCard,
+  type InterfaceMode,
+} from './aquarium/spectator';
 import type {
   AgentState,
   ConnectionStatus,
@@ -392,7 +402,7 @@ function ResidentAvatar({ agent, seed }: { agent: AgentState; seed: number }) {
   } as CSSProperties;
   return (
     <span
-      className={`resident-avatar hair-${appearance.hairStyle} accessory-${appearance.accessory}`}
+      className={`resident-avatar hair-${appearance.hairStyle} accessory-${appearance.accessory} outfit-${appearance.outfitStyle}`}
       style={style}
       aria-label={`Avatar visual persistente de ${agent.name}`}
     >
@@ -404,11 +414,74 @@ function ResidentAvatar({ agent, seed }: { agent: AgentState; seed: number }) {
   );
 }
 
+function SpectatorResidentPanel({
+  agent,
+  seed,
+  homeName,
+  friendNames,
+  rivalNames,
+  partnerName,
+}: {
+  agent: AgentState;
+  seed: number;
+  homeName: string;
+  friendNames: string[];
+  rivalNames: string[];
+  partnerName: string | null;
+}) {
+  const mood = moodPresentation(agent.mood);
+  const goal = agent.personal_goal ? goalLabel(agent.personal_goal.type) : 'Escolhendo um novo objetivo';
+  const pressure = agent.hunger >= 80
+    ? 'Está precisando comer'
+    : agent.energy <= 25
+      ? 'Está muito cansado'
+      : agent.financial_reserve_low
+        ? 'Está cuidando de uma reserva baixa'
+        : null;
+  return (
+    <div className="spectator-resident" data-testid="spectator-resident">
+      <div className="resident-identity spectator-identity">
+        <ResidentAvatar agent={agent} seed={seed} />
+        <div>
+          <h3>{agent.name}</h3>
+          <p>{mood.icon} {mood.label}</p>
+        </div>
+      </div>
+      <div className="spectator-now">
+        <span>{INDICATOR_FOR_ACTION[agent.current_action]}</span>
+        <div><small>Agora</small><strong>{actionLabels[agent.current_action]}</strong></div>
+      </div>
+      <div className="spectator-facts" aria-label="Resumo humano do morador">
+        <p><span>☕</span><strong>{agent.profession}</strong></p>
+        <p><span>🏠</span><strong>{homeName}</strong><small>Conforto {agent.housing_comfort.toFixed(0)}/100</small></p>
+        <p><span>🎯</span><strong>{goal}</strong></p>
+        <p><span>❤️</span><strong>{partnerName ? `${partnerName} — namorando` : 'Sem relacionamento'}</strong></p>
+        <p><span>💰</span><strong>{formatMoney(agent.money_cents)}</strong><small>Moradia {formatMoney(agent.housing_cost_cents)}/{agent.recurring_expense_period_days} dias</small></p>
+      </div>
+      {pressure && <div className="spectator-pressure">⚠ {pressure}</div>}
+      <div className="spectator-social">
+        <div><span>🤝 Amigos</span><strong>{friendNames.length > 0 ? friendNames.join(', ') : 'Ainda nenhum'}</strong></div>
+        <div><span>⚔ Rivais</span><strong>{rivalNames.length > 0 ? rivalNames.join(', ') : 'Nenhum'}</strong></div>
+      </div>
+      <p className="spectator-depth-hint">Use o modo Debug para ver Utility AI, scores e histórico completo.</p>
+    </div>
+  );
+}
+
+const INDICATOR_FOR_ACTION = {
+  WANDER: '🚶', WORK: '💼', BUY_FOOD: '🛒', EAT: '🍴', REST: '☕', SLEEP: 'Zz', SOCIALIZE: '💬',
+} as const;
+
 export default function App() {
   const { snapshot, status } = useWorldSocket();
+  const [mode, setMode] = useState<InterfaceMode>('spectator');
+  const [autoFocusImportantEvents, setAutoFocusImportantEvents] = useState(true);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [eventCardQueue, setEventCardQueue] = useState<ImportantEventCard[]>([]);
+  const seenEventIds = useRef(new Set<string>());
+  const eventsInitialized = useRef(false);
   const selectedAgent = useMemo(
-    () => snapshot?.agents.find((agent) => agent.id === selectedAgentId) ?? null,
+    () => selectedAgentFrom(snapshot?.agents ?? [], selectedAgentId),
     [selectedAgentId, snapshot],
   );
   const selectedDestination = useMemo(
@@ -452,6 +525,11 @@ export default function App() {
     ) ?? null,
     [selectedAgent?.social_interaction_id, snapshot?.active_social_interactions],
   );
+  const activeDatingCount = useMemo(() => (
+    snapshot?.romantic_relationships.filter((relationship) => relationship.state === 'DATING').length ?? 0
+  ), [snapshot?.romantic_relationships]);
+  const ambient = ambientPresentation(snapshot?.time ?? { day: 1, hour: 12, minute: 0 });
+  const activeEventCard = eventCardQueue[0] ?? null;
 
   const agentName = (agentId: string) => (
     snapshot?.agents.find((agent) => agent.id === agentId)?.name ?? agentId
@@ -466,10 +544,58 @@ export default function App() {
     if (!selectedAgentId && snapshot?.agents[0]) setSelectedAgentId(snapshot.agents[0].id);
   }, [selectedAgentId, snapshot]);
 
+  useEffect(() => {
+    if (!snapshot) return;
+    if (!eventsInitialized.current) {
+      for (const event of snapshot.events) seenEventIds.current.add(event.id);
+      eventsInitialized.current = true;
+      return;
+    }
+    const newEvents = snapshot.events
+      .filter((event) => !seenEventIds.current.has(event.id))
+      .sort((left, right) => left.sequence - right.sequence);
+    for (const event of newEvents) seenEventIds.current.add(event.id);
+    const newCards = newEvents
+      .map(importantEventCard)
+      .filter((card): card is ImportantEventCard => card !== null);
+    if (newCards.length > 0) {
+      setEventCardQueue((current) => mergeEventCardQueue(current, newCards));
+    }
+    if (seenEventIds.current.size > 1_000) {
+      seenEventIds.current = new Set(snapshot.events.map((event) => event.id));
+    }
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (!activeEventCard) return;
+    const timer = window.setTimeout(() => {
+      setEventCardQueue((current) => current.filter((card) => card.id !== activeEventCard.id));
+    }, 4_600);
+    return () => window.clearTimeout(timer);
+  }, [activeEventCard]);
+
   const selectAgent = (agent: AgentState) => setSelectedAgentId(agent.id);
 
+  const friendNames = selectedRelationships
+    .filter((relationship) => relationship.state === 'FRIEND')
+    .map((relationship) => agentName(
+      relationship.agent_a === selectedAgentId ? relationship.agent_b : relationship.agent_a,
+    ));
+  const rivalNames = selectedRelationships
+    .filter((relationship) => relationship.state === 'RIVAL')
+    .map((relationship) => agentName(
+      relationship.agent_a === selectedAgentId ? relationship.agent_b : relationship.agent_a,
+    ));
+  const activeDating = selectedRomanticRelationships.find((relationship) => relationship.state === 'DATING');
+  const datingPartnerName = activeDating && selectedAgent
+    ? agentName(activeDating.agent_a === selectedAgent.id ? activeDating.agent_b : activeDating.agent_a)
+    : null;
+  const visibleEvents = mode === 'debug'
+    ? snapshot?.events.slice(0, 10) ?? []
+    : snapshot?.events.filter(isSpectatorEvent).slice(0, 6) ?? [];
+
   return (
-    <main className="app-shell">
+    <main className={`app-shell mode-${mode}`} data-interface-mode={mode}>
       <header className="topbar">
         <div className="brand-block">
           <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
@@ -480,15 +606,31 @@ export default function App() {
           <strong>{snapshot ? formatTime(snapshot.time) : '--:--'}</strong>
           <span className="speed-label">5 min / segundo</span>
         </div>
-        <div className={`connection-pill ${status}`}>
-          <span className="connection-dot" />{statusLabels[status]}
+        <div className="header-actions">
+          <div className="mode-switch" role="group" aria-label="Modo da interface">
+            <button
+              type="button"
+              className={mode === 'spectator' ? 'active' : ''}
+              aria-pressed={mode === 'spectator'}
+              onClick={() => setMode('spectator')}
+            >Assistir</button>
+            <button
+              type="button"
+              className={mode === 'debug' ? 'active' : ''}
+              aria-pressed={mode === 'debug'}
+              onClick={() => setMode('debug')}
+            >Debug</button>
+          </div>
+          <div className={`connection-pill ${status}`}>
+            <span className="connection-dot" />{statusLabels[status]}
+          </div>
         </div>
       </header>
 
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · mobilidade 4B · romance 4C2 · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Uma pequena cidade, dez histórias em movimento</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -497,6 +639,9 @@ export default function App() {
                 snapshot={snapshot}
                 selectedAgentId={selectedAgentId}
                 onSelectAgent={selectAgent}
+                mode={mode}
+                importantFocus={activeEventCard}
+                autoFocusImportantEvents={autoFocusImportantEvents}
               />
             ) : (
               <div className="world-loading">
@@ -504,6 +649,33 @@ export default function App() {
                 <span>Inicie o backend em 127.0.0.1:8000</span>
               </div>
             )}
+            {snapshot && (
+              <div className="world-hud" aria-label="Resumo da cidade">
+                <strong>Dia {snapshot.time.day} · {formatTime(snapshot.time)}</strong>
+                <span>{snapshot.agents.length} habitantes</span>
+                <span>{activeDatingCount} {activeDatingCount === 1 ? 'relacionamento' : 'relacionamentos'}</span>
+                <em>{ambient.label}</em>
+              </div>
+            )}
+            <div
+              className={`daylight-overlay phase-${ambient.phase}`}
+              style={{ backgroundColor: ambient.color, opacity: ambient.opacity }}
+              aria-hidden="true"
+            />
+            {activeEventCard && (
+              <div className={`important-event-card tone-${activeEventCard.tone}`} role="status" aria-live="polite">
+                <span aria-hidden="true">{activeEventCard.icon}</span>
+                <p><small>Aconteceu agora</small><strong>{activeEventCard.title}</strong></p>
+              </div>
+            )}
+            <label className="autofocus-toggle">
+              <input
+                type="checkbox"
+                checked={autoFocusImportantEvents}
+                onChange={(event) => setAutoFocusImportantEvents(event.target.checked)}
+              />
+              <span>Focar eventos importantes</span>
+            </label>
             <div className="map-legend">
               <span><i className="legend-home" /> Casas</span>
               <span><i className="legend-service" /> Trabalho & comércio</span>
@@ -515,9 +687,20 @@ export default function App() {
         <aside className="sidebar">
           <section className="resident-card">
             <div className="section-title">
-              <div><p className="eyebrow">Em foco</p><h2>Morador</h2></div><span className="mini-badge">Visual V1</span>
+              <div><p className="eyebrow">Em foco</p><h2>{mode === 'spectator' ? 'Quem estamos vendo' : 'Painel técnico'}</h2></div>
+              <span className="mini-badge">{mode === 'spectator' ? 'Spectator' : 'Debug'}</span>
             </div>
             {selectedAgent ? (
+              mode === 'spectator' ? (
+                <SpectatorResidentPanel
+                  agent={selectedAgent}
+                  seed={snapshot?.seed ?? 0}
+                  homeName={selectedHome?.name ?? selectedAgent.home_id}
+                  friendNames={friendNames}
+                  rivalNames={rivalNames}
+                  partnerName={datingPartnerName}
+                />
+              ) : (
               <div className="resident-details">
                 <div className="resident-identity">
                   <ResidentAvatar agent={selectedAgent} seed={snapshot?.seed ?? 0} />
@@ -843,16 +1026,20 @@ export default function App() {
                   <span>posição y <strong>{Math.round(selectedAgent.y)}</strong></span>
                 </div>
               </div>
+              )
             ) : <p className="empty-copy">Clique em um morador no mapa.</p>}
           </section>
 
           <section className="event-card">
             <div className="section-title">
-              <div><p className="eyebrow">Registro vivo</p><h2>Acontecimentos</h2></div>
+              <div>
+                <p className="eyebrow">{mode === 'spectator' ? 'O que importa agora' : 'Registro vivo completo'}</p>
+                <h2>Acontecimentos</h2>
+              </div>
               <span className="pulse-icon" aria-hidden="true" />
             </div>
             <div className="event-feed">
-              {snapshot?.events.slice(0, 10).map((event) => {
+              {visibleEvents.map((event) => {
                 const category = eventCategory(event.type);
                 return (
                   <article
@@ -866,7 +1053,14 @@ export default function App() {
                     </div>
                   </article>
                 );
-              }) ?? <p className="empty-copy">Os primeiros eventos aparecerão aqui.</p>}
+              })}
+              {visibleEvents.length === 0 && (
+                <p className="empty-copy">
+                  {mode === 'spectator'
+                    ? 'A cidade está seguindo sua rotina. Eventos marcantes aparecerão aqui.'
+                    : 'Os primeiros eventos aparecerão aqui.'}
+                </p>
+              )}
             </div>
           </section>
         </aside>
