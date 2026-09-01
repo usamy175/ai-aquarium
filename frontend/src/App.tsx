@@ -14,12 +14,22 @@ import {
   ambientPresentation,
   importantEventCard,
   isSpectatorEvent,
-  mergeEventCardQueue,
   moodPresentation,
   selectedAgentFrom,
-  type ImportantEventCard,
   type InterfaceMode,
 } from './aquarium/spectator';
+import {
+  advanceDirector,
+  applyManualDirectorOverride,
+  averageDirectorDurationMs,
+  createDirectorState,
+  directorReasonLabel,
+  ingestDirectorEvents,
+  nextDirectorWakeAt,
+  setDirectorEnabled,
+  type DirectorState,
+  type ManualOverrideReason,
+} from './aquarium/director';
 import type {
   AgentState,
   ConnectionStatus,
@@ -194,6 +204,10 @@ function worldTotalMinutes(time: WorldTime): number {
 
 function describeEvent(event: WorldEvent): string {
   const agentName = String(event.metadata.agent_name ?? 'Um morador');
+  const rawGoalType = event.metadata.goal_type;
+  const goalDescription = typeof rawGoalType === 'string'
+    ? (goalLabel(rawGoalType as PersonalGoalType) ?? 'um objetivo pessoal').toLocaleLowerCase('pt-BR')
+    : 'um objetivo pessoal';
   switch (event.type) {
     case 'WORLD_STARTED': return 'A cidade despertou pela primeira vez';
     case 'WORLD_RESUMED': return 'A cidade retomou seu ritmo';
@@ -281,11 +295,11 @@ function describeEvent(event: WorldEvent): string {
     case 'ROMANTIC_RELATIONSHIP_ENDED':
       return `${String(event.metadata.agent_a_name)} e ${String(event.metadata.agent_b_name)} terminaram o relacionamento`;
     case 'GOAL_STARTED':
-      return `${agentName} decidiu ${goalLabel(String(event.metadata.goal_type) as PersonalGoalType).toLocaleLowerCase('pt-BR')}`;
+      return `${agentName} decidiu ${goalDescription}`;
     case 'GOAL_COMPLETED':
-      return `${agentName} atingiu seu objetivo de ${goalLabel(String(event.metadata.goal_type) as PersonalGoalType).toLocaleLowerCase('pt-BR')}`;
+      return `${agentName} atingiu seu objetivo de ${goalDescription}`;
     case 'GOAL_ABANDONED':
-      return `${agentName} encerrou seu objetivo de ${goalLabel(String(event.metadata.goal_type) as PersonalGoalType).toLocaleLowerCase('pt-BR')}`;
+      return `${agentName} encerrou seu objetivo de ${goalDescription}`;
     case 'MOOD_CHANGED': {
       const improved = Number(event.metadata.applied_delta ?? 0) > 0;
       const causes: Record<string, string> = {
@@ -475,10 +489,9 @@ const INDICATOR_FOR_ACTION = {
 export default function App() {
   const { snapshot, status } = useWorldSocket();
   const [mode, setMode] = useState<InterfaceMode>('spectator');
-  const [autoFocusImportantEvents, setAutoFocusImportantEvents] = useState(true);
+  const [director, setDirector] = useState<DirectorState>(() => createDirectorState(true));
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
-  const [eventCardQueue, setEventCardQueue] = useState<ImportantEventCard[]>([]);
-  const seenEventIds = useRef(new Set<string>());
+  const seenScoredEventIds = useRef(new Set<string>());
   const eventsInitialized = useRef(false);
   const selectedAgent = useMemo(
     () => selectedAgentFrom(snapshot?.agents ?? [], selectedAgentId),
@@ -529,7 +542,11 @@ export default function App() {
     snapshot?.romantic_relationships.filter((relationship) => relationship.state === 'DATING').length ?? 0
   ), [snapshot?.romantic_relationships]);
   const ambient = ambientPresentation(snapshot?.time ?? { day: 1, hour: 12, minute: 0 });
-  const activeEventCard = eventCardQueue[0] ?? null;
+  const activeMoment = director.current;
+  const activeSourceEvent = activeMoment
+    ? snapshot?.events.find((event) => event.id === activeMoment.eventId) ?? null
+    : null;
+  const activeEventCard = activeSourceEvent ? importantEventCard(activeSourceEvent, true) : null;
 
   const agentName = (agentId: string) => (
     snapshot?.agents.find((agent) => agent.id === agentId)?.name ?? agentId
@@ -547,34 +564,45 @@ export default function App() {
   useEffect(() => {
     if (!snapshot) return;
     if (!eventsInitialized.current) {
-      for (const event of snapshot.events) seenEventIds.current.add(event.id);
+      for (const scored of snapshot.scored_events) seenScoredEventIds.current.add(scored.event_id);
       eventsInitialized.current = true;
       return;
     }
-    const newEvents = snapshot.events
-      .filter((event) => !seenEventIds.current.has(event.id))
-      .sort((left, right) => left.sequence - right.sequence);
-    for (const event of newEvents) seenEventIds.current.add(event.id);
-    const newCards = newEvents
-      .map(importantEventCard)
-      .filter((card): card is ImportantEventCard => card !== null);
-    if (newCards.length > 0) {
-      setEventCardQueue((current) => mergeEventCardQueue(current, newCards));
+    const sourceEvents = new Map(snapshot.events.map((event) => [event.id, event]));
+    const threads = new Map(snapshot.story_threads.map((thread) => [thread.id, thread]));
+    const newScores = snapshot.scored_events
+      .filter((scored) => !seenScoredEventIds.current.has(scored.event_id))
+      .sort((left, right) => left.event_sequence - right.event_sequence);
+    for (const scored of newScores) seenScoredEventIds.current.add(scored.event_id);
+    if (newScores.length > 0) {
+      const inputs = newScores.map((scoredEvent) => ({
+        scoredEvent,
+        sourceEvent: sourceEvents.get(scoredEvent.event_id) ?? null,
+        storyThread: scoredEvent.story_thread_id
+          ? threads.get(scoredEvent.story_thread_id) ?? null
+          : null,
+      }));
+      setDirector((current) => ingestDirectorEvents(current, inputs, Date.now()));
     }
-    if (seenEventIds.current.size > 1_000) {
-      seenEventIds.current = new Set(snapshot.events.map((event) => event.id));
+    if (seenScoredEventIds.current.size > 1_000) {
+      seenScoredEventIds.current = new Set(snapshot.scored_events.map((scored) => scored.event_id));
     }
   }, [snapshot]);
 
   useEffect(() => {
-    if (!activeEventCard) return;
+    const nowMs = Date.now();
+    const wakeAt = nextDirectorWakeAt(director, nowMs);
+    if (wakeAt === null) return;
     const timer = window.setTimeout(() => {
-      setEventCardQueue((current) => current.filter((card) => card.id !== activeEventCard.id));
-    }, 4_600);
+      setDirector((current) => advanceDirector(current, Date.now()));
+    }, Math.max(0, wakeAt - nowMs));
     return () => window.clearTimeout(timer);
-  }, [activeEventCard]);
+  }, [director]);
 
   const selectAgent = (agent: AgentState) => setSelectedAgentId(agent.id);
+  const handleManualCameraInput = (reason: ManualOverrideReason) => {
+    setDirector((current) => applyManualDirectorOverride(current, Date.now(), reason));
+  };
 
   const friendNames = selectedRelationships
     .filter((relationship) => relationship.state === 'FRIEND')
@@ -640,8 +668,10 @@ export default function App() {
                 selectedAgentId={selectedAgentId}
                 onSelectAgent={selectAgent}
                 mode={mode}
-                importantFocus={activeEventCard}
-                autoFocusImportantEvents={autoFocusImportantEvents}
+                directedMoment={activeMoment}
+                directorEnabled={director.enabled}
+                overviewReturnCount={director.overviewReturnCount}
+                onManualCameraInput={handleManualCameraInput}
               />
             ) : (
               <div className="world-loading">
@@ -663,18 +693,25 @@ export default function App() {
               aria-hidden="true"
             />
             {activeEventCard && (
-              <div className={`important-event-card tone-${activeEventCard.tone}`} role="status" aria-live="polite">
+              <div
+                className={`important-event-card tone-${activeEventCard.tone} level-${activeMoment?.presentationLevel.toLowerCase()}`}
+                role="status"
+                aria-live="polite"
+              >
                 <span aria-hidden="true">{activeEventCard.icon}</span>
-                <p><small>Aconteceu agora</small><strong>{activeEventCard.title}</strong></p>
+                <p>
+                  <small>{activeMoment?.presentationLevel === 'HIGHLIGHT' ? 'Destaque do Director' : 'Aconteceu agora'}</small>
+                  <strong>{activeEventCard.title}</strong>
+                </p>
               </div>
             )}
             <label className="autofocus-toggle">
               <input
                 type="checkbox"
-                checked={autoFocusImportantEvents}
-                onChange={(event) => setAutoFocusImportantEvents(event.target.checked)}
+                checked={director.enabled}
+                onChange={(event) => setDirector((current) => setDirectorEnabled(current, event.target.checked))}
               />
-              <span>Focar eventos importantes</span>
+              <span>Director: {director.enabled ? 'ligado' : 'desligado'}</span>
             </label>
             <div className="map-legend">
               <span><i className="legend-home" /> Casas</span>
@@ -1029,6 +1066,49 @@ export default function App() {
               )
             ) : <p className="empty-copy">Clique em um morador no mapa.</p>}
           </section>
+
+          {mode === 'debug' && (
+            <section className="director-debug-card" aria-label="Diagnóstico do Director">
+              <div className="section-title">
+                <div><p className="eyebrow">Apresentação automática</p><h2>Director</h2></div>
+                <span className={`mini-badge director-${director.enabled ? 'on' : 'off'}`}>
+                  {director.enabled ? 'ON' : 'OFF'}
+                </span>
+              </div>
+              <div className="director-current">
+                <span>Momento atual</span>
+                {director.current ? (
+                  <>
+                    <strong>{director.current.eventType}</strong>
+                    <small>
+                      score {director.current.score.toFixed(2)} · {director.current.presentationLevel}
+                    </small>
+                    <small>thread {director.current.storyThreadId ?? '—'}</small>
+                    <small>{director.current.decisionReasons.map(directorReasonLabel).join(' · ')}</small>
+                  </>
+                ) : <strong>Rotina em visão livre</strong>}
+              </div>
+              <div className="director-metrics">
+                <span>Fila <strong>{director.queue.length}/4</strong></span>
+                <span>Recebidos <strong>{director.metrics.received}</strong></span>
+                <span>Ignorados <strong>{director.metrics.ignored}</strong></span>
+                <span>Card/Foco/Destaque <strong>{director.metrics.cards}/{director.metrics.focuses}/{director.metrics.highlights}</strong></span>
+                <span>Preempções <strong>{director.metrics.preemptions}</strong></span>
+                <span>Extensões <strong>{director.metrics.sameThreadExtensions}</strong></span>
+                <span>Duração média <strong>{(averageDirectorDurationMs(director.metrics) / 1_000).toFixed(1)}s</strong></span>
+              </div>
+              {director.manualOverrideUntilMs > 0 && (
+                <p className="director-override">Controle manual ativo · {director.lastManualOverrideReason}</p>
+              )}
+              <div className="director-history">
+                {director.history.slice(0, 5).map((moment) => (
+                  <span key={moment.eventId}>
+                    <b>{moment.presentationLevel}</b> {moment.eventType} · {moment.score.toFixed(1)}
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="event-card">
             <div className="section-title">

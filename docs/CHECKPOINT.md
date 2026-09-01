@@ -1,4 +1,53 @@
-# Checkpoint — Milestone 5A1 Event Scoring Core + Story Threads
+# Checkpoint — Milestone 5A2 Director Visual V1
+
+Date: 2026-09-01
+
+Implementation base: `823cf170d90ca9eae499391bbd3ecd2bedc11bcf` (`feat: add event scoring core`).
+
+Scope status: Milestone 5A2 is complete as a frontend-only presentation layer. It consumes the immutable score/thread output of 5A1 and may only ignore, show the existing card, compose the existing camera focus, or add a restrained highlight treatment. Backend production source/tests, score formula/calibration, Utility AI, decisions, actions, movement, needs, work, economy, goals, relationships, romance, mood, clock, persistence, and event generation remain unchanged. Capture, recording, rolling buffers, automatic screenshots, generated narrative, LLMs, publication, and platform integrations remain out of scope.
+
+## Presentation architecture
+
+- `frontend/src/aquarium/director.ts` is a pure reducer invoked on new scored events and scheduled expirations, never per Phaser frame. React matches each `ScoredEvent` to its source `WorldEvent` and optional backend `StoryThread`; there is no frontend score formula or duplicate thread state.
+- `DirectedMoment` contains event ID/type/sequence, unchanged score and category, participants, source location, backend thread ID, simulated timestamp, `IGNORE`/`CARD`/`FOCUS`/`HIGHLIGHT`, suggested focus/duration, attention priority, reason codes, and its relation to the current moment. It is local, bounded, non-authoritative, and never persisted or emitted.
+- Thresholds are 45/65/80. Card/focus/highlight durations are 5/7/9 seconds with 2.5/3.5/4.5 seconds of protected minimum exposure. A 20-point score margin plus a strictly higher level is required for preemption. The inter-moment cooldown is 2.5 seconds.
+- The queue is deduplicated and capped at four. Backend active-thread event count adds at most four points of queue priority without modifying score. Capacity drops are explicit session metrics. Decision history is capped at 30 and retains at most eight ignore samples so routine volume cannot erase every useful decision.
+- Same-thread input updates the card/focus in place and extends by two seconds at most twice, with a 15-second total bound. A category shown in the prior twelve simulated hours is lowered one presentation level and loses queue priority unless it continues the current thread; this is recency-based diversity, not a quota.
+- A visual target comes only from authoritative participants/location. One participant focuses that agent, two frame both, and location is used only when no participant exists. No target degrades to card. `CARD` is always camera-neutral; only focus/highlight call the existing eased Phaser primitive.
+- Natural completion increments one overview-return signal. Manual pan, zoom, selection, follow, overview, or location focus immediately clears current/queue, cancels automatic return, and establishes a 12-second local cooldown. Director OFF likewise clears automatic attention, observes later scores for Debug, and never replays them when re-enabled.
+- Visual Pass V2 still owns the single card renderer and camera primitives. The highlight is only a restrained CSS treatment. Debug adds a compact Director section for ON/OFF, current event/score/level/thread/reasons, queue, override, metrics, and recent bounded decisions.
+
+## Deterministic replay and attention evidence
+
+- Twelve focused Director tests cover: score 10 ignored; intermediate card; high camera/highlight; 80 preempting 45 only after protection; 55 not preempting 52; smooth same-thread extension; immediate manual yield; OFF producing zero automatic output; missing target degrading to card; queue bounds/diversity; full known-sequence equality; and non-mutation.
+- The known sequence includes routine movement, goal completion/abandonment, economic pressure, unilateral/mutual interest, formal relationship, and competing events. Replaying it twice yields deeply equal Director state and metrics.
+- The real seed-2026 30-day replay received 11,213 scores, ignored 11,178, and presented 35 scored events through 34 started moments: 21 cards, 12 focuses, two highlights, one same-thread extension, zero natural preemptions, and zero attention-budget drops. Average planned moment duration was 5.941 seconds and frequency was 1.167 presented events per simulated day.
+- Presented categories were 24 personal-goal, six economy, two survival, two housing, and one romance. Goal events remained the dominant source, but recency diversity yielded 13 goal cards, ten goal focuses, and only one goal highlight; housing produced the other highlight. The Director therefore did not become a repeated goal-highlight machine, and no 5A1 score was recalibrated.
+- Director OFF consumed the same 11,213 inputs with zero cards, focuses, highlights, current moment, or queue. The 30-day behavioral snapshot still matched 5A1/4C2 exactly: 219 conversations, 252 salaries/shifts, 84 purchases, two home changes, hunger maximum 88.72, energy minimum 41.50, and minimum money 1,400 cents.
+
+## Real application validation and corrections
+
+- Final gates: 182 backend tests and 24 frontend tests pass; Ruff passes source/tests/scripts; mypy strict passes all 24 backend source modules; ESLint and TypeScript strict pass; Vite production build passes. The only warnings are the inherited Starlette/httpx deprecation and Phaser chunk-size notice.
+- The real isolated v0.10 backend returned health OK, ten agents, 128 bounded scores, and 15 active thread summaries at inspection. The browser received live WebSocket snapshots and the clock advanced; the controlled WebSocket fixture also disconnected/reconnected and returned to `Ao vivo`.
+- Isolated SQLite returned `integrity_check=ok`, zero foreign-key violations, and one `event_scoring_state` row. The normal project database was not used by the validation.
+- Browser validation covered Director ON/OFF with no retained replay, camera-neutral card, two-agent focus, highlight, 46→86 preemption, same-romance-thread extension, natural overview return, manual zoom/follow/pan/selection, Debug evidence, day and night tint, and 1440×810, 1366×768, and 390×844. All sizes retained one canvas and no horizontal overflow; the mobile card stayed inside the 375-pixel client width.
+- A fresh 27-second controlled session ended with one canvas, one active card, 151 DOM nodes, and zero console warnings/errors. Twenty seconds and a reconnect later it still had one canvas, zero card, 146 DOM nodes, `Ao vivo`, and no console messages; no timer/listener/DOM accumulation appeared.
+- Visual inspection found and fixed two real issues: `CARD` still carried an agent focus and moved the camera, so cards now always suggest `NONE` and Canvas defensively gates camera calls to focus/highlight; malformed/additive goal metadata could make Debug call a method on an undefined label, so goal event copy now degrades to “um objetivo pessoal”. Both corrections have regression coverage through the final frontend suite and browser checks.
+- Production build remains one existing Phaser-heavy chunk: JS 1,462.31 kB / 400.72 kB gzip and CSS 30.14 kB / 6.93 kB gzip, versus the 5A1 baseline 1,449.42 / 396.76 and 28.42 / 6.58. The bounded increase is presentation/debug code. The Director adds no dependency, backend payload field, animation-frame policy, generated texture, or persistent frontend storage.
+
+## Current limitations and next boundary
+
+- Real 30-day history naturally contained no formal dating event and no presentation contention, so natural preemption remained zero. Controlled deterministic replay and browser fixture demonstrate preemption, queueing, and continuity without changing world probabilities.
+- Category diversity is deliberately a single recency downgrade, not a quota. Goals remain most presentations because they are most high-scoring real events; future tuning should use longer observational evidence rather than mutate 5A1 scores for visual balance.
+- The Director restores overview after natural completion rather than reconstructing an arbitrary previous manual camera pose. Manual input cancels the automatic lifecycle entirely.
+- Metrics are session-local and cumulative; the detailed decision history is intentionally bounded and not persisted. Reloading starts a fresh visual session and marks retained scores seen.
+- There is no capture, recording, clip buffer, crop, caption, narration, generated prose, media export, posting, or content-platform integration.
+
+Resume from the dedicated Milestone 5A2 commit recorded by `git log -1`. Confirm a clean tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this checkpoint before any next slice. Do not begin capture/recording or change simulation/scoring behavior without a separately explicit request.
+
+---
+
+## Previous checkpoint — Milestone 5A1 Event Scoring Core + Story Threads
 
 Date: 2026-09-01
 

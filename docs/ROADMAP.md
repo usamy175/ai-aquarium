@@ -180,4 +180,23 @@ Observed score distribution over those 30 days: 11,213 total; min/mean/max 0.00/
 
 Milestone 5A1 deliberately does not implement event selection policy, `DirectedMoment`, cards, camera control, Director HUD, recording, rolling buffers, generated narrative, LLMs, or publication integrations. Those require separately scoped later slices.
 
+### Milestone 5A2 — Director Visual V1
+
+Status: complete on 2026-09-01. This slice is a frontend-only automatic spectator layer over the unchanged Milestone 5A1 observer and completed Milestone 4C2 simulation.
+
+- [x] Consume only new backend `ScoredEvent` records and their existing source event/thread; never duplicate the scoring formula or feed visual state back into the world.
+- [x] Add an ephemeral, explainable `DirectedMoment` with `IGNORE`, `CARD`, `FOCUS`, and `HIGHLIGHT`, authoritative targets, duration, reasons, priority, and current-moment relation.
+- [x] Centralize a selective attention budget: thresholds 45/65/80, minimum exposure 2.5/3.5/4.5 seconds, durations 5/7/9 seconds, 2.5-second cooldown, four-item queue, 20-point preemption margin, and bounded history.
+- [x] Extend the same active story thread smoothly at most twice, cap total moment duration at 15 seconds, and reduce recent-category presentation one level without changing source scores or imposing quotas.
+- [x] Reuse the Visual Pass V2 card/camera primitives; keep cards camera-neutral, frame one/two participants or a location only for focus/highlight, and return naturally to overview.
+- [x] Make pan, zoom, selection, follow, overview, and location focus absolute manual overrides with a 12-second cooldown; add explicit local Director ON/OFF with no replay while OFF.
+- [x] Add a compact Debug section for current event/score/level/thread/reasons, queue, override, aggregate metrics, and a 30-item decision history with bounded ignore samples.
+- [x] Add twelve deterministic Director tests covering the requested A–I sequence, category diversity, queue bounds, replay equality, and non-mutation; retain the twelve existing visual tests.
+- [x] Replay the real seed-2026 30-day stream: 11,213 received, 11,178 ignored, 21 cards, 12 focuses, 2 highlights, 1 same-thread extension, 0 natural preemptions/drops, 34 started moments, 5.941-second average planned duration, and 1.167 cinematic events per simulated day.
+- [x] Validate controlled preemption and continuity, ON/OFF, HTTP/WebSocket, isolated SQLite, console cleanliness, day/night, one/two-agent focus, overview return, manual zoom/follow/pan/selection, and 1440×810, 1366×768, and 390×844 layouts.
+
+The real 30-day stream presented 24 personal-goal, six economy, two survival, two housing, and one romance event. Goals therefore remain the dominant source category, but the Director's recency policy reduced them to 13 cards, ten focuses, and only one highlight; the other highlight was housing. No scorer base/calibration changed. The absence of natural preemption or queue loss is evidence that the real stream is sparse, not a reason to manufacture contention; controlled replay proves both paths.
+
+Milestone 5A2 deliberately does not add capture, MediaRecorder, rolling buffers, FFmpeg, automatic screenshots, vertical crop, captions, narration, generated prose, LLMs, publication/platform integration, or new simulation/social/economic behavior.
+
 LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.

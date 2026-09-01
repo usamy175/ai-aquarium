@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 
 import type { AgentState, WorldSnapshot } from '../types';
-import type { ImportantEventCard, InterfaceMode } from './spectator';
+import type { DirectedMoment, ManualOverrideReason } from './director';
+import type { InterfaceMode } from './spectator';
 import { AquariumScene } from './AquariumScene';
 
 interface AquariumCanvasProps {
@@ -10,8 +11,10 @@ interface AquariumCanvasProps {
   selectedAgentId: string | null;
   onSelectAgent: (agent: AgentState) => void;
   mode: InterfaceMode;
-  importantFocus: ImportantEventCard | null;
-  autoFocusImportantEvents: boolean;
+  directedMoment: DirectedMoment | null;
+  directorEnabled: boolean;
+  overviewReturnCount: number;
+  onManualCameraInput: (reason: ManualOverrideReason) => void;
 }
 
 export function AquariumCanvas({
@@ -19,14 +22,19 @@ export function AquariumCanvas({
   selectedAgentId,
   onSelectAgent,
   mode,
-  importantFocus,
-  autoFocusImportantEvents,
+  directedMoment,
+  directorEnabled,
+  overviewReturnCount,
+  onManualCameraInput,
 }: AquariumCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<AquariumScene | null>(null);
   const selectRef = useRef(onSelectAgent);
+  const manualInputRef = useRef(onManualCameraInput);
+  const handledOverviewReturn = useRef(overviewReturnCount);
   const [following, setFollowing] = useState(false);
   selectRef.current = onSelectAgent;
+  manualInputRef.current = onManualCameraInput;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -34,6 +42,7 @@ export function AquariumCanvas({
       snapshot,
       (agent) => selectRef.current(agent),
       (enabled) => setFollowing(enabled),
+      (reason) => manualInputRef.current(reason),
     );
     sceneRef.current = scene;
     const game = new Phaser.Game({
@@ -59,18 +68,30 @@ export function AquariumCanvas({
     if (following) sceneRef.current?.setFollowSelected(true);
   }, [following, selectedAgentId]);
   useEffect(() => {
-    if (autoFocusImportantEvents && importantFocus) {
-      sceneRef.current?.focusImportantEvent(importantFocus.agentIds);
+    if (!directorEnabled || !directedMoment) return;
+    if (
+      directedMoment.suggestedFocus !== 'NONE'
+      && (directedMoment.presentationLevel === 'FOCUS' || directedMoment.presentationLevel === 'HIGHLIGHT')
+    ) {
+      sceneRef.current?.focusImportantEvent(directedMoment.participantIds, directedMoment.locationId);
     }
-  }, [autoFocusImportantEvents, importantFocus]);
+  }, [directedMoment, directorEnabled]);
+
+  useEffect(() => {
+    if (overviewReturnCount === handledOverviewReturn.current) return;
+    handledOverviewReturn.current = overviewReturnCount;
+    sceneRef.current?.returnToOverview();
+  }, [overviewReturnCount]);
 
   const toggleFollow = () => {
     const enabled = !following;
+    onManualCameraInput('FOLLOW');
     setFollowing(enabled);
     sceneRef.current?.setFollowSelected(enabled);
   };
 
   const resetCamera = () => {
+    onManualCameraInput('OVERVIEW');
     setFollowing(false);
     sceneRef.current?.resetCamera();
   };
@@ -79,8 +100,8 @@ export function AquariumCanvas({
     <div className="aquarium-stage">
       <div className="aquarium-canvas" ref={hostRef} aria-label="Mapa interativo da Vila Coral" />
       <div className="camera-controls" aria-label="Controles da câmera">
-        <button type="button" onClick={() => sceneRef.current?.zoomBy(0.2)} aria-label="Aproximar mapa">+</button>
-        <button type="button" onClick={() => sceneRef.current?.zoomBy(-0.2)} aria-label="Afastar mapa">−</button>
+        <button type="button" onClick={() => { onManualCameraInput('ZOOM'); sceneRef.current?.zoomBy(0.2); }} aria-label="Aproximar mapa">+</button>
+        <button type="button" onClick={() => { onManualCameraInput('ZOOM'); sceneRef.current?.zoomBy(-0.2); }} aria-label="Afastar mapa">−</button>
         <button type="button" className="camera-reset" onClick={resetCamera}>Visão geral</button>
         <button
           type="button"

@@ -47,6 +47,15 @@ export type PersonalGoalType =
 export type PersonalGoalStatus = 'ACTIVE' | 'COMPLETED' | 'ABANDONED';
 export type PersonalGoalEndReason = 'TARGET_REACHED' | 'STALLED' | 'DEADLINE_REACHED';
 export type HousingDecision = 'STAY' | 'UPGRADE' | 'DOWNGRADE';
+export type StoryCategory =
+  | 'world'
+  | 'routine'
+  | 'survival'
+  | 'economy'
+  | 'housing'
+  | 'social'
+  | 'romance'
+  | 'personal_goal';
 export type PersonalityTrait =
   | 'sociability'
   | 'ambition'
@@ -381,6 +390,40 @@ export interface WorldEvent {
   importance: number;
 }
 
+export interface EventScoreComponents {
+  base: number;
+  rarity: number;
+  repetition: number;
+  magnitude: number;
+  continuity: number;
+}
+
+export interface ScoredEvent {
+  event_id: string;
+  event_sequence: number;
+  event_type: EventType;
+  category: StoryCategory;
+  participant_ids: string[];
+  world_timestamp: number;
+  score: number;
+  components: EventScoreComponents;
+  semantic_key: string;
+  story_thread_id: string | null;
+}
+
+export interface StoryThread {
+  id: string;
+  category: StoryCategory;
+  participant_ids: string[];
+  started_at: number;
+  last_event_at: number;
+  event_count: number;
+  cumulative_score: number;
+  peak_score: number;
+  last_event_type: EventType;
+  active: boolean;
+}
+
 export interface WorldSnapshot {
   version: string;
   seed: number;
@@ -394,6 +437,8 @@ export interface WorldSnapshot {
   romantic_relationships: RomanticRelationship[];
   active_social_interactions: SocialInteraction[];
   events: WorldEvent[];
+  scored_events: ScoredEvent[];
+  story_threads: StoryThread[];
 }
 
 export interface WorldEnvelope {

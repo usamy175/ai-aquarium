@@ -14,6 +14,7 @@ import {
   moodPresentation,
   temporaryIndicatorForEvent,
 } from './spectator';
+import type { ManualOverrideReason } from './director';
 
 interface AgentView {
   container: Phaser.GameObjects.Container;
@@ -50,23 +51,25 @@ export class AquariumScene extends Phaser.Scene {
   private readonly agentViews = new Map<string, AgentView>();
   private readonly onSelect: (agent: AgentState) => void;
   private readonly onFollowChange: (enabled: boolean) => void;
+  private readonly onManualCameraInput: (reason: ManualOverrideReason) => void;
   private socialLayer?: Phaser.GameObjects.Graphics;
   private selectedAgentId: string | null = null;
   private minimumZoom = 1;
   private dragPointer: { x: number; y: number } | null = null;
   private readonly seenEventIds = new Set<string>();
   private spectatorMode = true;
-  private importantFocusReturn?: Phaser.Time.TimerEvent;
 
   constructor(
     snapshot: WorldSnapshot,
     onSelect: (agent: AgentState) => void,
     onFollowChange: (enabled: boolean) => void,
+    onManualCameraInput: (reason: ManualOverrideReason) => void,
   ) {
     super({ key: 'aquarium' });
     this.snapshot = snapshot;
     this.onSelect = onSelect;
     this.onFollowChange = onFollowChange;
+    this.onManualCameraInput = onManualCameraInput;
   }
 
   create(): void {
@@ -149,13 +152,9 @@ export class AquariumScene extends Phaser.Scene {
     );
   }
 
-  focusImportantEvent(agentIds: readonly string[]): void {
-    this.cancelImportantFocus();
-    this.focusAgents(agentIds);
-    this.importantFocusReturn = this.time.delayedCall(3_800, () => {
-      this.importantFocusReturn = undefined;
-      this.returnToOverview();
-    });
+  focusImportantEvent(agentIds: readonly string[], locationId: string | null): void {
+    if (agentIds.length > 0) this.focusAgents(agentIds);
+    else if (locationId) this.focusLocation(locationId);
   }
 
   followAgent(agentId: string | null): void {
@@ -166,7 +165,6 @@ export class AquariumScene extends Phaser.Scene {
     }
     const view = this.agentViews.get(agentId);
     if (!view) return;
-    this.cancelImportantFocus();
     this.setSelectedAgent(agentId);
     this.cameras.main.startFollow(view.container, true, 0.08, 0.08);
     this.onFollowChange(true);
@@ -177,13 +175,11 @@ export class AquariumScene extends Phaser.Scene {
   }
 
   zoomBy(amount: number): void {
-    this.cancelImportantFocus();
     const zoom = Phaser.Math.Clamp(this.cameras.main.zoom + amount, this.minimumZoom, 2.2);
     this.cameras.main.zoomTo(zoom, 180, 'Sine.easeOut');
   }
 
   returnToOverview(): void {
-    this.cancelImportantFocus();
     this.setFollowSelected(false);
     this.cameras.main.zoomTo(this.minimumZoom, 220, 'Sine.easeOut');
     this.cameras.main.pan(
@@ -200,7 +196,7 @@ export class AquariumScene extends Phaser.Scene {
 
   private bindCameraControls(): void {
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      this.cancelImportantFocus();
+      this.onManualCameraInput('PAN');
       this.dragPointer = { x: pointer.x, y: pointer.y };
     });
     this.input.on('pointerup', () => {
@@ -221,7 +217,10 @@ export class AquariumScene extends Phaser.Scene {
       _objects: Phaser.GameObjects.GameObject[],
       _deltaX: number,
       deltaY: number,
-    ) => this.zoomBy(deltaY > 0 ? -0.15 : 0.15));
+    ) => {
+      this.onManualCameraInput('ZOOM');
+      this.zoomBy(deltaY > 0 ? -0.15 : 0.15);
+    });
   }
 
   private configureCamera(): void {
@@ -231,11 +230,6 @@ export class AquariumScene extends Phaser.Scene {
     this.minimumZoom = Math.min(1, Math.max(0.55, Math.min(fitWidth, fitHeight)));
     if (camera.zoom < this.minimumZoom || camera.zoom === 1) camera.setZoom(this.minimumZoom);
     camera.centerOn(this.snapshot.map_width / 2, this.snapshot.map_height / 2);
-  }
-
-  private cancelImportantFocus(): void {
-    this.importantFocusReturn?.remove(false);
-    this.importantFocusReturn = undefined;
   }
 
   private refreshAgentLabels(): void {
@@ -518,6 +512,7 @@ export class AquariumScene extends Phaser.Scene {
       event.stopPropagation();
       const latest = this.snapshot.agents.find((item) => item.id === agent.id);
       if (latest) {
+        this.onManualCameraInput('SELECT_AGENT');
         this.onSelect(latest);
         this.focusAgent(latest.id);
       }

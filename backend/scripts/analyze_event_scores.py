@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ai_aquarium.config import Settings
-from ai_aquarium.domain import EventType, ScoredEvent, StoryCategory, WorldSnapshot
+from ai_aquarium.domain import EventType, ScoredEvent, StoryCategory, WorldEvent, WorldSnapshot
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.simulation import SimulationEngine
 
@@ -24,7 +24,11 @@ def _bucket(score: float) -> str:
     return "75+"
 
 
-async def analyze(seed: int, days: int) -> dict[str, object]:
+async def analyze(
+    seed: int,
+    days: int,
+    director_stream_path: Path | None = None,
+) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="ai-aquarium-scoring-") as directory:
         database_path = Path(directory) / "scoring-analysis.db"
         database_url = f"sqlite:///{database_path.as_posix()}"
@@ -37,6 +41,8 @@ async def analyze(seed: int, days: int) -> dict[str, object]:
         repository = WorldRepository(database_url)
         engine = SimulationEngine(settings, repository)
         scored_by_id: dict[str, ScoredEvent] = {}
+        source_by_id: dict[str, WorldEvent] = {}
+        thread_by_event_id: dict[str, dict[str, object] | None] = {}
         thread_ids: set[str] = set()
         max_hunger = 0.0
         min_energy = 100.0
@@ -44,8 +50,22 @@ async def analyze(seed: int, days: int) -> dict[str, object]:
 
         def consume(snapshot: WorldSnapshot) -> None:
             nonlocal max_hunger, min_energy, min_money_cents
+            sources = {event.id: event for event in snapshot.events}
+            threads = {thread.id: thread for thread in snapshot.story_threads}
             for scored in reversed(snapshot.scored_events):
                 scored_by_id.setdefault(scored.event_id, scored)
+                source = sources.get(scored.event_id)
+                if source is not None:
+                    source_by_id.setdefault(scored.event_id, source)
+                if scored.event_id not in thread_by_event_id:
+                    thread = (
+                        threads.get(scored.story_thread_id)
+                        if scored.story_thread_id is not None
+                        else None
+                    )
+                    thread_by_event_id[scored.event_id] = (
+                        thread.model_dump(mode="json") if thread is not None else None
+                    )
                 if scored.story_thread_id is not None:
                     thread_ids.add(scored.story_thread_id)
             max_hunger = max(max_hunger, *(agent.hunger for agent in snapshot.agents))
@@ -62,6 +82,25 @@ async def analyze(seed: int, days: int) -> dict[str, object]:
         repository.close()
 
     scored_events = sorted(scored_by_id.values(), key=lambda item: item.event_sequence)
+    if director_stream_path is not None:
+        director_stream_path.write_text(
+            json.dumps(
+                [
+                    {
+                        "scoredEvent": item.model_dump(mode="json"),
+                        "sourceEvent": (
+                            source_by_id[item.event_id].model_dump(mode="json")
+                            if item.event_id in source_by_id
+                            else None
+                        ),
+                        "storyThread": thread_by_event_id.get(item.event_id),
+                    }
+                    for item in scored_events
+                ],
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
     scores = [item.score for item in scored_events]
     buckets: Counter[str] = Counter(_bucket(score) for score in scores)
     event_types = Counter(item.event_type for item in scored_events)
@@ -138,8 +177,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Analyze deterministic event scores.")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--days", type=int, default=10)
+    parser.add_argument(
+        "--director-stream",
+        type=Path,
+        default=None,
+        help="Optional JSON output for the frontend Director replay.",
+    )
     arguments = parser.parse_args()
-    print(json.dumps(asyncio.run(analyze(arguments.seed, arguments.days)), indent=2))
+    print(
+        json.dumps(
+            asyncio.run(analyze(arguments.seed, arguments.days, arguments.director_stream)),
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

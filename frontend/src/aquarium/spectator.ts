@@ -121,7 +121,7 @@ export function isSpectatorEvent(event: WorldEvent): boolean {
   return IMPORTANT_EVENT_TYPES.has(event.type);
 }
 
-export function importantEventCard(event: WorldEvent): ImportantEventCard | null {
+export function importantEventCard(event: WorldEvent, scoredFallback = false): ImportantEventCard | null {
   const [first, second] = pairNames(event);
   const agentName = metadataName(event, 'agent_name', 'Um morador');
   switch (event.type) {
@@ -138,14 +138,23 @@ export function importantEventCard(event: WorldEvent): ImportantEventCard | null
         id: event.id, eventType: event.type, icon: '💕', tone: 'romantic', agentIds: event.agent_ids,
         title: `${metadataName(event, 'source_agent_name', first)} começou a se interessar por ${metadataName(event, 'target_agent_name', second)}`,
       };
+    case 'ROMANTIC_INTEREST_ENDED':
+      return {
+        id: event.id, eventType: event.type, icon: '💭', tone: 'warning', agentIds: event.agent_ids,
+        title: `O interesse de ${metadataName(event, 'source_agent_name', first)} por ${metadataName(event, 'target_agent_name', second)} diminuiu`,
+      };
     case 'MUTUAL_ROMANTIC_INTEREST_FORMED':
       return { id: event.id, eventType: event.type, icon: '💞', title: `${first} e ${second} descobriram um interesse mútuo`, tone: 'romantic', agentIds: event.agent_ids };
+    case 'MUTUAL_ROMANTIC_INTEREST_ENDED':
+      return { id: event.id, eventType: event.type, icon: '💭', title: `O interesse mútuo entre ${first} e ${second} deixou de existir`, tone: 'warning', agentIds: event.agent_ids };
     case 'ROMANTIC_RELATIONSHIP_STARTED':
       return { id: event.id, eventType: event.type, icon: '❤️', title: `${first} e ${second} começaram um relacionamento`, tone: 'romantic', agentIds: event.agent_ids };
     case 'ROMANTIC_RELATIONSHIP_ENDED':
       return { id: event.id, eventType: event.type, icon: '💔', title: `${first} e ${second} terminaram o relacionamento`, tone: 'negative', agentIds: event.agent_ids };
     case 'GOAL_COMPLETED':
       return { id: event.id, eventType: event.type, icon: '🎯', title: `${agentName} concluiu um objetivo importante`, tone: 'goal', agentIds: event.agent_ids };
+    case 'GOAL_ABANDONED':
+      return { id: event.id, eventType: event.type, icon: '🧭', title: `${agentName} decidiu encerrar um objetivo`, tone: 'warning', agentIds: event.agent_ids };
     case 'HOME_CHANGED':
       return {
         id: event.id, eventType: event.type, icon: '🏠', tone: 'home', agentIds: event.agent_ids,
@@ -157,8 +166,25 @@ export function importantEventCard(event: WorldEvent): ImportantEventCard | null
       return { id: event.id, eventType: event.type, icon: '⚠️', title: `${agentName} não conseguiu cobrir as despesas`, tone: 'warning', agentIds: event.agent_ids };
     case 'FINANCIAL_RESERVE_LOW':
       return { id: event.id, eventType: event.type, icon: '💰', title: `${agentName} está com a reserva financeira baixa`, tone: 'warning', agentIds: event.agent_ids };
+    case 'MONEY_LOW':
+      return { id: event.id, eventType: event.type, icon: '🪙', title: `${agentName} está com pouco dinheiro`, tone: 'warning', agentIds: event.agent_ids };
+    case 'FOOD_PURCHASE_FAILED':
+      return { id: event.id, eventType: event.type, icon: '🛒', title: `${agentName} não conseguiu comprar comida`, tone: 'warning', agentIds: event.agent_ids };
+    case 'HUNGER_HIGH':
+      return { id: event.id, eventType: event.type, icon: '🍽️', title: `${agentName} está com muita fome`, tone: 'warning', agentIds: event.agent_ids };
+    case 'ENERGY_LOW':
+      return { id: event.id, eventType: event.type, icon: '🌙', title: `${agentName} está com pouca energia`, tone: 'warning', agentIds: event.agent_ids };
     default:
-      return null;
+      return scoredFallback
+        ? {
+            id: event.id,
+            eventType: event.type,
+            icon: '✦',
+            title: `${agentName} viveu um acontecimento relevante`,
+            tone: 'positive',
+            agentIds: event.agent_ids,
+          }
+        : null;
   }
 }
 

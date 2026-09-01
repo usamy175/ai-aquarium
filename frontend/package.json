@@ -6,7 +6,8 @@
   "engines": { "node": ">=22.13.0" },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "test": "node --experimental-strip-types --test tests/visuals.test.ts",
+    "test": "node --experimental-strip-types --test tests/visuals.test.ts tests/director.test.ts",
+    "analyze:director": "node --experimental-strip-types scripts/analyze-director.ts",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "typecheck": "tsc -b --pretty false"

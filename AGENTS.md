@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5A1: deterministic event scoring and bounded story-thread summaries that observe the completed Milestone 4C2 simulation without changing agent or presentation behavior.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5A2: a frontend-only automatic spectator Director that consumes the completed Milestone 5A1 scores and bounded story threads without changing the completed Milestone 4C2 simulation.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -32,6 +32,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/api.py`: thin HTTP/WebSocket transport.
 - `frontend/src/aquarium/`: Phaser rendering only.
 - `frontend/src/aquarium/spectator.ts`: pure presentation policy for modes, ambient time, important-event cards, temporary indicators, selection, and camera framing.
+- `frontend/src/aquarium/director.ts`: pure frontend attention policy, bounded `DirectedMoment` queue/history, preemption, thread continuity, diversity, manual override, and presentation metrics.
 - `frontend/src/`: React presentation and transport client.
 
 The backend owns all simulation state. Never move decision rules, movement authority, time progression, or economic logic into Phaser/React. Routes must not contain simulation rules. Domain code must not import FastAPI, Phaser, React, or database models.
@@ -147,4 +148,11 @@ cd frontend; npm run dev
 68. Keep event relevance deterministic and explainable as clamped base + rarity + semantic repetition + magnitude + continuity. Base values and all limits belong in `event_scoring.py`; no ML, LLM, wall-clock time, random signal, opaque heuristic, or visual state may participate.
 69. Semantic repetition keys use event meaning plus participants rather than unique event ID. Directional romantic transitions preserve source/target order; symmetric story IDs sort participant IDs. Rarity must remain capped below narrative significance for routine events.
 70. Observer history is bounded to 128 scored events and 128 thread summaries. Repetition fades to zero after three simulated days; continuity and active threads expire after 60 simulated days. Persist only the bounded observer state needed for restart determinism, atomically with the source events.
-71. `ScoredEvent` and `StoryThread` are observability/future-5A2 inputs, not presentation commands. Do not add `DirectedMoment`, Director selection, cards, camera behavior, recording, generated prose, or frontend consumption without a separately scoped milestone.
+71. `ScoredEvent` and `StoryThread` remain observer outputs, never presentation commands or simulation inputs. Milestone 5A2 may consume them only through the frontend Director boundary below.
+72. `DirectedMoment` is ephemeral frontend presentation state, never a `WorldEvent`, persistence row, or source of score. It may only choose `IGNORE`, `CARD`, `FOCUS`, or `HIGHLIGHT` from the backend-authored score and existing visual targets.
+73. Keep Director parameters centralized in `director.ts`: thresholds, minimum exposure, durations, inter-moment cooldown, preemption margin, queue/history limits, category-recency window, same-thread extensions, and manual-override cooldown. Do not duplicate or reinterpret the 5A1 scoring formula.
+74. Only `FOCUS` and `HIGHLIGHT` may move the camera. `CARD` must remain camera-neutral. Missing participants/location must degrade safely to a card; never invent a visual target.
+75. Manual pan, zoom, agent selection, follow, overview, or location focus immediately cancels the active automatic moment and queued takeover. The Director must then wait through its local manual cooldown and must never restore or fight the camera during that interval.
+76. Preemption requires the current level's minimum exposure, a strictly higher presentation level, and at least a 20-point source-score margin. Same-thread events may update and extend the current moment at most twice and never beyond the centralized maximum duration.
+77. The automatic queue is deduplicated and capped at four. Visual decision history is local and capped at 30, retaining at most eight ignored samples; aggregate presentation metrics may remain cumulative for the current browser session only. Director OFF consumes/observes new scores for Debug but produces no card, focus, highlight, or queued replay.
+78. Reuse the Visual Pass V2 card and camera primitives. Do not add a parallel card stack, frontend StoryThread model, heavy per-frame policy, recording, MediaRecorder, rolling buffer, generated narrative, publication integration, or Director-to-simulation feedback without a later explicitly scoped milestone.
