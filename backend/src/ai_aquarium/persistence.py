@@ -34,6 +34,9 @@ from ai_aquarium.domain import (
     RelationshipState,
     RomanticInterest,
     RomanticInterestState,
+    RomanticRelationship,
+    RomanticRelationshipState,
+    RomanticRelationshipTransitionReason,
     SocialInteraction,
     SocialInteractionPhase,
     SocialMemory,
@@ -293,6 +296,63 @@ class RomanticInterestRow(Base):
     romantic_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
 
+class RomanticRelationshipRow(Base):
+    __tablename__ = "romantic_relationships"
+
+    agent_a: Mapped[str] = mapped_column(
+        ForeignKey("agents.id"), primary_key=True
+    )
+    agent_b: Mapped[str] = mapped_column(
+        ForeignKey("agents.id"), primary_key=True
+    )
+    state: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=RomanticRelationshipState.NONE.value
+    )
+    stability: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    started_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ended_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_duration_minutes: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_interaction_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    active_interaction_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    low_stability_interactions: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0
+    )
+    relationship_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_evaluated_interaction_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
+    last_transition_interaction_id: Mapped[str | None] = mapped_column(
+        String(120), nullable=True
+    )
+    last_transition_reason: Mapped[str | None] = mapped_column(
+        String(40), nullable=True
+    )
+    last_quality_target: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    last_positive_ratio: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    last_negative_ratio: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    last_interaction_gap_minutes: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    last_attraction_a_to_b: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    last_attraction_b_to_a: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0
+    )
+    last_affinity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    romantic_relationship_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1
+    )
+
+
 class SocialMemoryRow(Base):
     __tablename__ = "social_memories"
     __table_args__ = (
@@ -331,6 +391,7 @@ class PersistedWorld:
     agents: list[AgentState]
     relationships: list[SocialRelationship]
     romantic_interests: list[RomanticInterest]
+    romantic_relationships: list[RomanticRelationship]
     active_social_interactions: list[SocialInteraction]
     events: list[WorldEvent]
 
@@ -558,6 +619,12 @@ class WorldRepository:
                     RomanticInterestRow.target_agent_id,
                 )
             ).all()
+            romantic_relationship_rows = session.scalars(
+                select(RomanticRelationshipRow).order_by(
+                    RomanticRelationshipRow.agent_a,
+                    RomanticRelationshipRow.agent_b,
+                )
+            ).all()
             return PersistedWorld(
                 seed=world.seed,
                 total_minutes=world.total_minutes,
@@ -568,6 +635,10 @@ class WorldRepository:
                 ],
                 romantic_interests=[
                     self._romantic_interest_from_row(row) for row in romantic_rows
+                ],
+                romantic_relationships=[
+                    self._romantic_relationship_from_row(row)
+                    for row in romantic_relationship_rows
                 ],
                 active_social_interactions=[
                     self._interaction_from_row(row) for row in interaction_rows
@@ -585,6 +656,7 @@ class WorldRepository:
         new_events: Sequence[WorldEvent],
         relationships: Sequence[SocialRelationship] = (),
         romantic_interests: Sequence[RomanticInterest] = (),
+        romantic_relationships: Sequence[RomanticRelationship] = (),
         active_social_interactions: Sequence[SocialInteraction] = (),
     ) -> None:
         with Session(self._engine) as session, session.begin():
@@ -609,12 +681,18 @@ class WorldRepository:
 
             session.execute(delete(SocialMemoryRow))
             session.execute(delete(SocialInteractionRow))
+            session.execute(delete(RomanticRelationshipRow))
             session.execute(delete(RomanticInterestRow))
             session.execute(delete(SocialRelationshipRow))
             for relationship in relationships:
                 session.add(self._relationship_to_row(relationship))
             for interest in romantic_interests:
                 session.add(self._romantic_interest_to_row(interest))
+            self._validate_romantic_relationships(romantic_relationships)
+            for romantic_relationship in romantic_relationships:
+                session.add(
+                    self._romantic_relationship_to_row(romantic_relationship)
+                )
             for interaction in active_social_interactions:
                 session.add(self._interaction_to_row(interaction))
             for agent in agents:
@@ -625,6 +703,7 @@ class WorldRepository:
         with Session(self._engine) as session, session.begin():
             session.execute(delete(SocialMemoryRow))
             session.execute(delete(SocialInteractionRow))
+            session.execute(delete(RomanticRelationshipRow))
             session.execute(delete(RomanticInterestRow))
             session.execute(delete(SocialRelationshipRow))
             session.execute(delete(EventRow))
@@ -993,6 +1072,98 @@ class WorldRepository:
             last_recent_consistency=row.last_recent_consistency,
             last_attraction_delta=row.last_attraction_delta,
             romantic_version=row.romantic_version,
+        )
+
+    @staticmethod
+    def _validate_romantic_relationships(
+        relationships: Sequence[RomanticRelationship],
+    ) -> None:
+        claimed: set[str] = set()
+        pair_keys: set[tuple[str, str]] = set()
+        for relationship in relationships:
+            key = (relationship.agent_a, relationship.agent_b)
+            if key in pair_keys:
+                raise ValueError("duplicate romantic relationship pair")
+            pair_keys.add(key)
+            if relationship.state != RomanticRelationshipState.DATING:
+                continue
+            participants = {relationship.agent_a, relationship.agent_b}
+            if participants & claimed:
+                raise ValueError("an agent cannot have multiple active relationships")
+            claimed.update(participants)
+
+    @staticmethod
+    def _romantic_relationship_to_row(
+        relationship: RomanticRelationship,
+    ) -> RomanticRelationshipRow:
+        return RomanticRelationshipRow(
+            agent_a=relationship.agent_a,
+            agent_b=relationship.agent_b,
+            state=relationship.state.value,
+            stability=relationship.stability,
+            started_at=relationship.started_at,
+            ended_at=relationship.ended_at,
+            last_duration_minutes=relationship.last_duration_minutes,
+            last_interaction_at=relationship.last_interaction_at,
+            active_interaction_count=relationship.active_interaction_count,
+            low_stability_interactions=relationship.low_stability_interactions,
+            relationship_count=relationship.relationship_count,
+            last_evaluated_interaction_id=(
+                relationship.last_evaluated_interaction_id
+            ),
+            last_transition_interaction_id=(
+                relationship.last_transition_interaction_id
+            ),
+            last_transition_reason=(
+                relationship.last_transition_reason.value
+                if relationship.last_transition_reason is not None
+                else None
+            ),
+            last_quality_target=relationship.last_quality_target,
+            last_positive_ratio=relationship.last_positive_ratio,
+            last_negative_ratio=relationship.last_negative_ratio,
+            last_interaction_gap_minutes=(
+                relationship.last_interaction_gap_minutes
+            ),
+            last_attraction_a_to_b=relationship.last_attraction_a_to_b,
+            last_attraction_b_to_a=relationship.last_attraction_b_to_a,
+            last_affinity=relationship.last_affinity,
+            romantic_relationship_version=(
+                relationship.romantic_relationship_version
+            ),
+        )
+
+    @staticmethod
+    def _romantic_relationship_from_row(
+        row: RomanticRelationshipRow,
+    ) -> RomanticRelationship:
+        return RomanticRelationship(
+            agent_a=row.agent_a,
+            agent_b=row.agent_b,
+            state=RomanticRelationshipState(row.state),
+            stability=row.stability,
+            started_at=row.started_at,
+            ended_at=row.ended_at,
+            last_duration_minutes=row.last_duration_minutes,
+            last_interaction_at=row.last_interaction_at,
+            active_interaction_count=row.active_interaction_count,
+            low_stability_interactions=row.low_stability_interactions,
+            relationship_count=row.relationship_count,
+            last_evaluated_interaction_id=row.last_evaluated_interaction_id,
+            last_transition_interaction_id=row.last_transition_interaction_id,
+            last_transition_reason=(
+                RomanticRelationshipTransitionReason(row.last_transition_reason)
+                if row.last_transition_reason is not None
+                else None
+            ),
+            last_quality_target=row.last_quality_target,
+            last_positive_ratio=row.last_positive_ratio,
+            last_negative_ratio=row.last_negative_ratio,
+            last_interaction_gap_minutes=row.last_interaction_gap_minutes,
+            last_attraction_a_to_b=row.last_attraction_a_to_b,
+            last_attraction_b_to_a=row.last_attraction_b_to_a,
+            last_affinity=row.last_affinity,
+            romantic_relationship_version=row.romantic_relationship_version,
         )
 
     @staticmethod

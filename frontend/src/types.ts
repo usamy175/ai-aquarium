@@ -24,9 +24,20 @@ export type LocationFunction =
 export type ActionType = 'WANDER' | 'WORK' | 'BUY_FOOD' | 'EAT' | 'REST' | 'SLEEP' | 'SOCIALIZE';
 export type ActionStatus = 'MOVING_TO_TARGET' | 'WAITING_TO_START' | 'IN_PROGRESS';
 export type SocialInteractionPhase = 'APPROACHING' | 'CONVERSING';
-export type SocialMemoryType = 'CONVERSATION';
+export type SocialMemoryType =
+  | 'CONVERSATION'
+  | 'ROMANTIC_RELATIONSHIP_STARTED'
+  | 'ROMANTIC_RELATIONSHIP_ENDED';
 export type RelationshipState = 'NEUTRAL' | 'FRIEND' | 'RIVAL';
 export type RomanticInterestState = 'NONE' | 'INTERESTED';
+export type RomanticRelationshipState = 'NONE' | 'DATING';
+export type RomanticRelationshipTransitionReason =
+  | 'CONSISTENT_MUTUAL_HISTORY'
+  | 'MUTUAL_INTEREST_LOST'
+  | 'PERSISTENT_NEGATIVE_HISTORY'
+  | 'RIVALRY'
+  | 'PROLONGED_DISCONNECTION'
+  | 'COMBINED_DETERIORATION';
 export type PersonalGoalType =
   | 'BUILD_SAVINGS'
   | 'SOCIAL_CONNECTION'
@@ -142,6 +153,31 @@ export interface RomanticInterest {
   last_recent_consistency: number;
   last_attraction_delta: number;
   romantic_version: number;
+}
+
+export interface RomanticRelationship {
+  agent_a: string;
+  agent_b: string;
+  state: RomanticRelationshipState;
+  stability: number;
+  started_at: number | null;
+  ended_at: number | null;
+  last_duration_minutes: number | null;
+  last_interaction_at: number | null;
+  active_interaction_count: number;
+  low_stability_interactions: number;
+  relationship_count: number;
+  last_evaluated_interaction_id: string | null;
+  last_transition_interaction_id: string | null;
+  last_transition_reason: RomanticRelationshipTransitionReason | null;
+  last_quality_target: number;
+  last_positive_ratio: number;
+  last_negative_ratio: number;
+  last_interaction_gap_minutes: number | null;
+  last_attraction_a_to_b: number;
+  last_attraction_b_to_a: number;
+  last_affinity: number;
+  romantic_relationship_version: number;
 }
 
 export interface SocialInteraction {
@@ -330,7 +366,9 @@ export type EventType =
   | 'ROMANTIC_INTEREST_FORMED'
   | 'ROMANTIC_INTEREST_ENDED'
   | 'MUTUAL_ROMANTIC_INTEREST_FORMED'
-  | 'MUTUAL_ROMANTIC_INTEREST_ENDED';
+  | 'MUTUAL_ROMANTIC_INTEREST_ENDED'
+  | 'ROMANTIC_RELATIONSHIP_STARTED'
+  | 'ROMANTIC_RELATIONSHIP_ENDED';
 
 export interface WorldEvent {
   id: string;
@@ -353,6 +391,7 @@ export interface WorldSnapshot {
   agents: AgentState[];
   relationships: SocialRelationship[];
   romantic_interests: RomanticInterest[];
+  romantic_relationships: RomanticRelationship[];
   active_social_interactions: SocialInteraction[];
   events: WorldEvent[];
 }

@@ -266,6 +266,10 @@ function describeEvent(event: WorldEvent): string {
       return `${String(event.metadata.agent_a_name)} e ${String(event.metadata.agent_b_name)} demonstram interesse mútuo`;
     case 'MUTUAL_ROMANTIC_INTEREST_ENDED':
       return `O interesse mútuo entre ${String(event.metadata.agent_a_name)} e ${String(event.metadata.agent_b_name)} deixou de existir`;
+    case 'ROMANTIC_RELATIONSHIP_STARTED':
+      return `${String(event.metadata.agent_a_name)} e ${String(event.metadata.agent_b_name)} começaram um relacionamento`;
+    case 'ROMANTIC_RELATIONSHIP_ENDED':
+      return `${String(event.metadata.agent_a_name)} e ${String(event.metadata.agent_b_name)} terminaram o relacionamento`;
     case 'GOAL_STARTED':
       return `${agentName} decidiu ${goalLabel(String(event.metadata.goal_type) as PersonalGoalType).toLocaleLowerCase('pt-BR')}`;
     case 'GOAL_COMPLETED':
@@ -287,6 +291,8 @@ function describeEvent(event: WorldEvent): string {
         GOAL_COMPLETED: 'por concluir um objetivo pessoal',
         GOAL_ABANDONED: 'por deixar um objetivo para trás',
         MUTUAL_ROMANTIC_INTEREST: 'ao perceber um interesse correspondido',
+        ROMANTIC_RELATIONSHIP_STARTED: 'ao começar um relacionamento',
+        ROMANTIC_RELATIONSHIP_ENDED: 'após o término de um relacionamento',
       };
       const cause = causes[String(event.metadata.cause)] ?? 'após um acontecimento marcante';
       return `${agentName} ficou ${improved ? 'mais animado' : 'mais abatido'} ${cause}`;
@@ -429,6 +435,17 @@ export default function App() {
       .filter((interest) => interest.source_agent_id === selectedAgentId)
       .sort((left, right) => right.attraction - left.attraction) ?? []
   ), [selectedAgentId, snapshot?.romantic_interests]);
+  const selectedRomanticRelationships = useMemo(() => (
+    snapshot?.romantic_relationships
+      .filter((relationship) => (
+        relationship.relationship_count > 0
+        && (relationship.agent_a === selectedAgentId || relationship.agent_b === selectedAgentId)
+      ))
+      .sort((left, right) => {
+        if (left.state !== right.state) return left.state === 'DATING' ? -1 : 1;
+        return (right.ended_at ?? right.started_at ?? 0) - (left.ended_at ?? left.started_at ?? 0);
+      }) ?? []
+  ), [selectedAgentId, snapshot?.romantic_relationships]);
   const selectedInteraction = useMemo(
     () => snapshot?.active_social_interactions.find(
       (interaction) => interaction.id === selectedAgent?.social_interaction_id,
@@ -471,7 +488,7 @@ export default function App() {
       <section className="workspace">
         <div className="world-panel">
           <div className="panel-heading">
-            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · mobilidade 4B · romance 4C1 · Visual V1</p><h2>Vila Coral</h2></div>
+            <div><p className="eyebrow">Mundo V2 · vínculos 3C · humor 3D · objetivos 3E · mobilidade 4B · romance 4C2 · Visual V1</p><h2>Vila Coral</h2></div>
             <div className="population"><strong>{snapshot?.agents.length ?? 10}</strong> moradores</div>
           </div>
           <div className="map-frame">
@@ -646,13 +663,55 @@ export default function App() {
                         .map((memory) => (
                           <span key={memory.id}>
                             {agentName(memory.other_agent_id)}
-                            <em className={memory.affinity_delta >= 0 ? 'positive' : 'negative'}>
-                              {memory.affinity_delta >= 0 ? '+' : ''}{memory.affinity_delta.toFixed(1).replace('.', ',')}
-                            </em>
+                            {memory.event_type === 'CONVERSATION' ? (
+                              <em className={memory.affinity_delta >= 0 ? 'positive' : 'negative'}>
+                                {memory.affinity_delta >= 0 ? '+' : ''}{memory.affinity_delta.toFixed(1).replace('.', ',')}
+                              </em>
+                            ) : (
+                              <em className="memory-event">
+                                {memory.event_type === 'ROMANTIC_RELATIONSHIP_STARTED' ? 'Início' : 'Término'}
+                              </em>
+                            )}
                           </span>
                         ))}
                     </div>
                   )}
+                </div>
+                <div className="dating-box" aria-label="Relacionamento romântico formal do morador">
+                  <div className="social-heading">
+                    <span>Relacionamento</span><small>estado simétrico · estabilidade</small>
+                  </div>
+                  {selectedRomanticRelationships[0]?.state === 'DATING' ? (() => {
+                    const relationship = selectedRomanticRelationships[0];
+                    const partnerId = relationship.agent_a === selectedAgent.id
+                      ? relationship.agent_b
+                      : relationship.agent_a;
+                    return (
+                      <div className="dating-status dating-active">
+                        <span>Namorando {agentName(partnerId)}</span>
+                        <strong>{relationship.stability.toFixed(0)}/100</strong>
+                        <small>
+                          desde {formatSocialTimestamp(relationship.started_at)}
+                          <em>qualidade recente {relationship.last_quality_target.toFixed(0)}</em>
+                        </small>
+                      </div>
+                    );
+                  })() : selectedRomanticRelationships[0]?.ended_at ? (() => {
+                    const relationship = selectedRomanticRelationships[0];
+                    const formerPartnerId = relationship.agent_a === selectedAgent.id
+                      ? relationship.agent_b
+                      : relationship.agent_a;
+                    return (
+                      <div className="dating-status">
+                        <span>Último relacionamento com {agentName(formerPartnerId)}</span>
+                        <strong>Encerrado</strong>
+                        <small>
+                          {formatSocialTimestamp(relationship.ended_at)}
+                          <em>atrações preservadas</em>
+                        </small>
+                      </div>
+                    );
+                  })() : <p>Nenhum relacionamento formal até agora.</p>}
                 </div>
                 <div className="romance-box" aria-label="Interesse romântico direcional do morador">
                   <div className="social-heading">

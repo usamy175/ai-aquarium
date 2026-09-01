@@ -49,6 +49,7 @@ class SocialParameters:
     friend_partner_bonus: float = 0.06
     rival_partner_penalty: float = 0.04
     romantic_partner_bonus: float = 0.04
+    dating_partner_bonus: float = 0.075
 
 
 @dataclass(frozen=True)
@@ -244,11 +245,13 @@ class SocialSystem:
         world_hour: int,
         unavailable_agent_ids: set[str] | None = None,
         interested_target_ids: set[str] | None = None,
+        dating_partner_ids: set[str] | None = None,
     ) -> SocialOpportunity | None:
         if not self._can_seek_socially(initiator, world_minutes, world_hour):
             return None
         unavailable = unavailable_agent_ids or set()
         interested_targets = interested_target_ids or set()
+        dating_targets = dating_partner_ids or set()
         opportunities: list[SocialOpportunity] = []
         for candidate in agents:
             if candidate.id == initiator.id or candidate.id in unavailable:
@@ -284,12 +287,20 @@ class SocialSystem:
                 novelty_score=novelty_score,
                 recency_score=recency,
             )
-            romantic_modifier = (
-                self.parameters.romantic_partner_bonus
-                * (0.35 + 0.65 * novelty_score)
-                if candidate.id in interested_targets
-                else 0.0
-            )
+            relationship_preference_factor = 0.35 + 0.65 * novelty_score
+            if candidate.id in dating_targets:
+                dating_bonus = (
+                    self.parameters.dating_partner_bonus
+                    * relationship_preference_factor
+                )
+                romantic_modifier = max(0.0, dating_bonus - max(0.0, bond_modifier))
+            elif candidate.id in interested_targets:
+                romantic_modifier = (
+                    self.parameters.romantic_partner_bonus
+                    * relationship_preference_factor
+                )
+            else:
+                romantic_modifier = 0.0
             time_bucket = int(
                 world_minutes / max(1.0, self.parameters.general_cooldown_minutes)
             )
@@ -494,6 +505,32 @@ class SocialSystem:
             transition=transition,
         )
 
+    def remember_romantic_transition(
+        self,
+        first: AgentState,
+        second: AgentState,
+        *,
+        event_type: SocialMemoryType,
+        interaction_id: str,
+        world_minutes: float,
+        significance: int,
+    ) -> None:
+        if event_type not in {
+            SocialMemoryType.ROMANTIC_RELATIONSHIP_STARTED,
+            SocialMemoryType.ROMANTIC_RELATIONSHIP_ENDED,
+        }:
+            raise ValueError("romantic transition memory requires a lifecycle type")
+        for agent, other in ((first, second), (second, first)):
+            self._remember(
+                agent,
+                other.id,
+                interaction_id,
+                world_minutes,
+                0.0,
+                significance,
+                event_type=event_type,
+            )
+
     def normalize(self, agents: Sequence[AgentState], world_minutes: float) -> set[str]:
         """Repair partial persisted reservations and return agents that need reset."""
 
@@ -616,11 +653,13 @@ class SocialSystem:
             memory
             for memory in ordered[0].social_memories
             if memory.other_agent_id == ordered[1].id
+            and memory.event_type == SocialMemoryType.CONVERSATION
         ]
         second_memories = [
             memory
             for memory in ordered[1].social_memories
             if memory.other_agent_id == ordered[0].id
+            and memory.event_type == SocialMemoryType.CONVERSATION
         ]
         source = (
             first_memories
@@ -818,6 +857,8 @@ class SocialSystem:
         world_minutes: float,
         affinity_delta: float,
         significance: int,
+        *,
+        event_type: SocialMemoryType = SocialMemoryType.CONVERSATION,
     ) -> None:
         memory_hash = hashlib.sha256(
             f"{interaction_id}:{agent.id}".encode()
@@ -825,7 +866,7 @@ class SocialSystem:
         memory = SocialMemory(
             id=f"memory-{memory_hash}",
             other_agent_id=other_agent_id,
-            event_type=SocialMemoryType.CONVERSATION,
+            event_type=event_type,
             world_timestamp=world_minutes,
             affinity_delta=affinity_delta,
             significance=significance,

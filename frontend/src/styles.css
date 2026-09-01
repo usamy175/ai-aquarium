@@ -170,6 +170,15 @@ h1, h2, h3, p { margin: 0; }
 .social-box { margin-top: 14px; padding: 12px; border: 1px solid rgba(105,214,178,.17); border-radius: 8px; background: rgba(105,214,178,.035); }
 .romance-box { margin-top: 14px; padding: 12px; border: 1px solid rgba(217,163,232,.18); border-radius: 8px; background: rgba(217,163,232,.035); }
 .romance-box > p { color: #668991; font-size: 8px; }
+.dating-box { margin-top: 14px; padding: 12px; border: 1px solid rgba(217,163,232,.28); border-radius: 8px; background: rgba(217,163,232,.055); }
+.dating-box > p { color: #668991; font-size: 8px; }
+.dating-status { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; }
+.dating-status span { color: #dbe9e8; font-size: 9px; font-weight: 650; }
+.dating-status strong { color: #91a8ad; font-family: 'DM Mono', monospace; font-size: 8px; }
+.dating-status small { display: flex; grid-column: 1 / -1; justify-content: space-between; color: #668991; font-size: 7px; }
+.dating-status small em { color: #9f78aa; font-style: normal; }
+.dating-active strong { color: #d9a3e8; }
+.memory-event { color: #d9a3e8; font-style: normal; }
 .romantic-state { margin-left: 5px; color: #78939a; font-size: 7px; font-weight: 600; }
 .romantic-interested { color: #d9a3e8; }
 .social-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; }

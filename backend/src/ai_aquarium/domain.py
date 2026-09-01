@@ -71,6 +71,8 @@ class SocialInteractionPhase(StrEnum):
 
 class SocialMemoryType(StrEnum):
     CONVERSATION = "CONVERSATION"
+    ROMANTIC_RELATIONSHIP_STARTED = "ROMANTIC_RELATIONSHIP_STARTED"
+    ROMANTIC_RELATIONSHIP_ENDED = "ROMANTIC_RELATIONSHIP_ENDED"
 
 
 class RelationshipState(StrEnum):
@@ -82,6 +84,20 @@ class RelationshipState(StrEnum):
 class RomanticInterestState(StrEnum):
     NONE = "NONE"
     INTERESTED = "INTERESTED"
+
+
+class RomanticRelationshipState(StrEnum):
+    NONE = "NONE"
+    DATING = "DATING"
+
+
+class RomanticRelationshipTransitionReason(StrEnum):
+    CONSISTENT_MUTUAL_HISTORY = "CONSISTENT_MUTUAL_HISTORY"
+    MUTUAL_INTEREST_LOST = "MUTUAL_INTEREST_LOST"
+    PERSISTENT_NEGATIVE_HISTORY = "PERSISTENT_NEGATIVE_HISTORY"
+    RIVALRY = "RIVALRY"
+    PROLONGED_DISCONNECTION = "PROLONGED_DISCONNECTION"
+    COMBINED_DETERIORATION = "COMBINED_DETERIORATION"
 
 
 class PersonalGoalType(StrEnum):
@@ -154,6 +170,8 @@ class EventType(StrEnum):
     ROMANTIC_INTEREST_ENDED = "ROMANTIC_INTEREST_ENDED"
     MUTUAL_ROMANTIC_INTEREST_FORMED = "MUTUAL_ROMANTIC_INTEREST_FORMED"
     MUTUAL_ROMANTIC_INTEREST_ENDED = "MUTUAL_ROMANTIC_INTEREST_ENDED"
+    ROMANTIC_RELATIONSHIP_STARTED = "ROMANTIC_RELATIONSHIP_STARTED"
+    ROMANTIC_RELATIONSHIP_ENDED = "ROMANTIC_RELATIONSHIP_ENDED"
 
 
 MoneyCents = Annotated[int, Field(ge=0)]
@@ -255,6 +273,41 @@ class RomanticInterest(BaseModel):
     def validate_direction(self) -> Self:
         if self.source_agent_id == self.target_agent_id:
             raise ValueError("romantic interest requires two distinct agents")
+        return self
+
+
+class RomanticRelationship(BaseModel):
+    """One symmetric formal relationship; directional attraction remains separate."""
+
+    agent_a: str
+    agent_b: str
+    state: RomanticRelationshipState = RomanticRelationshipState.NONE
+    stability: float = Field(default=0.0, ge=0, le=100)
+    started_at: float | None = Field(default=None, ge=0)
+    ended_at: float | None = Field(default=None, ge=0)
+    last_duration_minutes: float | None = Field(default=None, ge=0)
+    last_interaction_at: float | None = Field(default=None, ge=0)
+    active_interaction_count: int = Field(default=0, ge=0)
+    low_stability_interactions: int = Field(default=0, ge=0)
+    relationship_count: int = Field(default=0, ge=0)
+    last_evaluated_interaction_id: str | None = None
+    last_transition_interaction_id: str | None = None
+    last_transition_reason: RomanticRelationshipTransitionReason | None = None
+    last_quality_target: float = Field(default=0.0, ge=0, le=100)
+    last_positive_ratio: float = Field(default=0.0, ge=0, le=1)
+    last_negative_ratio: float = Field(default=0.0, ge=0, le=1)
+    last_interaction_gap_minutes: float | None = Field(default=None, ge=0)
+    last_attraction_a_to_b: float = Field(default=0.0, ge=0, le=100)
+    last_attraction_b_to_a: float = Field(default=0.0, ge=0, le=100)
+    last_affinity: float = Field(default=0.0, ge=-100, le=100)
+    romantic_relationship_version: int = Field(default=1, ge=1)
+
+    @model_validator(mode="after")
+    def validate_pair(self) -> Self:
+        if self.agent_a >= self.agent_b:
+            raise ValueError("romantic relationship ids must be distinct and sorted")
+        if self.state == RomanticRelationshipState.DATING and self.started_at is None:
+            raise ValueError("an active romantic relationship requires a start time")
         return self
 
 
@@ -574,7 +627,7 @@ class WorldEvent(BaseModel):
 class WorldSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    version: str = "0.8"
+    version: str = "0.9"
     seed: int
     time: WorldTime
     map_width: int
@@ -583,6 +636,7 @@ class WorldSnapshot(BaseModel):
     agents: list[AgentState]
     relationships: list[SocialRelationship] = Field(default_factory=list)
     romantic_interests: list[RomanticInterest] = Field(default_factory=list)
+    romantic_relationships: list[RomanticRelationship] = Field(default_factory=list)
     active_social_interactions: list[SocialInteraction] = Field(default_factory=list)
     events: list[WorldEvent]
 

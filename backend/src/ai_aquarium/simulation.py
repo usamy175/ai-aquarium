@@ -17,7 +17,9 @@ from ai_aquarium.domain import (
     LocationFunction,
     RelationshipState,
     RomanticInterestState,
+    RomanticRelationshipState,
     SocialInteractionPhase,
+    SocialMemoryType,
     WebSocketEnvelope,
     WorldEvent,
     WorldSnapshot,
@@ -47,6 +49,10 @@ from ai_aquarium.needs import NeedAlert, advance_agent_needs
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
 from ai_aquarium.romance import RomanticOutcome, RomanticSystem
+from ai_aquarium.romantic_relationships import (
+    RomanticRelationshipOutcome,
+    RomanticRelationshipSystem,
+)
 from ai_aquarium.social import SocialOutcome, SocialParameters, SocialSystem
 from ai_aquarium.world import (
     MAP_HEIGHT,
@@ -169,6 +175,11 @@ class SimulationEngine:
             self.seed,
             interests=([] if persisted is None else persisted.romantic_interests),
         )
+        self.romantic_relationship_system = RomanticRelationshipSystem(
+            relationships=(
+                [] if persisted is None else persisted.romantic_relationships
+            ),
+        )
         self.social_system.migrate_legacy_relationships(
             self.agents, self.clock.total_minutes
         )
@@ -242,6 +253,9 @@ class SimulationEngine:
             agents=[agent.model_copy(deep=True) for agent in self.agents],
             relationships=self.social_system.relationship_snapshots(),
             romantic_interests=self.romantic_system.snapshots(),
+            romantic_relationships=(
+                self.romantic_relationship_system.snapshots()
+            ),
             active_social_interactions=self.social_system.interaction_snapshots(),
             events=list(reversed(self.events)),
         )
@@ -358,6 +372,15 @@ class SimulationEngine:
                 unavailable_agent_ids=unavailable_social_ids,
                 interested_target_ids=self.romantic_system.interested_targets(
                     agent.id
+                ),
+                dating_partner_ids=(
+                    {dating_partner}
+                    if (
+                        dating_partner
+                        := self.romantic_relationship_system.active_partner(agent.id)
+                    )
+                    is not None
+                    else set()
                 ),
             )
             context = DecisionContext(
@@ -660,6 +683,24 @@ class SimulationEngine:
                 second,
                 interaction.location_id,
             )
+            romantic_relationship_outcome = (
+                self.romantic_relationship_system.record_conversation(
+                    first,
+                    second,
+                    self.social_system.relationship_between(first.id, second.id),
+                    self.romantic_system.interest_between(first.id, second.id),
+                    self.romantic_system.interest_between(second.id, first.id),
+                    interaction_id=interaction.id,
+                    world_minutes=interval_end,
+                    mood_component=outcome.mood_component,
+                )
+            )
+            self._emit_romantic_relationship_outcome(
+                romantic_relationship_outcome,
+                first,
+                second,
+                interaction.location_id,
+            )
             conversation_stimulus = conversation_mood_stimulus(
                 outcome.affinity_delta,
                 self.mood_parameters,
@@ -841,6 +882,88 @@ class SimulationEngine:
                 cause=cause,
                 source_event_type=event_type,
                 related_agent=first,
+            )
+
+    def _emit_romantic_relationship_outcome(
+        self,
+        outcome: RomanticRelationshipOutcome,
+        first: AgentState,
+        second: AgentState,
+        location_id: str | None,
+    ) -> None:
+        transition = outcome.transition
+        if transition is None:
+            return
+        started = transition.current_state == RomanticRelationshipState.DATING
+        event_type = (
+            EventType.ROMANTIC_RELATIONSHIP_STARTED
+            if started
+            else EventType.ROMANTIC_RELATIONSHIP_ENDED
+        )
+        agents_by_id = {first.id: first, second.id: second}
+        agent_a = agents_by_id[outcome.relationship.agent_a]
+        agent_b = agents_by_id[outcome.relationship.agent_b]
+        evidence = transition.evidence
+        self._emit(
+            event_type,
+            agent_ids=[agent_a.id, agent_b.id],
+            location_id=location_id,
+            metadata={
+                "agent_a_id": agent_a.id,
+                "agent_a_name": agent_a.name,
+                "agent_b_id": agent_b.id,
+                "agent_b_name": agent_b.name,
+                "attraction_a_to_b": transition.attraction_a_to_b,
+                "attraction_b_to_a": transition.attraction_b_to_a,
+                "affinity": transition.affinity,
+                "mutual_interest_duration_minutes": (
+                    transition.mutual_interest_duration_minutes
+                ),
+                "relationship_duration_minutes": (
+                    transition.relationship_duration_minutes
+                ),
+                "stability_before": transition.stability_before,
+                "stability_after": transition.stability_after,
+                "quality_target": transition.quality_target,
+                "evidence_observations": evidence.observation_count,
+                "evidence_positive": evidence.positive_count,
+                "evidence_neutral": evidence.neutral_count,
+                "evidence_negative": evidence.negative_count,
+                "evidence_net_affinity_delta": evidence.net_affinity_delta,
+                "reason": transition.reason.value,
+                "interaction_id": transition.interaction_id,
+            },
+            importance=86 if started else 84,
+        )
+        memory_type = (
+            SocialMemoryType.ROMANTIC_RELATIONSHIP_STARTED
+            if started
+            else SocialMemoryType.ROMANTIC_RELATIONSHIP_ENDED
+        )
+        self.social_system.remember_romantic_transition(
+            agent_a,
+            agent_b,
+            event_type=memory_type,
+            interaction_id=transition.interaction_id,
+            world_minutes=transition.changed_at,
+            significance=82 if started else 92,
+        )
+        stimulus = stimulus_for_event(event_type, self.mood_parameters)
+        if stimulus is not None:
+            cause, delta = stimulus
+            self._apply_mood_change(
+                agent_a,
+                delta=delta,
+                cause=cause,
+                source_event_type=event_type,
+                related_agent=agent_b,
+            )
+            self._apply_mood_change(
+                agent_b,
+                delta=delta,
+                cause=cause,
+                source_event_type=event_type,
+                related_agent=agent_a,
             )
 
     def _begin_target_action_execution(
@@ -1208,6 +1331,9 @@ class SimulationEngine:
             new_events=pending_events,
             relationships=self.social_system.relationship_snapshots(),
             romantic_interests=self.romantic_system.snapshots(),
+            romantic_relationships=(
+                self.romantic_relationship_system.snapshots()
+            ),
             active_social_interactions=(
                 self.social_system.interaction_snapshots()
             ),

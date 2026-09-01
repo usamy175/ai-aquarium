@@ -8,6 +8,7 @@ from ai_aquarium.domain import (
     RomanticInterest,
     RomanticInterestState,
     SocialMemory,
+    SocialMemoryType,
     SocialRelationship,
 )
 
@@ -451,6 +452,7 @@ class RomanticSystem:
                 memory
                 for memory in memories
                 if memory.other_agent_id == target_agent_id
+                and memory.event_type == SocialMemoryType.CONVERSATION
             ),
             key=lambda memory: (memory.world_timestamp, memory.id),
             reverse=True,

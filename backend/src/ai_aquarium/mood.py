@@ -21,6 +21,8 @@ class MoodCause(StrEnum):
     GOAL_COMPLETED = "GOAL_COMPLETED"
     GOAL_ABANDONED = "GOAL_ABANDONED"
     MUTUAL_ROMANTIC_INTEREST = "MUTUAL_ROMANTIC_INTEREST"
+    ROMANTIC_RELATIONSHIP_STARTED = "ROMANTIC_RELATIONSHIP_STARTED"
+    ROMANTIC_RELATIONSHIP_ENDED = "ROMANTIC_RELATIONSHIP_ENDED"
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,8 @@ class MoodParameters:
     money_low: float = -4.0
     goal_completed: float = 4.0
     goal_abandoned: float = -2.0
+    romantic_relationship_started: float = 6.0
+    romantic_relationship_ended: float = -8.0
 
 
 @dataclass(frozen=True)
@@ -144,6 +148,14 @@ def stimulus_for_event(
         EventType.GOAL_ABANDONED: (
             MoodCause.GOAL_ABANDONED,
             policy.goal_abandoned,
+        ),
+        EventType.ROMANTIC_RELATIONSHIP_STARTED: (
+            MoodCause.ROMANTIC_RELATIONSHIP_STARTED,
+            policy.romantic_relationship_started,
+        ),
+        EventType.ROMANTIC_RELATIONSHIP_ENDED: (
+            MoodCause.ROMANTIC_RELATIONSHIP_ENDED,
+            policy.romantic_relationship_ended,
         ),
     }
     return values.get(event_type)

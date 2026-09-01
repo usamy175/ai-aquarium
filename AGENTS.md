@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 4C1: gradual, directional, history-driven romantic attraction layered conservatively over the complete Milestone 4B world, without dating or a formal romantic relationship.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 4C2: exclusive, symmetric, persistent `DATING` relationships that emerge conservatively from Milestone 4C1 attraction and completed social history.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -20,6 +20,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/personality.py`: seeded personality generation and bounded score modifiers; no action effects.
 - `backend/src/ai_aquarium/social.py`: partner discovery, bilateral reservations, conversations, symmetric affinity, bounded memories, and formal bond transitions.
 - `backend/src/ai_aquarium/romance.py`: directional attraction learning, romantic compatibility, interest hysteresis, and mutual-state detection from completed social history.
+- `backend/src/ai_aquarium/romantic_relationships.py`: symmetric dating formation, stability, exclusivity, deterioration, breakup, and transition evidence.
 - `backend/src/ai_aquarium/actions.py`: action lifecycle, duration, progress, and one-shot effect orchestration.
 - `backend/src/ai_aquarium/resources.py`: integer-cent money and minimal food purchase/consumption mutations.
 - `backend/src/ai_aquarium/economy.py`: deterministic housing profiles, recurring-expense periods, reserve transitions, bounded sleep-comfort effect, and persistent residential evaluations/moves.
@@ -96,7 +97,7 @@ cd frontend; npm run dev
 20. Social interactions are bilateral reservations owned by `SocialSystem`. Both agents share one interaction ID and phase; never reserve one participant twice.
 21. Affinity is one symmetric pair record keyed by sorted agent IDs and clamped to −100..100. Do not create directional duplicates.
 22. Social memories are typed, bounded per agent, and persisted atomically with agents, relationships, interactions, and events.
-23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Milestone 4C1 may apply only its bounded interested-target ranking bonus; dating, formal romantic relationships, jealousy, gossip, groups, reputation, gifts, and social obligations remain out of scope.
+23. `SOCIALIZE` may compete only while survival needs are non-critical and both participants are otherwise available. Romantic interest and dating may apply only bounded partner-ranking bonuses; jealousy, gossip, groups, reputation, gifts, and social obligations remain out of scope.
 24. Personality compatibility is centered against the fixed expected-pair baseline before affecting affinity. Preserve that neutral meaning and deterministic pair ordering; memories and cooldowns must not become implicit outcome modifiers.
 25. Location behavior is selected from structured `LocationFunction` capabilities. Do not infer food retail or employment behavior from display names or visual categories.
 26. Mundo V2 employment is deterministic from the world seed and stable agent IDs, independent of personality and input order. Preserve the fixed staffing mix unless a later scoped calibration explicitly changes it.
@@ -128,4 +129,10 @@ cd frontend; npm run dev
 52. Update attraction only after an idempotently completed bilateral conversation, from accumulated interactions, relationship age, bounded recent memories, directional compatibility, affinity, formal bond, and the pre-outcome shared mood context. Never create strong attraction at initialization or from proximity alone.
 53. `INTERESTED` formation requires centralized minimum attraction, history, age, and positive consistency. Ending uses a lower threshold, minimum duration, and contrary history/rivalry. Emit directional and mutual events only on real transitions and persist the completed-interaction keys.
 54. Existing interest may modify social partner ranking only through a bounded bonus smaller than the friendship bonus and reduced by low novelty. It cannot change social availability, bypass cooldown/distance/work/survival rules, reserve a partner, or alter conversation outcomes.
-55. Romantic state must not mutate personality, goals, money, housing, salary, needs, affinity, or formal bonds. The UI may explain authoritative directional state, but dating, commitment, exclusivity, jealousy, courtship actions, romance goals, and formal partnership remain future scope.
+55. Romantic state must not mutate personality, goals, money, housing, salary, needs, affinity, or formal bonds. The UI explains directional attraction separately from the authoritative symmetric dating state; courtship actions and romance goals remain out of scope.
+56. `RomanticRelationshipSystem` owns one symmetric sorted-pair record with only `NONE`/`DATING`. Directional attraction remains owned by `RomanticSystem`; never collapse the two models or infer one direction from the other.
+57. Dating formation is evaluated only after a real idempotently completed conversation. It requires sustained mutual interest, both attraction thresholds, minimum interaction history, positive bounded memories, acceptable affinity, no rivalry, and no active partner for either participant.
+58. An agent may participate in at most one active dating relationship. Validate exclusivity in the domain service, before repository writes, after reload, and before snapshots; never resolve overlapping persisted state by silently choosing a partner.
+59. Dating stability is a separate bounded 0–100 value derived from both directional attractions, symmetric affinity, recent conversation memories, interaction frequency/recency, and a small mood context. It must not be aliased to affinity or changed directly by economic state.
+60. Breakup requires minimum relationship duration, low-stability hysteresis across multiple completed interactions, and a structural deterioration reason. A breakup preserves directional attractions, affinity, friendship/rivalry, goals, and accounting; it emits one event plus bounded memories and temporary mood stimuli.
+61. Dating may only strengthen existing partner ranking by a bounded novelty-attenuated amount. It cannot reserve a partner permanently, create `DATE`, bypass cooldown/distance/work/survival/action commitment, or prevent either participant from socializing with third parties.

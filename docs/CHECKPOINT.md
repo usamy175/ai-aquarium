@@ -1,75 +1,86 @@
-# Checkpoint — Milestone 4C1 directional romantic interest
+# Checkpoint — Milestone 4C2 emergent romantic relationships
 
 Date: 2026-08-31
 
-Implementation base: `50dce7242d609adf282daf7a34da711e78708e8b` (`feat: add emergent residential mobility`).
+Implementation base: `55759e18e59299499bef7508ec617493a2fb9419` (`feat: add directional romantic interest`).
 
-Scope status: Milestone 4C1 is complete. It adds gradual, persistent, directional attraction and the lifecycle states `NONE`/`INTERESTED` over the unchanged 4B world. It does not add dating, a formal romantic relationship, exclusivity, jealousy, courtship actions, romantic goals, orientation modeling, class, advanced economy, or any later milestone.
+Scope status: Milestone 4C2 is complete. It adds sparse, exclusive, symmetric, persistent `DATING` relationships and history-driven breakup over the unchanged 4C1 directional-attraction model. It does not add marriage, sexual behavior, children, jealousy, infidelity, simultaneous relationships, polyamory, a dating market, romance actions/goals, gossip, class, advanced economy, LLMs, or later milestones.
 
 ## Architecture and behavioral contract
 
-- `romance.py` is the domain owner. `RomanticInterest(A → B)` and `RomanticInterest(B → A)` are separate 0–100 records; symmetric affinity and `FRIEND`/`RIVAL` remain owned by `social.py`.
-- Attraction begins at zero and updates only after an idempotently completed conversation. The target combines affinity (46%), source-specific deterministic romantic compatibility (24%), the source's six recent bounded memories (20%), a small friendship bonus or strong rivalry penalty, and at most ±3 percentage points from the shared pre-outcome mood component.
-- Relationship maturity requires both repetition and simulated time. Learning moves at 14% toward the contextual target, with a deterministic interaction-specific interpretation signal and a four-point per-conversation cap. Equal seed, IDs, history, memory, and interaction replay equally; there is no probabilistic trigger.
-- Formation requires attraction at least 27, eight interactions, fourteen days of relationship age, three positive recent memories, and at least 60% positive consistency. Rivalry blocks formation. Release requires seven days in state, attraction at or below 18, and sustained negative evidence or rivalry.
-- Mutual interest is derived only when both directional states are active. Numeric changes are silent. Directional formation/end and mutual formation/end emit typed events keyed to the completed interaction; mutual formation alone applies the small centralized +2 mood stimulus.
-- An interested target receives at most +0.04 in partner ranking, less than the +0.06 friend bonus and attenuated by low novelty. Attraction cannot create social availability or bypass needs, schedules, distance, pair/general cooldowns, bilateral reservation, or committed actions. It never changes conversation outcomes, affinity, bonds, goals, money, housing, salary, or needs.
-
-## Persistence, transport, and interface
-
-- Snapshot schema is v0.8. `romantic_interests` is an additive normalized SQLite table with the directional composite primary key, attraction/state, history timing/counts, last evaluated interaction, state/mutual transition idempotency keys, explainability fields, and schema version.
-- A copied 4B database migrated with its 10 agents, 47,320 events, and 44 existing social relationships unchanged; it began with zero romantic rows rather than fabricated historical attraction. The migrated copy returned `integrity_check=ok` and zero foreign-key violations.
-- Fresh-world saves persist romance atomically with agents, relationships, memories, interactions, events, goals, mood, and economy. The restart test preserves mutual records and ignores a repeated completed interaction without duplicating an event.
-- HTTP and WebSocket expose the same immutable v0.8 representation. The Portuguese selected-agent panel keeps symmetric social affinity separate from a directional attraction/debug section and shows `source → target`, attraction, state, compatibility, and confirmed mutuality. There are no permanent hearts or visual redesign.
+- `romance.py` still owns independent `A → B` and `B → A` attraction and `NONE`/`INTERESTED`. The new `romantic_relationships.py` owns one sorted symmetric pair with only `NONE`/`DATING`; affinity and `FRIEND`/`RIVAL` remain in `social.py`.
+- Formation is evaluated only after an idempotently completed conversation. It requires fourteen days of sustained mutual interest, attraction at least 35 in both directions, fourteen pair interactions, affinity at least +5, four positive memories, at least two-thirds positive consistency, no rivalry, and no active partner for either agent. Mutual interest and friendship alone do not guarantee dating.
+- Active exclusivity is checked on construction/restart, before repository writes, after transitions, and before snapshots. Invalid overlap is rejected rather than repaired by choosing a partner.
+- Dating stability is a separate bounded 0–100 value. Its target combines weaker attraction (30%), mean attraction (15%), affinity (20%), eight recent conversation memories (25%), interaction frequency/recency (7%), and pre-outcome mood context (3%). Each completed conversation moves stability only 22% toward the target and by at most six points.
+- Breakup requires at least 21 days together, stability at or below 32, three accumulated low-quality interactions, and a structural reason: rivalry, lost mutual interest, sustained negative history, prolonged disconnection, or combined deterioration. One bad interaction or temporary mood cannot end a healthy relationship.
+- `ROMANTIC_RELATIONSHIP_STARTED`/`ENDED` emit exactly once with both attractions, affinity, stability, quality, evidence, duration, reason, and the completed interaction ID. Each transition adds one bounded significant memory per participant and centralized temporary mood stimuli of +6/−8.
+- A breakup returns only formal state to `NONE`. It preserves both directional attractions, affinity, friendship/rivalry, goals, resources, housing, employment, and general social eligibility.
+- The active partner gets at most +0.075 in existing partner ranking, attenuated by novelty. Positive friendship and dating bonuses do not stack above this preference. Distance, pair/general cooldowns, third-party opportunity, survival, work, bilateral reservation, and action commitment remain authoritative. There is no `DATE` action.
+- Snapshot schema is v0.9. The additive `romantic_relationships` SQLite table stores symmetric state, stability, lifecycle timing/counts, evidence, and completed-interaction idempotency keys. Old worlds start with zero formal rows and retain all 4C1 attraction.
 
 ## Controlled validation
 
-- Identical completed histories with the same seed replay to identical directional snapshots.
-- Equal positive histories with high versus low directional compatibility produce materially different growth.
-- High affinity without sufficient accumulated history does not form interest; friendship alone does not guarantee interest; rivalry reduces attraction to less than 70% of the equivalent neutral history.
-- One direction can form while its reverse remains `NONE`; two directions form one mutual transition exactly once; duplicate completion is ignored.
-- Sustained negative history plus rivalry can release an old interest through the lower hysteresis threshold.
-- Critical hunger keeps `SOCIALIZE` unavailable even with an interested target.
-- Across 400 controlled partner opportunities, the interested target is preferred but receives under 70%; all five candidates continue to be selected.
+Thirteen focused tests cover the requested counterfactuals:
 
-## Deterministic multi-seed simulations — 30 days
+- persistent mutual attraction plus positive history forms dating;
+- recent mutual interest does not form immediately;
+- strong unilateral interest does not form;
+- rivalry blocks formation despite high bilateral attraction;
+- an occupied agent cannot start a second relationship;
+- both the service and repository reject overlapping active partners;
+- one negative interaction does not end a healthy relationship;
+- a long artificial trajectory forms on positive history, survives initially, deteriorates across repeated adverse interactions after the 21-day minimum, ends for a structural reason, and returns both agents to the ordinary social pool;
+- lifecycle memories and mood stimuli are typed, bounded, and symmetric;
+- restart after formation and after breakup preserves one record/event and ignores the already evaluated interaction;
+- 600 deterministic partner opportunities rank dating above friend above neutral, while every option remains reachable and dating stays below 70%.
 
-These approved runs were retained from the interrupted execution and were not repeated.
+No numeric calibration was made after seeing the simulation results.
 
-| Seed | Interested directions | Mutual | Avg / max attraction | Conversations | Shifts / purchases | Hunger max / energy min | Min money / misses |
-|---:|---:|---:|---:|---:|---:|---:|---:|
-| 17 | 0 | 0 | 8.10 / 25.48 | 212 | 251 / 81 | 88.90 / 41.37 | 2,700 / 1 |
-| 404 | 0 | 0 | 7.97 / 23.99 | 207 | 246 / 82 | 100.00 / 40.62 | 1,000 / 3 |
-| 9001 | 0 | 0 | 7.99 / 24.72 | 219 | 253 / 81 | 89.77 / 41.12 | 1,100 / 2 |
-| 2026 | 1 | 0 | 8.76 / 28.97 | 219 | 252 / 84 | 88.72 / 41.50 | 1,400 / 4 |
+## Deterministic simulations — 30 days
 
-Seeds 17, 404, and 9001 formed no interest. Seed 2026 formed only `agent-08 → agent-04` at minute 34,150 (day 24), with attraction 27.49 and compatibility 0.6167. There was no quota, mutual state, release, duplicate, deadlock, or abnormal pair concentration. Every agent still had 8–9 distinct partners. Seed 404 reproduced its pre-existing bounded hunger-100 episode and recovered without inconsistency; it was not caused by romance.
+All four 30-day runs produced zero formal relationships, which is expected because formation requires long reciprocal history. Seeds 17, 404, and 9001 retained zero interested directions; seed 2026 reproduced its single unilateral `agent-08 → agent-04` interest. Counts were:
 
-## Deterministic seed 2026 — 100 days
+| Seed | Conversations | Shifts | Purchases | Max hunger | Min energy | Min money | Dating start/end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 17 | 212 | 251 | 81 | 88.90 | 41.37 | 2,700 | 0 / 0 |
+| 404 | 207 | 246 | 82 | 100.00 | 40.62 | 1,000 | 0 / 0 |
+| 9001 | 219 | 253 | 81 | 89.77 | 41.12 | 1,100 | 0 / 0 |
+| 2026 | 219 | 252 | 84 | 88.72 | 41.50 | 1,400 | 0 / 0 |
 
-- All 90 possible directional records accumulated real history. Fifteen directions (16.7%) ended `INTERESTED`: five mutual pairs and five additional unilateral directions. No interest dissolved and no transition duplicated.
-- Mutual pairs: `01 ↔ 06`, `02 ↔ 03`, `03 ↔ 04`, `04 ↔ 06`, and `04 ↔ 08`. Remaining unilateral directions: `01 → 04`, `05 → 02`, `07 → 03`, `09 → 03`, and `10 → 06`.
-- Mean attraction was 23.13 and maximum 58.10 (`06 → 01`). Incoming interest was concentrated but not exclusive: agents 03 and 04 received four directions each, 06 received three, 02 received two, and 01/08 received one each. All ten agents had at least one outgoing interest by day 100; this emerged without a quota.
-- The day-24 `08 → 04` interest remained unilateral for about nineteen days. `04 → 08` formed at minute 61,515 (day 43), producing one mutual event. `09 → 03` formed on day 31 and remained unilateral. `01 → 06` formed on day 39, the reverse direction on day 40, and their attractions reached 54.66/58.10 by day 100. `03 ↔ 04` formed together on day 55 and reached 54.55/53.85.
-- There were 652 conversations. Every one of the 45 pairs interacted, every agent had all nine possible partners, the busiest pair represented 6.13%, and the five busiest pairs 26.07%. Pair counts ranged from 2 to 40. This rejects partner monopolization despite the bounded preference.
-- Formal bonds ended as 41 neutral, two friends, and two rivals, with two formations of each and no bond release. Romance neither mutates nor guarantees those states: some mutual interests coincide with friendship because both consume positive history, while rival pairs did not form interest.
-- The world completed 838 shifts and 274 purchases. Hunger peaked at 89.60, energy bottomed at 40.87, and there were zero critical observations. Minimum observed money was 100 cents, no agent reached zero, final balances ranged from 1,300 to 53,100 cents, reserve reached a minimum 1.00 day, and 31 recurring expenses were missed. There were four housing upgrades and one downgrade.
-- Goals completed 75 times and abandoned 9 times. There were zero duplicate salary, recurring, home, goal, or romantic transitions; zero invalid resource/social/goal observations; zero committed/social interruption; and zero deadlock or stuck interaction.
+The seed-404 critical-hunger interval occurred with no romantic interest or formal relationship, so it is inherited economic/behavioral variance rather than a 4C2 effect. Every run had zero duplicate salary, expense, home, goal, romantic-interest, or formal-relationship transition; zero invalid observations; and zero committed/social interruption or stuck action.
 
-Compared with the 4B seed-2026 baseline, conversations changed −5, shifts −7, purchases +1, maximum hunger +0.88, minimum energy −0.01, and observed minimum money −250 cents. Final bonds changed from three friends/one rival to two friends/two rivals, and home moves from four to five. These are bounded deterministic trajectory cascades after partner ranking changes, not direct romantic effects on work, needs, economy, housing, goals, affinity, or bond rules. All remain within the 4B sustainability envelope.
+## Deterministic simulations — 100 days
 
-## Calibration decision
+| Seed | Mutual pairs | Unilateral directions | Start/end | Active at end | Conversations | Shifts | Purchases | Max hunger | Min energy | Min money |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 17 | 3 | 2 | 0 / 0 | 0 | 643 | 841 | 271 | 89.77 | 40.25 | 1,300 |
+| 404 | 6 | 2 | 0 / 0 | 0 | 602 | 822 | 266 | 100.00 | 40.62 | 250 |
+| 9001 | 3 | 0 | 1 / 0 | 1 | 634 | 829 | 269 | 100.00 | 41.00 | 0 |
+| 2026 | 5 | 5 | 1 / 0 | 1 | 652 | 838 | 274 | 89.60 | 40.87 | 100 |
 
-No post-simulation numeric calibration was justified. One hundred days naturally produced more interests than thirty days because the formation contract explicitly requires long history; the outcome stayed sparse at 15 of 90 directions. Although agents 03 and 04 attracted more incoming directions, the complete 45-pair network, nine partners per agent, 6.13% busiest-pair share, and absence of interruption show no behavioral isolation. Changing thresholds to make the distribution look more even would be artificial.
+- Seed 2026 formed `agent-01 ↔ agent-06` on day 98 after 84,960 minutes (59 days) of mutual interest and 40 pair conversations. Attraction was 54.66/58.10, affinity 25.97, and initial/final stability 67.22. Four other mutual pairs did not yet satisfy every formation criterion. The relationship was only 2,240 minutes old at the final instant; one partner still completed two third-party conversations.
+- Seed 9001 formed `agent-01 ↔ agent-05` on day 77 after 43,045 minutes (29.89 days) of mutual interest. Initial stability was 67.75 and reached 71.37 after 22.51 days. Each participant completed eight conversations with the partner while also completing 11 and 16 conversations with third parties.
+- Seeds 17 and 404 formed no relationship despite three and six mutual pairs. Across all seeds, fifteen mutual pairs remained unformalized and eight of ten agents in each dating seed had never dated. There was no quota or forced pairing.
+- Final friendship/rivalry counts were 0/3 (seed 17), 3/3 (404), 1/4 (9001), and 2/2 (2026). Dating remained independent: the two formed pairs happened also to be friends because both consumed sustained positive history, but friendship is not a formal prerequisite.
+- Sociability/conversation correlation remained 0.8043, 0.8796, 0.8836, and 0.9291. All agents retained all nine possible partners at 100 days. Busiest-pair shares remained 6.38%, 4.98%, 5.84%, and 6.13%.
+- Goal completion/abandonment counts were 70/11, 64/14, 64/14, and 75/9. Home moves were 6 upgrades + 1 downgrade, 6 + 2, 6 + 3, and 4 + 1. Zero duplicate transitions, overlapping partners, invalid state/resource/social/goal observations, deadlocks, or committed/social interruptions occurred.
+- Seed 404 reached hunger 100 without dating. Seed 9001 inherited one agent reaching money zero and hunger 100; the exact 4C1 comparison reproduced the same 829 shifts, 269 purchases, need extremes, money range, expenses, goals, home moves, and bonds. These are not effects of formal dating.
+
+## Exact 4C1 comparison
+
+The seed-9001 100-day run was repeated from an isolated archive of commit `55759e18`. 4C2 matched the baseline exactly for 634 conversations, pair-count range 4–37, all nine partners per agent, 829 shifts, 269 purchases, needs, money, recurring misses, economy dispersion, nine home moves, goals, one friendship, and four rivalries. Only the dating pair's internal trajectory changed slightly after formation: final affinity was 36.55 instead of 36.75 and directional attractions changed by +0.08/−0.50 through the intended bounded mood/partner-selection feedback. No cross-system rule or action availability changed.
+
+Seed 2026 likewise matched the documented 4C1 baseline exactly through 100 days for 652 conversations, 838 shifts, 274 purchases, needs, economy, goals, home moves, and formal bonds; its relationship formed only near the final instant.
 
 ## Final validation and limitations
 
-- Backend: 155 tests pass. Ruff passes for source, tests, and scripts. mypy strict passes for 22 source files.
+- Backend: 168 tests pass. Ruff passes for source, tests, and the long-run script. mypy strict passes for 23 source files.
 - Frontend: 6 tests pass; ESLint, TypeScript strict, and Vite production build pass. Only the existing Starlette/httpx deprecation and large Phaser bundle warnings remain non-blocking.
-- A fresh isolated live SQLite world returned `/api/health=ok`, HTTP snapshot v0.8 with ten agents, accepted live `/ws` connections, and persisted directional rows without duplicate keys. `integrity_check=ok` and foreign-key violations were zero.
-- The real browser stayed `Ao vivo`; its filled panel displayed `Caio → Hugo`, numeric attraction, compatibility, state, and lack of confirmed reciprocity separately from symmetric affinity. Layout defects and browser console warnings/errors were zero.
-- No dissolution occurred naturally in the four 30-day or seed-2026 100-day runs. Controlled history proves the release path and idempotency, but long-horizon frequency under adverse evolving histories remains future calibration evidence rather than a reason to force an ending.
-- The current preference model uses source-specific trait ideals only. It deliberately does not encode orientation, gender preference, physical attraction, dating availability, exclusivity, jealousy, courtship, or formal partnership.
-- Attraction is updated only by conversations and sees only the bounded memory window plus aggregate relationship state. It is not a full autobiographical or narrative model.
+- A copied 4C1 SQLite world migrated with ten agents and 22 directional-interest rows unchanged, created zero fabricated formal rows, and returned `integrity_check=ok` with zero foreign-key violations. A controlled persisted active relationship survived live ticking without duplicate pair rows.
+- HTTP returned snapshot v0.9 with `romantic_relationships`; live `/ws` delivered v0.9, reconnected after backend restart, and kept the UI clock moving.
+- The real browser displayed both the empty formal state and `Namorando Bruno`, stability, start day, and recent quality separately from directional attraction. The console had zero errors or warnings and no layout defect was observed.
+- No natural breakup occurred in eight 30/100-day runs. The controlled multi-week adverse trajectory proves breakup, restart, and re-entry behavior, but natural breakup frequency needs longer observational evidence; thresholds were not weakened to manufacture one.
+- Stability updates only when the pair completes a conversation. Prolonged disconnection is therefore evaluated on renewed contact rather than by a background per-tick breakup sweep.
+- The system has no dating phase/action, romantic goal, orientation model, cohabitation, marriage, sex, children, jealousy, infidelity, multiple partners, dating market, gifts, obligations, or dialogue. It is a deliberately small formal layer over ordinary `SOCIALIZE`.
 
-Resume from the dedicated Milestone 4C1 commit recorded by `git log -1`. Confirm a clean Git tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any later milestone. Do not advance directly into dating or a formal romantic relationship without an explicitly scoped milestone.
+Resume from the dedicated Milestone 4C2 commit recorded by `git log -1`. Confirm a clean Git tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this file before any later milestone. Do not advance beyond 4C2 without an explicitly scoped milestone.

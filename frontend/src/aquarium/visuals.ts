@@ -99,7 +99,7 @@ export function eventCategory(type: EventType): EventCategory {
     || type.startsWith('SOCIAL')
     || type.startsWith('FRIENDSHIP')
     || type.startsWith('RIVALRY')
-    || type.includes('ROMANTIC_INTEREST')
+    || type.includes('ROMANTIC_')
     || type === 'AFFINITY_CHANGED'
   ) {
     return 'social';

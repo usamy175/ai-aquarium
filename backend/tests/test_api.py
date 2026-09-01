@@ -23,8 +23,8 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         assert health.status_code == 200
         assert health.json()["agents"] == 10
         assert world.status_code == 200
-        assert world.json()["version"] == "0.8"
-        assert websocket_world["version"] == "0.8"
+        assert world.json()["version"] == "0.9"
+        assert websocket_world["version"] == "0.9"
         assert len(world.json()["agents"]) == 10
         action_fields = {
             "hunger",
@@ -89,11 +89,13 @@ def test_health_and_world_endpoints(tmp_path: Path, monkeypatch: object) -> None
         assert {
             "relationships",
             "romantic_interests",
+            "romantic_relationships",
             "active_social_interactions",
         }.issubset(world.json())
         assert {
             "relationships",
             "romantic_interests",
+            "romantic_relationships",
             "active_social_interactions",
         }.issubset(websocket_world)
     finally:
