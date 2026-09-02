@@ -199,4 +199,21 @@ The real 30-day stream presented 24 personal-goal, six economy, two survival, tw
 
 Milestone 5A2 deliberately does not add capture, MediaRecorder, rolling buffers, FFmpeg, automatic screenshots, vertical crop, captions, narration, generated prose, LLMs, publication/platform integration, or new simulation/social/economic behavior.
 
+## Milestone 5B — Capture / Rolling Buffer V1
+
+Status: complete on 2026-09-01. This slice is an opt-in browser recording observer over the completed 5A2 Director and does not change simulation, scoring, story threads, attention, or camera behavior.
+
+- [x] Capture the real Phaser canvas with `captureStream(30)` and a dynamically supported VP9/VP8/WebM `MediaRecorder`, without adding a heavy media dependency or artificial upscale.
+- [x] Keep capture OFF by default and expose explicit Debug ON/OFF, live buffer duration/chunks/estimated bytes, recording/session state, saved count, last result, MIME, error/retry, and a marked manual test trigger.
+- [x] Maintain a strictly bounded rolling buffer with 15-second requested pre-roll, 20-second post-roll, one-second chunks, 32 MiB/64-chunk memory limits, 50-second maximum session, and release old epochs after rotation/upload.
+- [x] Automatically capture only `FOCUS` and `HIGHLIGHT`; never capture `CARD`; extend one active clip for nearby eligible events while preserving one primary and at most 16 secondary triggers.
+- [x] Keep `CaptureSession` separate from `DirectedMoment` and retain score components, category, participants, thread, simulated time, actual timing, dimensions, FPS, codec/MIME, status, result, and error.
+- [x] Add a fixed-purpose `POST /api/captures/raw` route that streams bounded WebM input, strictly validates bounded metadata/MIME, generates server-owned UUID filenames, and atomically writes same-stem video and JSON under `captures/raw/` without SQLite or client paths.
+- [x] Add pure temporal-policy tests for expiry, limits, pre/post-roll, session extension, secondary triggers, OFF, upload states, and non-mutation, plus backend decoder/storage/route rejection and cleanup tests.
+- [x] Validate real browser recording, automated upload, controlled `CARD → FOCUS → HIGHLIGHT` replay, nearby-event coalescing, WebSocket continuity, console cleanliness, SQLite integrity, and opening a resulting WebM in the local media player.
+
+The real browser selected `video/webm;codecs=vp9`. Four raw clips were produced: a 31.16-second manual pipeline clip (2,120,244 bytes), a 32.77-second FOCUS clip (2,220,496 bytes), a 26.02-second HIGHLIGHT clip (1,701,985 bytes), and a 31.03-second combined FOCUS/HIGHLIGHT clip (2,020,982 bytes). All used the real 817×620 canvas at 30 FPS, had non-empty same-stem JSON metadata, and were written without human download interaction. The combined clip preserved `FRIENDSHIP_FORMED` as primary and `HOME_CHANGED` as secondary. After three automated clips the rolling buffer remained about 8.1 seconds, eight chunks, and 0.47 MiB rather than growing with saved history; OFF immediately reduced it to zero.
+
+Raw V1 intentionally excludes DOM HUD/cards/panels/daylight overlay, audio, persistent chunks, remuxing, editing, crop, captions, narration, thumbnails, publishing, and Short Factory. Actual pre-roll is bounded by the current complete recorder epoch and can be shorter just after enabling or rotation. A reload discards the buffer and session metrics; completed files remain on disk.
+
 LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.

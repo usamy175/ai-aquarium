@@ -1,4 +1,48 @@
-# Checkpoint — Milestone 5A2 Director Visual V1
+# Checkpoint — Milestone 5B Capture / Rolling Buffer V1
+
+Date: 2026-09-01
+
+Implementation base: `043581ae0ca8fcfe40e4ce38ef65ff70eb74a227` (`feat: add automatic spectator director`).
+
+Scope status: Milestone 5B is complete as an opt-in auxiliary observer. The real Phaser canvas can maintain a bounded pre-roll and automatically save raw FOCUS/HIGHLIGHT clips with structured metadata. The completed Milestone 4C2 world, 5A1 scoring/thread model, and 5A2 Director/camera lifecycle are unchanged. There is no Short Factory, editing, generated media, or publication integration.
+
+## Capture architecture and policy
+
+- `frontend/src/aquarium/capture.ts` owns pure timing/state policy; `rollingCapture.ts` owns browser media APIs and upload; `CaptureSession` remains distinct from `DirectedMoment`. `AquariumCanvas` exposes only its existing Phaser canvas to React.
+- Capture defaults OFF. ON uses `canvas.captureStream(30)` and chooses supported MIME in VP9 → VP8 → WebM order. The real validation selected `video/webm;codecs=vp9` at the canvas's native 817×620 resolution and configured 2.5 Mbps video bitrate.
+- Requested pre/post-roll is 15/20 real seconds. Recorder chunks are requested every second, the rolling window is capped at 32 MiB and 64 chunks, one session at 50 seconds, and secondary triggers at 16. Idle recorder epochs rotate at the pre-roll boundary so every saved clip uses ordered chunks from one WebM container epoch; actual pre-roll can be shorter immediately after enabling/rotation.
+- Only new `FOCUS`/`HIGHLIGHT` moments trigger automatically. `CARD` is ignored. A nearby eligible moment extends the same bounded session and is stored as a secondary trigger while the primary trigger stays immutable. Director OFF yields no automatic clips; the Debug-only test trigger is explicitly `MANUAL_TEST`.
+- Capture observes what actually happened and never delays a moment, holds the camera, modifies selection, or feeds state to the backend simulation. The video contains the Phaser world, characters, camera motion, and Phaser effects. DOM clock/HUD, CSS daylight overlay, cards, controls, and panels are outside the raw file by design.
+
+## Storage and failure boundary
+
+- `POST /api/captures/raw` is the only upload surface. It accepts only normalized WebM MIME, a strict base64-JSON metadata header capped at 16 KiB, and a streamed body capped at 64 MiB. The client supplies no path or filename.
+- `RawCaptureStorage` resolves one configured fixed directory, creates a server UUID/time stem, writes a temporary body, and publishes same-stem `.webm`/`.json` files with cleanup on any failure. It does not execute media or store chunks/metadata in SQLite.
+- Only one finalized payload may await upload. A single failed Blob remains available for explicit retry; there is no infinite offline queue. MediaRecorder, codec, stream, or upload failure changes only Capture state. The Director, WebSocket, UI, and simulation continue.
+- OFF stops recorder/tracks and clears buffer/session/retry. Reload may lose the rolling buffer and session metrics; this is an explicit V1 limitation. Completed files remain under `captures/raw/`, whose generated contents are Git-ignored.
+
+## Real capture and replay evidence
+
+- Manual Debug capture generated `clip-20260901T202824-cb50a66e603d.webm`: 2,120,244 bytes, 31.16 seconds, 11.14-second actual pre-roll, 20-second post-roll, 817×620, 30 FPS, VP9, plus valid same-stem JSON.
+- Controlled `CARD` (`GOAL_ABANDONED`, score 55) produced no file. FOCUS (`RECURRING_EXPENSE_MISSED`, 70) generated `clip-20260901T203144-c067255fed82.webm`: 2,220,496 bytes, 32.77 seconds, 12.74-second pre-roll. HIGHLIGHT (`ROMANTIC_RELATIONSHIP_STARTED`, 90) generated `clip-20260901T203210-845e98e28d18.webm`: 1,701,985 bytes, 26.02 seconds, 5.99-second pre-roll.
+- Nearby FOCUS (`FRIENDSHIP_FORMED`, 70) followed five seconds later by HIGHLIGHT (`HOME_CHANGED`, 95) created one extended clip, `clip-20260901T203241-d867b242792a.webm`: 2,020,982 bytes, 31.03 seconds, 5.98-second pre-roll. Its JSON kept friendship as primary and home change as one secondary trigger.
+- Files were non-empty, WebM/VP9, paired with structured JSON, and generated through automatic backend upload rather than browser download. The latest WebM opened in the Windows media player. The moving Phaser scene and Director camera were present; DOM elements were absent as specified.
+- After the three automatic clips, the active rolling buffer was about 8.1 seconds/eight chunks/0.47 MiB and did not retain prior clip Blobs. Switching OFF immediately reported zero duration, chunks, and bytes while retaining only bounded scalar clip metrics.
+- The live isolated backend and frontend stayed connected, the clock advanced through capture/upload, browser console remained free of warnings/errors, and the Director continued presenting. Controlled restart/reconnection did not permanently disable capture.
+
+## Validation and current boundary
+
+- Final gates pass: 186 backend tests; Ruff over source/tests/scripts; mypy strict over 25 backend source files; 33 frontend tests; ESLint; TypeScript strict; and Vite production build. The build is JS 1,477.60 kB / 405.05 kB gzip and CSS 31.67 kB / 7.16 kB gzip. Only the inherited Starlette/httpx deprecation and Phaser chunk-size notice remain.
+- Backend coverage adds strict metadata decoding, server-owned filenames, byte limits, empty/wrong-MIME rejection, partial-file cleanup, atomic pairs, and endpoint success/rejection. Frontend coverage adds nine pure capture-policy tests: ring expiry/caps, CARD exclusion, FOCUS/HIGHLIGHT/manual admission, pre/post-roll, retained active pre-roll, overlap/extension, maximum duration/secondary cap, OFF, upload success/error, and input non-mutation.
+- No simulation, event-scoring, story-thread, Director threshold, attention, or camera module changed. Capture adds no SQLite table; the isolated database retained `integrity_check=ok` and zero foreign-key violations.
+- Raw V1 has no audio, DOM composition, persistent buffer, background-service recording, clip browser/gallery, remux/editing, 9:16 crop, overlays, captions, narration, music, thumbnails, publishing, FFmpeg production pipeline, LLM, or Short Factory.
+- The browser controls clip duration using MediaRecorder elapsed time and single-epoch chunks. Container inspection is limited to the recorded metadata and successful native-player opening; no production transcoder or probe dependency was introduced.
+
+Resume from the dedicated Milestone 5B commit recorded by `git log -1`. Confirm a clean tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this checkpoint before any later slice. Do not begin Short Factory, editing, crop, caption, narration, or publication without a separately explicit request.
+
+---
+
+## Previous checkpoint — Milestone 5A2 Director Visual V1
 
 Date: 2026-09-01
 

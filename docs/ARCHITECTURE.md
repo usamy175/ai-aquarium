@@ -25,6 +25,12 @@ FastAPI transport ──► SimulationEngine ──► World clock
                            │                    │
                            │                    ▼
                            │              Frontend Director
+                           │                    │
+                           │                    ▼
+                           │              Rolling Capture
+                           │                    │
+                           │                    ▼
+                           │              raw WebM + JSON
                            ▼
                     SQLAlchemy repository
                            ▼
@@ -249,6 +255,8 @@ Startup uses additive migrations for existing SQLite worlds. In addition to Mile
 
 FastAPI routes only query the engine and serialize results. The WebSocket endpoint subscribes to bounded queues; slow clients drop obsolete snapshots instead of applying backpressure to the simulation.
 
+Milestone 5B adds one deliberately narrow write route, `POST /api/captures/raw`. It accepts only a WebM request body and validated, size-limited capture metadata in `X-Aquarium-Capture-Metadata`; the server generates a UUID-based filename inside its configured fixed directory. MIME, body size, metadata shape, and empty bodies are rejected before publication. The body is streamed to a temporary file and the same-stem WebM/JSON pair is published atomically with cleanup on failure. The client cannot supply a filename or filesystem path, uploaded media is never executed, and capture files are not stored in SQLite.
+
 ### Automatic spectator Director
 
 Milestone 5A2 adds `frontend/src/aquarium/director.ts` as a pure presentation reducer over new backend-authored `ScoredEvent` records. React matches each score to its immutable source `WorldEvent` and optional backend `StoryThread`, marks retained history as seen on initial load, and submits only later scores. The frontend never recomputes base, rarity, repetition, magnitude, continuity, or the final score. `DirectedMoment` is an ephemeral decision containing the source event identity/type/sequence, unchanged score/category/participants/location/thread/timestamp, one of `IGNORE`/`CARD`/`FOCUS`/`HIGHLIGHT`, a suggested visual target and duration, attention priority, explicit reason codes, and its relation to the current moment. It is neither a domain event nor persisted state.
@@ -259,9 +267,19 @@ An event in the current `StoryThread` updates the card/focus in place and may ex
 
 Manual pan, zoom, canvas selection, follow, overview, or future explicit location focus immediately clears current/queued automatic attention and establishes a 12-second frontend-local override. Natural completion is the only path that automatically returns to overview; manual or OFF transitions leave the spectator's camera untouched. Director state defaults ON, can be switched OFF locally, and never replays scores observed while OFF. Debug shows the current decision, unchanged score, level, thread, reasons, four-item queue, override, aggregate session metrics, and a 30-item history that retains at most eight routine ignores. No policy runs per Phaser frame: React reacts only to new scores and scheduled visual expirations.
 
+### Rolling video capture
+
+Milestone 5B adds an optional browser-only observer after the Director. `CaptureSession` is intentionally separate from `DirectedMoment`: it records one immutable primary trigger, optional bounded secondary triggers, score components, story/thread context, simulated timestamp, requested and actual pre/post-roll, canvas dimensions, FPS, selected MIME, status, stored reference, and error. Capture never emits a world event, changes a score, holds a camera focus, advances time, or feeds back into the simulation or Director.
+
+`RollingCaptureController` captures the actual Phaser `HTMLCanvasElement` with `captureStream(30)` and one `MediaRecorder`, preferring VP9, then VP8, then generic WebM according to `MediaRecorder.isTypeSupported`. The stream contains the world, characters, Director camera movement, and Phaser-rendered effects exactly as displayed. React HUD, clock, daylight CSS overlay, cards, controls, and Debug panels are DOM and deliberately remain outside the raw video; V1 does not attempt fragile DOM-to-canvas composition. The future editing layer can reconstruct overlays from the structured JSON.
+
+Capture is OFF by default and has an explicit local Debug toggle. ON maintains complete recorder epochs in a bounded pre-roll buffer: requested pre-roll is 15 seconds, post-roll is 20 seconds, chunks are requested every second, memory is capped at 32 MiB and 64 chunks, and one clip is capped at 50 seconds. Idle recording rotates at the pre-roll boundary so a saved clip is made only from ordered chunks produced by one recorder epoch rather than concatenating unrelated WebM containers. Consequently actual pre-roll is up to 15 seconds and can be shorter immediately after enabling or rotating the recorder. Old epochs and chunks are released rather than accumulating across clips.
+
+Only `FOCUS` and `HIGHLIGHT` start automatic capture; `CARD` never does. A nearby eligible moment extends the active post-roll within the hard duration cap and becomes one of at most 16 secondary triggers while the original trigger remains primary. A Debug-only manual trigger exercises the pipeline and is marked `MANUAL_TEST`; Director OFF cannot create automatic clips. At most one finalized payload awaits upload. One failed Blob can be retried explicitly, but there is no unbounded offline queue, SQLite/localStorage chunk persistence, or restoration across reload. Unsupported MIME, recorder, stream, and upload failures remain local capture errors; Director, UI, WebSocket, and simulation continue normally.
+
 ### Frontend
 
-React owns layout, connection state, the global clock/HUD, mode selection, categorized feeds, the single important-event card lifecycle, Director scheduling, camera controls, and selected-agent panels. Visual Pass V2 exposes two views over exactly the same immutable snapshot. `Spectator` is the default human layer: current activity, readable mood, profession, home/comfort/cost, personal goal, formal partner, liquid balance, material pressure, friends, and rivals. `Debug` preserves every Visual V1 surface and adds a compact Director diagnostic section: needs, mood recovery, goals and progress, complete accounting and residential explanations, employment, personality, all symmetric relationships/memories, formal dating and stability, directional attraction, seven Utility AI candidates, modifier decomposition, coordinates, and visual-attention state. Toggling the mode never reconnects, restarts, advances, or mutates the world.
+React owns layout, connection state, the global clock/HUD, mode selection, categorized feeds, the single important-event card lifecycle, Director scheduling, rolling-capture orchestration, camera controls, and selected-agent panels. Visual Pass V2 exposes two views over exactly the same immutable snapshot. `Spectator` is the default human layer: current activity, readable mood, profession, home/comfort/cost, personal goal, formal partner, liquid balance, material pressure, friends, and rivals. `Debug` preserves every Visual V1 surface and adds compact Director and Capture diagnostics: needs, mood recovery, goals and progress, complete accounting and residential explanations, employment, personality, all symmetric relationships/memories, formal dating and stability, directional attraction, seven Utility AI candidates, modifier decomposition, coordinates, visual-attention state, buffer duration/chunks/bytes, current capture session, saved count, last result, MIME, and recoverable error. Toggling the view never reconnects, restarts, advances, or mutates the world.
 
 `spectator.ts` remains the pure card-copy, ambient-light, temporary-indicator, selection, and camera-framing boundary. Milestone 5A2 reuses its single `ImportantEventCard` renderer but moves automatic admission/queueing to `director.ts`. Routine events remain available in Debug; Spectator still keeps a concise event feed. The initial scored snapshot is marked seen, so reloading a mature world does not replay retained observer history as if it happened now.
 
@@ -275,7 +293,7 @@ One DOM overlay derives a smoothly interpolated dawn/day/dusk/night tint solely 
 
 ## Configuration
 
-All backend settings use the `AQUARIUM_` prefix. Important values include seed, simulated minutes per real second, tick frequency, save interval, database URL, recurring-expense period, basic recurring cost, low-reserve threshold, housing-evaluation period, moving cost, move cooldown, stability/pressure periods, upgrade reserves, and projected coverage. Vite accepts `VITE_API_BASE_URL` for a non-default backend origin.
+All backend settings use the `AQUARIUM_` prefix. Important values include seed, simulated minutes per real second, tick frequency, save interval, database URL, recurring-expense period, basic recurring cost, low-reserve threshold, housing-evaluation period, moving cost, move cooldown, stability/pressure periods, upgrade reserves, projected coverage, the fixed raw-capture directory, maximum capture body size, and maximum metadata size. Vite accepts `VITE_API_BASE_URL` for a non-default backend origin. Frontend capture timing, chunk, memory, MIME preference, FPS, and bitrate parameters are centralized in `frontend/src/aquarium/capture.ts`.
 
 ## Scalability path
 

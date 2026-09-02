@@ -1,9 +1,16 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from ai_aquarium.capture import (
+    CaptureTooLargeError,
+    CaptureValidationError,
+    RawCaptureStorage,
+    StoredCaptureReference,
+    decode_capture_metadata,
+)
 from ai_aquarium.config import Settings
 from ai_aquarium.domain import WebSocketEnvelope, WorldEvent, WorldSnapshot
 from ai_aquarium.persistence import WorldRepository
@@ -37,7 +44,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings_for_middleware.cors_origins,
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -62,6 +69,34 @@ async def events(
     request: Request, limit: int = Query(default=30, ge=1, le=100)
 ) -> list[WorldEvent]:
     return get_engine(request).snapshot().events[:limit]
+
+
+@app.post("/api/captures/raw", response_model=StoredCaptureReference, status_code=201)
+async def upload_raw_capture(
+    request: Request,
+    x_aquarium_capture_metadata: str = Header(),
+) -> StoredCaptureReference:
+    """Accept one validated WebM plus its bounded metadata; never a client path."""
+
+    settings: Settings = request.app.state.settings
+    try:
+        metadata = decode_capture_metadata(
+            x_aquarium_capture_metadata,
+            maximum_bytes=settings.capture_metadata_header_max_bytes,
+        )
+        storage = RawCaptureStorage(
+            settings.capture_directory,
+            maximum_bytes=settings.capture_max_upload_bytes,
+        )
+        return await storage.store(
+            request.stream(),
+            content_type=request.headers.get("content-type", ""),
+            metadata=metadata,
+        )
+    except CaptureTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except CaptureValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.websocket("/ws")

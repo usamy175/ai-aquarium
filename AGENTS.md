@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5A2: a frontend-only automatic spectator Director that consumes the completed Milestone 5A1 scores and bounded story threads without changing the completed Milestone 4C2 simulation.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5B: an opt-in browser rolling capture that turns eligible frontend `DirectedMoment` records into bounded raw WebM clips plus structured metadata without changing the completed Milestone 4C2 simulation, 5A1 scorer, or 5A2 Director.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -30,9 +30,12 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/simulation.py`: authoritative tick loop and orchestration.
 - `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
 - `backend/src/ai_aquarium/api.py`: thin HTTP/WebSocket transport.
+- `backend/src/ai_aquarium/capture.py`: strict metadata validation and fixed-directory raw WebM storage; no simulation or SQLite dependency.
 - `frontend/src/aquarium/`: Phaser rendering only.
 - `frontend/src/aquarium/spectator.ts`: pure presentation policy for modes, ambient time, important-event cards, temporary indicators, selection, and camera framing.
 - `frontend/src/aquarium/director.ts`: pure frontend attention policy, bounded `DirectedMoment` queue/history, preemption, thread continuity, diversity, manual override, and presentation metrics.
+- `frontend/src/aquarium/capture.ts`: pure capture eligibility, rolling-buffer bounds, session timing, overlap, and upload-state transitions.
+- `frontend/src/aquarium/rollingCapture.ts`: `captureStream()`/`MediaRecorder` adapter and explicit local upload client.
 - `frontend/src/`: React presentation and transport client.
 
 The backend owns all simulation state. Never move decision rules, movement authority, time progression, or economic logic into Phaser/React. Routes must not contain simulation rules. Domain code must not import FastAPI, Phaser, React, or database models.
@@ -155,4 +158,11 @@ cd frontend; npm run dev
 75. Manual pan, zoom, agent selection, follow, overview, or location focus immediately cancels the active automatic moment and queued takeover. The Director must then wait through its local manual cooldown and must never restore or fight the camera during that interval.
 76. Preemption requires the current level's minimum exposure, a strictly higher presentation level, and at least a 20-point source-score margin. Same-thread events may update and extend the current moment at most twice and never beyond the centralized maximum duration.
 77. The automatic queue is deduplicated and capped at four. Visual decision history is local and capped at 30, retaining at most eight ignored samples; aggregate presentation metrics may remain cumulative for the current browser session only. Director OFF consumes/observes new scores for Debug but produces no card, focus, highlight, or queued replay.
-78. Reuse the Visual Pass V2 card and camera primitives. Do not add a parallel card stack, frontend StoryThread model, heavy per-frame policy, recording, MediaRecorder, rolling buffer, generated narrative, publication integration, or Director-to-simulation feedback without a later explicitly scoped milestone.
+78. Reuse the Visual Pass V2 card and camera primitives. Do not add a parallel card stack, frontend StoryThread model, heavy per-frame policy, generated narrative, publication integration, or Director-to-simulation feedback.
+79. Raw capture is opt-in and frontend-local. OFF means no recorder, stream, buffer, pending retry, or new file; ON must remain visibly indicated. Reload may discard the buffer and session metrics.
+80. Capture consumes an already-created `DirectedMoment` only. By default only `FOCUS` and `HIGHLIGHT` start a session; `CARD` never creates a clip. Capture must not influence score, Director lifecycle, camera, manual override, simulation speed, or authoritative state.
+81. Use only the actual Phaser canvas as the V1 source. The raw clip includes world, characters, Phaser effects, and the camera that really occurred. React DOM HUD, event cards, daylight overlay, controls, and panels are intentionally excluded.
+82. Keep capture timing and memory limits centralized in `capture.ts`: 15-second maximum pre-roll epoch, 20-second post-roll, 50-second total session cap, one encoder, 64 chunks, and 32 MiB. A nearby eligible event extends the active session and becomes bounded secondary metadata; the primary trigger is immutable.
+83. Browser capability and WebM codec selection must use `MediaRecorder.isTypeSupported`, preferring VP9 then VP8. Recorder/upload failure is auxiliary UI state and must never become a world, Director, or React fatal error. Retain at most one failed upload for explicit retry; never use SQLite or localStorage for video chunks.
+84. `POST /api/captures/raw` is the only capture write boundary. It accepts a raw validated WebM body plus bounded base64 JSON metadata, generates its own ID/filenames, streams into the configured fixed directory, caps size, and never accepts a client path or filename.
+85. Every saved WebM must have a same-stem JSON containing primary and secondary triggers, score/components, category, participants, thread, simulated timestamp, pre/post timing, actual duration, resolution, FPS, MIME/codec, and presentation level. Raw capture stops before editing, crop, captions, narration, music, thumbnails, publishing, or Short Factory behavior.

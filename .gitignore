@@ -15,3 +15,6 @@ frontend/dist/
 frontend/.wrangler/
 frontend/.env.local
 *.tsbuildinfo
+
+captures/raw/*
+!captures/raw/.gitkeep

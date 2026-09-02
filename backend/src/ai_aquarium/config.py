@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / "backend" / "data" / "ai_aquarium.db"
+DEFAULT_CAPTURE_DIRECTORY = PROJECT_ROOT / "captures" / "raw"
 
 
 class Settings(BaseSettings):
@@ -20,6 +21,9 @@ class Settings(BaseSettings):
     app_name: str = "AI Aquarium"
     api_version: str = "0.1.0"
     database_url: str = f"sqlite:///{DEFAULT_DATABASE_PATH.as_posix()}"
+    capture_directory: Path = DEFAULT_CAPTURE_DIRECTORY
+    capture_max_upload_bytes: int = Field(default=64 * 1024 * 1024, ge=1)
+    capture_metadata_header_max_bytes: int = Field(default=16 * 1024, ge=256)
     seed: int = 2026
     minutes_per_real_second: float = Field(default=5.0, gt=0)
     tick_seconds: float = Field(default=0.2, gt=0, le=5)

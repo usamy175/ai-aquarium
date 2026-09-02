@@ -15,6 +15,7 @@ interface AquariumCanvasProps {
   directorEnabled: boolean;
   overviewReturnCount: number;
   onManualCameraInput: (reason: ManualOverrideReason) => void;
+  onCanvasReady: (canvas: HTMLCanvasElement | null) => void;
 }
 
 export function AquariumCanvas({
@@ -26,6 +27,7 @@ export function AquariumCanvas({
   directorEnabled,
   overviewReturnCount,
   onManualCameraInput,
+  onCanvasReady,
 }: AquariumCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<AquariumScene | null>(null);
@@ -55,11 +57,13 @@ export function AquariumCanvas({
       render: { antialias: true, pixelArt: false },
       scale: { mode: Phaser.Scale.RESIZE, autoCenter: Phaser.Scale.CENTER_BOTH },
     });
+    onCanvasReady(game.canvas);
     return () => {
+      onCanvasReady(null);
       game.destroy(true);
       sceneRef.current = null;
     };
-  }, []);
+  }, [onCanvasReady]);
 
   useEffect(() => sceneRef.current?.setSnapshot(snapshot), [snapshot]);
   useEffect(() => sceneRef.current?.setPresentationMode(mode === 'spectator'), [mode]);

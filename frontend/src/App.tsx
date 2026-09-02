@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { AquariumCanvas } from './aquarium/AquariumCanvas';
 import {
@@ -30,6 +30,12 @@ import {
   type DirectorState,
   type ManualOverrideReason,
 } from './aquarium/director';
+import {
+  captureBufferDurationMs,
+  createCaptureState,
+  type CaptureState,
+} from './aquarium/capture';
+import { RollingCaptureController } from './aquarium/rollingCapture';
 import type {
   AgentState,
   ConnectionStatus,
@@ -490,7 +496,11 @@ export default function App() {
   const { snapshot, status } = useWorldSocket();
   const [mode, setMode] = useState<InterfaceMode>('spectator');
   const [director, setDirector] = useState<DirectorState>(() => createDirectorState(true));
+  const [capture, setCapture] = useState<CaptureState<Blob>>(() => createCaptureState<Blob>(false));
+  const [captureCanvas, setCaptureCanvas] = useState<HTMLCanvasElement | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const captureController = useRef<RollingCaptureController | null>(null);
+  const lastCaptureMomentEventId = useRef<string | null>(null);
   const seenScoredEventIds = useRef(new Set<string>());
   const eventsInitialized = useRef(false);
   const selectedAgent = useMemo(
@@ -547,6 +557,7 @@ export default function App() {
     ? snapshot?.events.find((event) => event.id === activeMoment.eventId) ?? null
     : null;
   const activeEventCard = activeSourceEvent ? importantEventCard(activeSourceEvent, true) : null;
+  const captureBufferSeconds = captureBufferDurationMs(capture) / 1_000;
 
   const agentName = (agentId: string) => (
     snapshot?.agents.find((agent) => agent.id === agentId)?.name ?? agentId
@@ -560,6 +571,19 @@ export default function App() {
   useEffect(() => {
     if (!selectedAgentId && snapshot?.agents[0]) setSelectedAgentId(snapshot.agents[0].id);
   }, [selectedAgentId, snapshot]);
+
+  useEffect(() => {
+    const controller = new RollingCaptureController(setCapture);
+    captureController.current = controller;
+    return () => {
+      controller.dispose();
+      captureController.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    captureController.current?.attachCanvas(captureCanvas);
+  }, [captureCanvas]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -599,6 +623,17 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [director]);
 
+  useEffect(() => {
+    if (!activeMoment || lastCaptureMomentEventId.current === activeMoment.eventId) return;
+    lastCaptureMomentEventId.current = activeMoment.eventId;
+    const scoredEvent = snapshot?.scored_events.find((scored) => scored.event_id === activeMoment.eventId);
+    if (scoredEvent) captureController.current?.triggerMoment(activeMoment, scoredEvent);
+  }, [activeMoment, snapshot?.scored_events]);
+
+  const handleCanvasReady = useCallback((canvas: HTMLCanvasElement | null) => {
+    setCaptureCanvas(canvas);
+  }, []);
+
   const selectAgent = (agent: AgentState) => setSelectedAgentId(agent.id);
   const handleManualCameraInput = (reason: ManualOverrideReason) => {
     setDirector((current) => applyManualDirectorOverride(current, Date.now(), reason));
@@ -635,6 +670,11 @@ export default function App() {
           <span className="speed-label">5 min / segundo</span>
         </div>
         <div className="header-actions">
+          {capture.enabled && (
+            <div className="capture-live-pill" aria-label="Captura de vídeo ligada">
+              <span />Capture
+            </div>
+          )}
           <div className="mode-switch" role="group" aria-label="Modo da interface">
             <button
               type="button"
@@ -672,6 +712,7 @@ export default function App() {
                 directorEnabled={director.enabled}
                 overviewReturnCount={director.overviewReturnCount}
                 onManualCameraInput={handleManualCameraInput}
+                onCanvasReady={handleCanvasReady}
               />
             ) : (
               <div className="world-loading">
@@ -1107,6 +1148,59 @@ export default function App() {
                   </span>
                 ))}
               </div>
+            </section>
+          )}
+
+          {mode === 'debug' && (
+            <section className="capture-debug-card" aria-label="Diagnóstico da captura">
+              <div className="section-title">
+                <div><p className="eyebrow">Rolling Buffer V1</p><h2>Capture</h2></div>
+                <span className={`mini-badge capture-${capture.enabled ? 'on' : 'off'}`}>
+                  {capture.enabled ? 'ON' : 'OFF'}
+                </span>
+              </div>
+              <label className="capture-switch">
+                <input
+                  type="checkbox"
+                  checked={capture.enabled}
+                  onChange={(event) => captureController.current?.setEnabled(event.target.checked)}
+                />
+                <span>Captura local {capture.enabled ? 'ligada' : 'desligada'}</span>
+              </label>
+              <div className="director-metrics capture-metrics">
+                <span>Buffer <strong>{captureBufferSeconds.toFixed(1)}s</strong></span>
+                <span>Gravação <strong>{capture.recordingActive ? 'ativa' : 'parada'}</strong></span>
+                <span>Chunks <strong>{capture.buffer.length}</strong></span>
+                <span>Memória <strong>{(capture.bufferBytes / (1024 * 1024)).toFixed(2)} MB</strong></span>
+                <span>Sessão <strong>{capture.activeSession?.id.slice(0, 8) ?? capture.pendingUpload?.status ?? '—'}</strong></span>
+                <span>Clipes brutos <strong>{capture.rawClipCount}</strong></span>
+                <span>Último clipe <strong>{capture.lastClip?.video_filename ?? '—'}</strong></span>
+                <span>Formato <strong>{capture.mimeType ?? 'aguardando'}</strong></span>
+              </div>
+              {capture.activeSession && (
+                <p className="capture-session-copy">
+                  {capture.activeSession.primaryTrigger.eventType} · {capture.activeSession.primaryTrigger.directedMomentLevel}
+                  {' · '}{capture.activeSession.secondaryTriggers.length} gatilho(s) secundário(s)
+                </p>
+              )}
+              {capture.error && <p className="capture-error">Capture: {capture.error}</p>}
+              <div className="capture-actions">
+                <button
+                  type="button"
+                  disabled={!capture.enabled || !capture.recordingActive}
+                  onClick={() => captureController.current?.triggerManual(
+                    snapshot ? worldTotalMinutes(snapshot.time) : 0,
+                  )}
+                >Test Capture</button>
+                {capture.retryAvailable && (
+                  <button type="button" onClick={() => captureController.current?.retryLastUpload()}>
+                    Repetir upload
+                  </button>
+                )}
+              </div>
+              <small className="capture-boundary">
+                Somente canvas Phaser: mundo, moradores, câmera e efeitos. HUD, cards e painéis DOM ficam fora.
+              </small>
             </section>
           )}
 

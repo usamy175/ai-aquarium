@@ -2,7 +2,7 @@
 
 AI Aquarium is a persistent, browser-based 2D social simulation. The backend is the single source of truth: it owns world time, movement, events, and persistence. The Phaser client only renders snapshots and sends future UI commands.
 
-The current build provides a small observable town with 10 autonomous residents, accelerated time, deterministic movement, persistent needs, autonomous recovery actions, fixed-price food purchases, daily employment and salary, seeded personality, explainable Utility AI, coordinated conversations, symmetric affinity, bounded social memories, structured events, SQLite persistence, and real-time WebSocket synchronization.
+The current build provides a small observable town with 10 autonomous residents, deterministic needs/economy/social/romantic behavior, event scoring and story threads, an automatic spectator Director, SQLite persistence, and real-time WebSocket synchronization. An explicit local Capture switch can retain a bounded Phaser-canvas pre-roll and save eligible Director moments as raw WebM + JSON pairs.
 
 ## Requirements
 
@@ -26,9 +26,10 @@ The API runs at `http://127.0.0.1:8000`. Useful endpoints:
 - `GET /api/health`
 - `GET /api/world`
 - `GET /api/events`
+- `POST /api/captures/raw` (specific validated WebM ingestion; used by the local frontend)
 - `WS /ws`
 
-The SQLite database is created at `backend/data/ai_aquarium.db` by default. Override settings with environment variables prefixed by `AQUARIUM_`; see `backend/.env.example`.
+The SQLite database is created at `backend/data/ai_aquarium.db` by default. Raw captures are written outside SQLite under `captures/raw/`. Override settings with environment variables prefixed by `AQUARIUM_`; see `backend/.env.example`.
 
 ### Frontend
 
@@ -57,4 +58,4 @@ npm run build
 
 ## Current scope
 
-Residents use normalized Utility AI scores to choose among wandering, buying food, eating, resting, sleeping, working, and socializing with an eligible nearby resident. Social interactions reserve both participants, synchronize approach/conversation phases, update one symmetric affinity record, and create bounded memories. The selected-agent panel renders the authoritative explanation and social state. Formal friendship/enmity, romance, mood, gossip, groups, hiring, careers, and banking remain intentionally deferred. The boundaries are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The backend remains authoritative for every behavior. Event Scoring observes immutable events, the frontend Director selects attention, and Milestone 5B observes only the actual Phaser canvas. Capture is OFF by default; when enabled in Debug it automatically saves FOCUS/HIGHLIGHT sessions with bounded pre/post-roll. DOM overlays, editing, vertical crop, captions, narration, LLMs, publishing, and Short Factory remain intentionally deferred. The boundaries are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
