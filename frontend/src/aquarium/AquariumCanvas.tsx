@@ -4,6 +4,7 @@ import Phaser from 'phaser';
 import type { AgentState, WorldSnapshot } from '../types';
 import type { DirectedMoment, ManualOverrideReason } from './director';
 import type { InterfaceMode } from './spectator';
+import type { VisualCommunicationDiagnostics } from './visualCommunication';
 import { AquariumScene } from './AquariumScene';
 
 interface AquariumCanvasProps {
@@ -16,6 +17,7 @@ interface AquariumCanvasProps {
   overviewReturnCount: number;
   onManualCameraInput: (reason: ManualOverrideReason) => void;
   onCanvasReady: (canvas: HTMLCanvasElement | null) => void;
+  onCommunicationChange: (diagnostics: VisualCommunicationDiagnostics) => void;
 }
 
 export function AquariumCanvas({
@@ -28,15 +30,18 @@ export function AquariumCanvas({
   overviewReturnCount,
   onManualCameraInput,
   onCanvasReady,
+  onCommunicationChange,
 }: AquariumCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<AquariumScene | null>(null);
   const selectRef = useRef(onSelectAgent);
   const manualInputRef = useRef(onManualCameraInput);
+  const communicationRef = useRef(onCommunicationChange);
   const handledOverviewReturn = useRef(overviewReturnCount);
   const [following, setFollowing] = useState(false);
   selectRef.current = onSelectAgent;
   manualInputRef.current = onManualCameraInput;
+  communicationRef.current = onCommunicationChange;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -45,6 +50,7 @@ export function AquariumCanvas({
       (agent) => selectRef.current(agent),
       (enabled) => setFollowing(enabled),
       (reason) => manualInputRef.current(reason),
+      (diagnostics) => communicationRef.current(diagnostics),
     );
     sceneRef.current = scene;
     const game = new Phaser.Game({
@@ -67,6 +73,7 @@ export function AquariumCanvas({
 
   useEffect(() => sceneRef.current?.setSnapshot(snapshot), [snapshot]);
   useEffect(() => sceneRef.current?.setPresentationMode(mode === 'spectator'), [mode]);
+  useEffect(() => sceneRef.current?.setDirectedMoment(directedMoment), [directedMoment]);
   useEffect(() => {
     sceneRef.current?.setSelectedAgent(selectedAgentId);
     if (following) sceneRef.current?.setFollowSelected(true);

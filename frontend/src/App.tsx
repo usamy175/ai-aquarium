@@ -36,6 +36,10 @@ import {
   type CaptureState,
 } from './aquarium/capture';
 import { RollingCaptureController } from './aquarium/rollingCapture';
+import {
+  createVisualCommunicationDiagnostics,
+  type VisualCommunicationDiagnostics,
+} from './aquarium/visualCommunication';
 import type {
   AgentState,
   ConnectionStatus,
@@ -498,6 +502,9 @@ export default function App() {
   const [director, setDirector] = useState<DirectorState>(() => createDirectorState(true));
   const [capture, setCapture] = useState<CaptureState<Blob>>(() => createCaptureState<Blob>(false));
   const [captureCanvas, setCaptureCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [visualCommunication, setVisualCommunication] = useState<VisualCommunicationDiagnostics>(
+    createVisualCommunicationDiagnostics,
+  );
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const captureController = useRef<RollingCaptureController | null>(null);
   const lastCaptureMomentEventId = useRef<string | null>(null);
@@ -633,6 +640,9 @@ export default function App() {
   const handleCanvasReady = useCallback((canvas: HTMLCanvasElement | null) => {
     setCaptureCanvas(canvas);
   }, []);
+  const handleCommunicationChange = useCallback((diagnostics: VisualCommunicationDiagnostics) => {
+    setVisualCommunication(diagnostics);
+  }, []);
 
   const selectAgent = (agent: AgentState) => setSelectedAgentId(agent.id);
   const handleManualCameraInput = (reason: ManualOverrideReason) => {
@@ -713,6 +723,7 @@ export default function App() {
                 overviewReturnCount={director.overviewReturnCount}
                 onManualCameraInput={handleManualCameraInput}
                 onCanvasReady={handleCanvasReady}
+                onCommunicationChange={handleCommunicationChange}
               />
             ) : (
               <div className="world-loading">
@@ -1147,6 +1158,28 @@ export default function App() {
                     <b>{moment.presentationLevel}</b> {moment.eventType} · {moment.score.toFixed(1)}
                   </span>
                 ))}
+              </div>
+            </section>
+          )}
+
+          {mode === 'debug' && (
+            <section className="director-debug-card communication-debug-card" aria-label="Diagnóstico da comunicação visual">
+              <div className="section-title">
+                <div><p className="eyebrow">Canvas Phaser</p><h2>Comunicação visual</h2></div>
+                <span className="mini-badge">{visualCommunication.active.length} ativas</span>
+              </div>
+              <div className="director-metrics">
+                <span>Apresentadas <strong>{visualCommunication.presented}</strong></span>
+                <span>Descartadas <strong>{visualCommunication.droppedByLimit}</strong></span>
+                <span>Substituídas <strong>{visualCommunication.replacedByPriority}</strong></span>
+              </div>
+              <div className="director-history">
+                {visualCommunication.active.map((item) => (
+                  <span key={item.id} title={item.reason}>
+                    <b>{item.kind}</b> {item.templateId} · p{item.priority} · {item.durationMs}ms
+                  </span>
+                ))}
+                {visualCommunication.active.length === 0 && <span>Nenhuma comunicação temporária ativa.</span>}
               </div>
             </section>
           )}

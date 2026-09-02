@@ -1,4 +1,54 @@
-# Checkpoint — Milestone 5C2 Content Polish Pass
+# Checkpoint — Milestone 5C3 Social Readability / Visual Communication Pass
+
+Date: 2026-09-02
+
+Implementation base: `27aa684d72dcfb55088dcc3dfdee86b77f46051c` (`feat: polish automatic short content`).
+
+Scope status: Milestone 5C3 is complete as a frontend-only presentation observer. It turns existing immutable action/event/state evidence into finite visual communication inside the Phaser canvas. The Milestone 4C2 simulation, 5A1 scoring/story threads, 5A2 Director decisions/camera policy, 5B rolling capture/upload boundary, 5C2 editorial pipeline, HTTP/WebSocket schema, persistence, and SQLite are unchanged. There is no LLM, free dialogue, text memory, voice/TTS, audio/music, lip sync, new behavior, advanced crop, or publication.
+
+## Visual communication contract
+
+- `visualCommunication.ts` owns pure deterministic policy. A centralized PT-BR catalog provides multiple short variants for positive/neutral/negative conversations, directional interest, friendship, rivalry, mutual interest, relationship start/end, completed goals, housing change, missed expense, and supported thoughts. An FNV-style stable hash over seed/event identity, participants, timestamp, and semantic context chooses variants; it never uses `Math.random()` or wall-clock randomness.
+- Brief structured-start icons cover `EAT`, `WORK`, `BUY_FOOD`, `REST`, `SLEEP`, and `SOCIALIZE`; they are no longer persistent for an action lasting hours. Conversation symbols use the real `affinity_delta`: `💬🙂` above +0.25, `💬😠` below −0.25, and `💬` otherwise. Only significant, relationship/romance-related, Director-framed, or deterministically sampled conversations receive text. Two-speaker snippets run sequentially for 1.85 seconds each instead of stacking.
+- Directional `INTERESTED` communication is anchored only to the source agent. `MUTUAL_ROMANTIC_INTEREST_FORMED` uses `💕` and explicitly says the interest is mutual without implying dating. `ROMANTIC_RELATIONSHIP_STARTED` uses `♥` and an unambiguous namoro phrase; friendship and rivalry use `🤝` and `⚔`. Mood may select only a more restrained semantically equivalent phrase and cannot change classification or outcome.
+- Thoughts are occasional windows into explicit snapshot state, not invented telemetry. Hunger at least 75, energy at most 30, low financial reserve, imminent work, an active goal, or real directional interest while socializing with that same target can qualify. Admission is deterministically sparse per 90 simulated-minute window and each agent has a 180 simulated-minute thought cooldown. Normal hunger does not produce a hunger thought.
+- Central limits allow at most two textual bubbles and five icon bubbles, with at most one text bubble per involved agent. Formal romance (500), mutual interest (480), directional interest (455), bonds (440), significant goal/economy/housing events (410+), relevant conversation (330), thought (210–265), and routine action start (100) form the replacement order. Text lasts 3.2–4.2 seconds; icons last 1.6–1.9 seconds. An existing Director `FOCUS` adds 25 and `HIGHLIGHT` adds 35 only to admission priority.
+- `VisualCommunicationRenderer.ts` owns a fixed seven-container Phaser pool. Rounded high-contrast bubbles follow the real interpolated agent position or pair midpoint, inverse-scale against camera zoom, clamp inside `worldView`, offset simply near edges/other text, and show sequential speaker anchors. It creates no per-frame textures, timers, tweens, listeners, or DOM nodes; shutdown destroys the pool and bounded policy state.
+- Debug DOM exposes active template ID, source, priority, duration, reason, presented/dropped/replaced counters. Spectator communication itself is exclusively Phaser content. The unchanged `RollingCaptureController.attachCanvas` still calls the one real `HTMLCanvasElement.captureStream(30)`, so bubbles/icons/snippets enter WebM while HUD, cards, daylight overlay, controls, and diagnostics remain outside.
+
+## Controlled browser and replay validation
+
+- Requested scenarios were exercised in the real app: high-hunger thought, eat, work, positive and negative conversation, friendship, rivalry, unilateral interest, mutual interest, and dating. Positive/negative symbols followed real deltas; one unilateral-interest bubble appeared only over Ana; mutual interest and dating were visibly distinct; all PT-BR accents and emoji/symbol glyphs rendered without empty boxes.
+- 1440×810, 1366×768, and 390×844 were inspected. Bubbles stayed attached to the framed agents, pair messages used the midpoint, text remained inside the canvas at camera zoom/borders, and the mobile world remained first and unobscured. Director FOCUS/HIGHLIGHT framed the pair without any communication-layer camera command.
+- A 12-second live sample stayed at exactly one canvas and 450 DOM nodes before/after. The renderer is additionally bounded by its seven-object pool and the policy cleanup test. The browser presented no application error, warning, clipped bubble, or runaway object symptom.
+- The focused replay test feeds identical snapshots/events through fresh layers and gets identical templates, symbols, anchors, and logical ordering. Other tests prove bounded seen IDs/messages/thought windows and cleanup. No simulation replay was needed because `git diff 27aa684 -- backend` is empty and the new code cannot feed back into authoritative state.
+
+## Real canvas captures and 5C2 outputs
+
+All sources were produced by the real browser/MediaRecorder against an isolated backend and fixed raw directory. Same-stem JSON contains the real primary trigger and capture evidence. The unchanged 5C2 factory accepted every pair and used `FULL_SCENE`, preserving the Director camera and in-scene communication.
+
+| Evidence | Raw VP9 WebM | Raw size / duration | 5C2 H.264 output | Output size / duration |
+| --- | --- | ---: | --- | ---: |
+| social conflict (`AFFINITY_CHANGED`, HIGHLIGHT) | `clip-20260902T164031-4b8b118f9c2e.webm` | 4,465,553 bytes / 32.35 s | `short-b472122140a779a0511d1070.mp4` | 1,842,482 bytes / 32.27 s |
+| reciprocal interest (`MUTUAL_ROMANTIC_INTEREST_FORMED`, HIGHLIGHT) | `clip-20260902T164116-c9d1103d5cd1.webm` | 4,230,398 bytes / 29.56 s | `short-d5856883cb69b7aa3e24a3aa.mp4` | 1,752,834 bytes / 29.50 s |
+| formal namoro (`ROMANTIC_RELATIONSHIP_STARTED`, HIGHLIGHT) | `clip-20260902T204042-ad7f2e6d32e3.webm` | 3,304,269 bytes / 26.25 s | `short-3e5a0e72da17a340f11c1def.mp4` | 1,638,380 bytes / 26.17 s |
+
+The three final outputs probe as 1080×1920 H.264/yuv420p at 30 FPS and full FFmpeg decode returns zero errors. Event-frame inspection answers the milestone's primary question without reading the upper hook: the social scene shows `💬😠 Não estamos nos entendendo.`, the romance scene shows `💕 O interesse é recíproco`, and the formal scene shows `♥ O namoro começou` over the two framed participants. The 5C2 event reinforcement remains complementary below the scene.
+
+Two concrete presentation issues were corrected. First, scene updates initially compared Phaser's global update timestamp with message creation from the scene clock, causing premature expiry after reload/reconnect; all communication lifecycle operations now use `this.time.now`. Second, the first formal raw selected `Agora estão namorando`, duplicating the 5C2 reinforcement almost exactly. Only that canvas template variant changed to `O namoro começou`; a new real 817×620 raw and Short confirmed the correction. Short Factory templates/timeline, Capture, and Director were not changed. The superseded validation artifact remains ignored and is not product state.
+
+## Final gates and limitations
+
+- Backend: 205 tests pass; Ruff passes source/tests/scripts; mypy strict passes 27 source files. The inherited Starlette/httpx deprecation warning remains the sole backend warning.
+- Frontend: 45 tests pass (12 new communication cases); ESLint passes; TypeScript strict passes; Vite production build passes. The bundle is 1,495.15 kB / 410.44 kB gzip JavaScript and 31.67 kB / 7.16 kB gzip CSS. The inherited Phaser chunk-size warning remains non-blocking.
+- The layer deliberately has a fixed phrase catalog and coarse compact bubbles, not prose generation or conversational memory. System emoji rendering was validated on the target browser, but glyph appearance can vary by operating system. Thoughts are sparse and cannot narrate nuanced intent absent from state. `FULL_SCENE` remains the honest capture mode when raw metadata lacks an authoritative focus rectangle.
+- Generated validation raws, Shorts, frames, SQLite, and fixture code stay under ignored `.tmp/`; no capture artifact or validation state enters the commit. The backend, package dependencies, scoring formula, Director thresholds, capture timing/policy, and Short Factory code have no diff.
+
+Resume from the dedicated Milestone 5C3 commit recorded by `git log -1`. Confirm a clean tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this checkpoint before any later slice. Do not begin LLM, dialogue, voice, audio, advanced framing/crop, publication, or new simulation systems without explicit scope.
+
+---
+
+# Previous checkpoint — Milestone 5C2 Content Polish Pass
 
 Date: 2026-09-02
 

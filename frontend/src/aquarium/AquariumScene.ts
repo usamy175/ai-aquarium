@@ -12,35 +12,29 @@ import {
 import {
   cameraFocusForPoints,
   moodPresentation,
-  temporaryIndicatorForEvent,
 } from './spectator';
-import type { ManualOverrideReason } from './director';
+import type { DirectedMoment, ManualOverrideReason } from './director';
+import {
+  VisualCommunicationLayer,
+  type VisualCommunicationDiagnostics,
+  type VisualCommunicationDirectorContext,
+} from './visualCommunication';
+import { VisualCommunicationRenderer } from './VisualCommunicationRenderer';
 
 interface AgentView {
   container: Phaser.GameObjects.Container;
   body: Phaser.GameObjects.Container;
   leftLeg: Phaser.GameObjects.Rectangle;
   rightLeg: Phaser.GameObjects.Rectangle;
-  indicator: Phaser.GameObjects.Text;
   activity: Phaser.GameObjects.Text;
   name: Phaser.GameObjects.Text;
   face: Phaser.GameObjects.Text;
-  feedback?: Phaser.GameObjects.Text;
   selection: Phaser.GameObjects.Ellipse;
   targetX: number;
   targetY: number;
   state: AgentVisualState;
   phaseOffset: number;
 }
-
-const INDICATORS: Partial<Record<AgentVisualState, string>> = {
-  EAT: '🍴',
-  REST: '◡',
-  SLEEP: 'Zz',
-  WORK: '💼',
-  BUY_FOOD: '🛒',
-  SOCIALIZE: '💬',
-};
 
 function colorValue(hex: string): number {
   return Phaser.Display.Color.HexStringToColor(hex).color;
@@ -52,6 +46,11 @@ export class AquariumScene extends Phaser.Scene {
   private readonly onSelect: (agent: AgentState) => void;
   private readonly onFollowChange: (enabled: boolean) => void;
   private readonly onManualCameraInput: (reason: ManualOverrideReason) => void;
+  private readonly onCommunicationChange: (diagnostics: VisualCommunicationDiagnostics) => void;
+  private readonly communicationLayer = new VisualCommunicationLayer();
+  private communicationRenderer?: VisualCommunicationRenderer;
+  private communicationDirector: VisualCommunicationDirectorContext | null = null;
+  private communicationDiagnosticSignature = '';
   private socialLayer?: Phaser.GameObjects.Graphics;
   private selectedAgentId: string | null = null;
   private minimumZoom = 1;
@@ -64,12 +63,14 @@ export class AquariumScene extends Phaser.Scene {
     onSelect: (agent: AgentState) => void,
     onFollowChange: (enabled: boolean) => void,
     onManualCameraInput: (reason: ManualOverrideReason) => void,
+    onCommunicationChange: (diagnostics: VisualCommunicationDiagnostics) => void,
   ) {
     super({ key: 'aquarium' });
     this.snapshot = snapshot;
     this.onSelect = onSelect;
     this.onFollowChange = onFollowChange;
     this.onManualCameraInput = onManualCameraInput;
+    this.onCommunicationChange = onCommunicationChange;
   }
 
   create(): void {
@@ -82,6 +83,19 @@ export class AquariumScene extends Phaser.Scene {
     this.socialLayer = this.add.graphics().setDepth(8);
     for (const event of this.snapshot.events) this.seenEventIds.add(event.id);
     this.reconcileAgents();
+    this.communicationLayer.initialize(this.snapshot, this.time.now);
+    this.communicationRenderer = new VisualCommunicationRenderer(
+      this,
+      (agentId) => {
+        const view = this.agentViews.get(agentId);
+        return view ? { x: view.container.x, y: view.container.y } : null;
+      },
+    );
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.communicationRenderer?.destroy();
+      this.communicationRenderer = undefined;
+      this.communicationLayer.destroy();
+    });
     this.bindCameraControls();
   }
 
@@ -94,13 +108,34 @@ export class AquariumScene extends Phaser.Scene {
     }
     this.refreshAgentLabels();
     this.drawSocialConnections();
+    const communicationNow = this.time.now;
+    const communications = this.communicationLayer.advance(communicationNow);
+    this.communicationRenderer?.sync(communications, communicationNow, this.cameras.main);
+    this.emitCommunicationDiagnostics(communicationNow);
   }
 
   setSnapshot(snapshot: WorldSnapshot): void {
     this.snapshot = snapshot;
     if (!this.sys.isActive()) return;
     this.reconcileAgents();
+    this.communicationLayer.ingestSnapshot(
+      snapshot,
+      this.time.now,
+      this.communicationDirector,
+    );
     this.processVisualEvents(snapshot.events);
+  }
+
+  setDirectedMoment(moment: DirectedMoment | null): void {
+    this.communicationDirector = moment
+      ? { eventId: moment.eventId, presentationLevel: moment.presentationLevel }
+      : null;
+    if (!this.sys.isActive()) return;
+    this.communicationLayer.ingestSnapshot(
+      this.snapshot,
+      this.time.now,
+      this.communicationDirector,
+    );
   }
 
   setSelectedAgent(agentId: string | null): void {
@@ -465,7 +500,6 @@ export class AquariumScene extends Phaser.Scene {
         existing.state = state;
         existing.activity.setText(visualStateLabel(state));
         existing.face.setText(moodPresentation(agent.mood).face);
-        this.updateIndicator(existing, agent);
         continue;
       }
       this.agentViews.set(agent.id, this.createAgentView(agent, state));
@@ -494,10 +528,6 @@ export class AquariumScene extends Phaser.Scene {
       face,
       this.createAccessory(appearance),
     ]);
-    const indicator = this.add.text(0, -46, '', {
-      color: '#17343b', fontFamily: 'Arial, sans-serif', fontSize: '13px', fontStyle: 'bold',
-      backgroundColor: '#fff8e8ee', padding: { x: 5, y: 3 },
-    }).setOrigin(0.5).setVisible(false);
     const name = this.add.text(0, 25, agent.name, {
       color: '#17343b', fontFamily: 'Manrope, Arial, sans-serif', fontSize: '11px', fontStyle: 'bold',
       backgroundColor: '#fffdf1e8', padding: { x: 5, y: 2 },
@@ -506,7 +536,7 @@ export class AquariumScene extends Phaser.Scene {
       color: '#456269', fontFamily: 'Manrope, Arial, sans-serif', fontSize: '8px',
       backgroundColor: '#f7f0d6dc', padding: { x: 4, y: 1 },
     }).setOrigin(0.5);
-    const container = this.add.container(agent.x, agent.y, [shadow, selection, body, indicator, name, activity]);
+    const container = this.add.container(agent.x, agent.y, [shadow, selection, body, name, activity]);
     container.setSize(48, 72).setInteractive({ useHandCursor: true });
     container.on('pointerdown', (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
       event.stopPropagation();
@@ -519,11 +549,10 @@ export class AquariumScene extends Phaser.Scene {
     });
     container.setDepth(10);
     const view: AgentView = {
-      container, body, leftLeg, rightLeg, indicator, activity, name, face, selection,
+      container, body, leftLeg, rightLeg, activity, name, face, selection,
       targetX: agent.x, targetY: agent.y, state,
       phaseOffset: (stablePhase(agent.id) % 1000) / 1000 * Math.PI * 2,
     };
-    this.updateIndicator(view, agent);
     return view;
   }
 
@@ -560,14 +589,6 @@ export class AquariumScene extends Phaser.Scene {
     if (appearance.outfitStyle === 'apron') detail.fillStyle(accent, 0.78).fillRoundedRect(-7, -7, 14, 14, 2);
     if (appearance.outfitStyle === 'sash') detail.lineStyle(4, accent, 0.9).lineBetween(-8, -11, 7, 7);
     return detail;
-  }
-
-  private updateIndicator(view: AgentView, agent: AgentState): void {
-    let indicator = INDICATORS[view.state] ?? '';
-    if (view.state === 'WALK' && agent.current_action !== 'WANDER') {
-      indicator = INDICATORS[agent.current_action as AgentVisualState] ?? '→';
-    }
-    view.indicator.setText(indicator).setVisible(indicator.length > 0);
   }
 
   private animateAgent(view: AgentView, time: number): void {
@@ -612,35 +633,12 @@ export class AquariumScene extends Phaser.Scene {
     for (const event of events) {
       if (this.seenEventIds.has(event.id)) continue;
       this.seenEventIds.add(event.id);
-      const presentation = temporaryIndicatorForEvent(event);
-      if (presentation) this.showEventFeedback(event, presentation.symbol, presentation.color, presentation.durationMs);
       if (event.type === 'MOOD_CHANGED') this.showMoodFeedback(event);
     }
     if (this.seenEventIds.size > 300) {
       const retained = new Set(events.map((event) => event.id));
       this.seenEventIds.clear();
       for (const id of retained) this.seenEventIds.add(id);
-    }
-  }
-
-  private showEventFeedback(event: WorldEvent, symbol: string, color: string, duration: number): void {
-    for (const agentId of event.agent_ids) {
-      const view = this.agentViews.get(agentId);
-      if (!view) continue;
-      view.feedback?.destroy();
-      const feedback = this.add.text(0, -58, symbol, {
-        color, fontFamily: 'Arial, sans-serif', fontSize: '16px', fontStyle: 'bold',
-        backgroundColor: '#fff8e8e8', padding: { x: 5, y: 3 },
-      }).setOrigin(0.5).setDepth(21);
-      view.container.add(feedback);
-      view.feedback = feedback;
-      this.tweens.add({
-        targets: feedback, y: feedback.y - 22, alpha: 0, duration, ease: 'Sine.easeOut',
-        onComplete: () => {
-          if (view.feedback === feedback) view.feedback = undefined;
-          feedback.destroy();
-        },
-      });
     }
   }
 
@@ -658,6 +656,14 @@ export class AquariumScene extends Phaser.Scene {
       targets: feedback, y: feedback.y - 20, alpha: 0, duration: 1_400, ease: 'Sine.easeOut',
       onComplete: () => feedback.destroy(),
     });
+  }
+
+  private emitCommunicationDiagnostics(nowMs: number): void {
+    const diagnostics = this.communicationLayer.diagnostics(nowMs);
+    const signature = JSON.stringify(diagnostics);
+    if (signature === this.communicationDiagnosticSignature) return;
+    this.communicationDiagnosticSignature = signature;
+    this.onCommunicationChange(diagnostics);
   }
 }
 

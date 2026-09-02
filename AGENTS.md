@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5C2: a deterministic content-polish layer for the offline Short Factory that adds factual PT-BR template variants, temporal overlays, conservative framing, and intentional endings without changing the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, or 5B capture.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5C3: a deterministic frontend-only visual-communication layer that renders short factual icons, thoughts, and social snippets inside the Phaser canvas without changing the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, 5B capture, or 5C2 Short Factory.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -37,6 +37,8 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `frontend/src/aquarium/`: Phaser rendering only.
 - `frontend/src/aquarium/spectator.ts`: pure presentation policy for modes, ambient time, important-event cards, temporary indicators, selection, and camera framing.
 - `frontend/src/aquarium/director.ts`: pure frontend attention policy, bounded `DirectedMoment` queue/history, preemption, thread continuity, diversity, manual override, and presentation metrics.
+- `frontend/src/aquarium/visualCommunication.ts`: pure deterministic event/state-to-communication policy, centralized PT-BR templates, priority, cooldown, duration, and concurrency limits.
+- `frontend/src/aquarium/VisualCommunicationRenderer.ts`: bounded pooled Phaser bubble renderer that follows real agent coordinates and remains inside the camera viewport.
 - `frontend/src/aquarium/capture.ts`: pure capture eligibility, rolling-buffer bounds, session timing, overlap, and upload-state transitions.
 - `frontend/src/aquarium/rollingCapture.ts`: `captureStream()`/`MediaRecorder` adapter and explicit local upload client.
 - `frontend/src/`: React presentation and transport client.
@@ -176,5 +178,9 @@ cd frontend; npm run dev
 90. Overlay copy is deterministic factual PT-BR derived only from structured trigger metadata and the fixed agent-name catalog. Keep hook, participants/context, simulated time/category, event reinforcement, ending, and `AI AQUARIUM` branding inside explicit safe zones; do not generate dialogue, intent, causal claims, durations, or hidden facts.
 91. Keep media parameters and tool detection centralized. FFmpeg/ffprobe may be found from explicit CLI paths, `AQUARIUM_FFMPEG_PATH`/`AQUARIUM_FFPROBE_PATH`, or `PATH`; persist their reported versions and processing evidence in each `ShortJob`.
 92. Milestone 5C stops at local MP4/JSON generation and playback validation. Do not add publishing, social-platform APIs, upload scheduling, thumbnails, LLM copy, TTS, narration, music, watermark services, or simulation-driven content optimization without a separately scoped milestone.
+93. Visual communication is presentation-only. It may consume immutable snapshots, structured events, and the current `DirectedMoment`, but it must never mutate or reinterpret simulation state, event score, Director decisions, action availability, movement, needs, mood, goals, economy, affinity, attraction, or relationships.
+94. Audience-facing icons, thoughts, and snippets must be Phaser canvas objects so the existing `captureStream()` boundary records them naturally. Technical diagnostics may remain in Debug DOM; never composite or recapture DOM for 5C3.
+95. Keep visual-communication copy factual, short, centralized, and deterministically selected from stable event/participant/time identity. Directional interest must remain directional, mutual interest must not imply dating, and dating transitions must be explicit. Never use `Math.random()`, generated dialogue, invented intent, or unsupported emotional certainty.
+96. Enforce one textual communication per involved agent, a conservative global text/icon limit, per-agent thought cooldown, priority replacement, finite durations, bounded seen-state, and pooled renderer objects. Director FOCUS/HIGHLIGHT may raise presentation priority only; it must not change the message meaning or source event.
 93. Short overlays are temporal: introduce the factual hook first, identify participants/context next, reinforce the event no earlier than its captured real-time offset, leave breathing room, and close with a finite `AI AQUARIUM` ending. Do not keep the full information stack visible for the entire clip.
 94. `FULL_SCENE` is the mandatory safe fallback for legacy/raw captures without an authoritative focus rectangle. `FOCUS_CROP` may be used only when additive metadata matches the probed frame and explicitly covers every primary participant with safe padding; keep zoom subtle and record the crop reason in `ShortJob`.

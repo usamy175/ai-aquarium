@@ -249,3 +249,23 @@ The V1 comparison exposed its concrete presentation weakness: hook, people, cont
 All four current raws lack an authoritative focus rectangle, so the real V2 outputs correctly use `FULL_SCENE`. The real `FOCUS_CROP` FFmpeg path was additionally exercised with an ignored controlled validation copy carrying a dimension-matched region and produced a valid, undistorted 1080×1920 artifact; it is not presented as production evidence. The social raw also contains `HOME_CHANGED` only as a secondary trigger without its own captured real-time offset; it is acknowledged generically rather than falsely presented as a timed primary housing Short. No primary goal raw exists in the retained set. Templates and crop contracts are covered by tests, but new primary source evidence is required before honest real housing/goal or Focus Crop examples can be produced.
 
 LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.
+
+## Milestone 5C3 — Social Readability / Visual Communication Pass
+
+Status: complete on 2026-09-02. This slice is a frontend-only presentation observer over the unchanged Milestone 4C2 world, 5A1 scoring, 5A2 Director, 5B capture, and 5C2 Short Factory.
+
+- [x] Add a pure deterministic `VisualCommunicationLayer` with centralized PT-BR templates, stable variant selection, finite durations, priorities, per-agent thought cooldown, one-text-per-agent conflicts, and conservative global limits.
+- [x] Replace always-on action marks with brief structured-start indicators for eating, work, shopping, rest, sleep, and social activity.
+- [x] Classify conversations from their real affinity delta and show only a deterministic relevant fraction as one/two-step snippets; keep neutral, positive, and negative outcomes distinct.
+- [x] Keep unilateral romantic interest directional, distinguish mutual interest from formal dating, and make relationship start/end, friendship, and rivalry unambiguous without inventing dialogue or state.
+- [x] Derive occasional thoughts only from explicit hunger, energy, reserve, imminent work, active goal, or contextually active romantic-interest state.
+- [x] Render compact pooled bubbles inside Phaser, following real interpolated agent coordinates with camera zoom, viewport clamping, shared pair anchors, and overlap-safe sequential dialogue.
+- [x] Let an existing Director FOCUS/HIGHLIGHT raise only message priority; preserve scoring, queueing, camera, preemption, and manual override unchanged.
+- [x] Expose template/source/priority/duration/reason only in Debug DOM while keeping all spectator communication inside the canvas and therefore inside unchanged `captureStream()` raws.
+- [x] Cover the requested positive/negative, unilateral/mutual/dating, need-state, simultaneous-priority, replay-determinism, action-start, Director-priority, and cleanup contracts in frontend tests.
+- [x] Validate controlled thought/action/social/bond/romance scenes at 1440×810, 1366×768, and 390×844; verify readable PT-BR/emoji glyphs, canvas bounds, one canvas, stable DOM count, and no accumulating presentation objects.
+- [x] Produce real VP9 WebM captures for social conflict, mutual romantic interest, and formal relationship start; transform them with the unchanged 5C2 pipeline and inspect the event frames in 1080×1920 H.264 outputs.
+
+The inspected Shorts communicate the event from the recorded scene itself: the social clip shows a negative conversation bubble, the romance clip states reciprocal interest without implying dating, and the formal clip states that the namoro began while both participants are framed. A concrete wording duplication in the initial formal sample (`Agora estão namorando` both inside the scene and in the 5C2 reinforcement) was corrected only in the canvas template to `O namoro começou`; a replacement real raw/Short confirmed distinct but complementary wording. The 5C2 templates, timeline, crop contract, and media policy remain unchanged.
+
+5C3 intentionally adds no LLM, free dialogue, text memory, voice/TTS, audio/music, lip sync, facial-animation system, new action, simulation rule, scoring change, Director decision, capture policy, advanced crop, or publication integration.
