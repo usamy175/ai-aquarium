@@ -1,4 +1,47 @@
-# Checkpoint — Milestone 5C Short Factory V1
+# Checkpoint — Milestone 5C2 Content Polish Pass
+
+Date: 2026-09-02
+
+Implementation base: `78e302a3512364d6a5ca4a0c06aafaac5333795d` (`feat: add local short factory`).
+
+Scope status: Milestone 5C2 is complete as a deterministic offline editorial/composition refinement over the existing Short Factory. The completed Milestone 4C2 simulation, 5A1 Event Scoring/Story Threads, 5A2 Director, 5B Capture, frontend, API/WebSocket, and SQLite are unchanged. There is no publishing, platform API, watcher, thumbnail generator, LLM, TTS/narration, music, or behavioral feedback.
+
+## Final content contract
+
+- `short_templates.py` owns a `pt-BR` locale boundary, factual event/category fallbacks, and two to four deterministic variants for known romantic, social, housing, economic, goal, and survival transitions. SHA-256 over event identity/type/locale chooses the variant. Title, description stub, event reinforcement, template index, and locale are persisted; missing catalog names degrade to `Morador N`, never raw technical IDs.
+- Copy is bounded and evidence-only. It may name participants, event transition, simulated day/time, StoryThread presence, or a nearby secondary moment. It does not invent dialogue, intent, cause, duration, emotional certainty, or secondary-event timing.
+- The finite timeline is hook 0–3.2 s; participant identity approximately 1.4–5.6 s; context/category/time approximately 3.6–7.2 s; primary-event reinforcement from the exact captured offset for 2.8 s; then breathing room and a branded ending over the final 2.6 s. Video fades in over 0.15 s and out over 0.7 s.
+- ASS safe areas use 72 px left, 220 px right, 128 px top for the hook, and a 420 px lower reservation for event reinforcement. `AI AQUARIUM` remains a small top-left brand until the centered closing. Category accents vary while typography and hierarchy stay consistent.
+- `FULL_SCENE` keeps an aspect-correct Lanczos-scaled foreground over its own dark blurred background and is the safe default. `FOCUS_CROP` requires an additive, dimension-matched `AUTHORITATIVE` rectangle covering every primary participant with padding; only then may it apply a slow maximum 1.045× zoom starting two seconds before the event. Every job persists the plan and reason. Legacy `BLURRED_BACKGROUND_FIT` remains parseable only for V1 manifest compatibility.
+
+## Real V2 artifacts and inspection
+
+| Source | V2 output | Final hook | Duration | Bytes | Strategy |
+| --- | --- | --- | ---: | ---: | --- |
+| HIGHLIGHT romance | `short-47de864fe5e4c4a73fac247c.mp4` | `Caio e Diana decidiram começar um namoro` | 26.000 s | 1,143,899 | `FULL_SCENE` |
+| FOCUS economy | `short-21179332bee055d52783c488.mp4` | `Bruno não conseguiu pagar uma despesa` | 32.667 s | 1,401,528 | `FULL_SCENE` |
+| FOCUS social + nearby housing | `short-bd579cfe54c38e988b6ed748.mp4` | `Elisa e Felipe construíram uma amizade` | 31.033 s | 1,361,923 | `FULL_SCENE` |
+| explicit manual test | `short-33ea0727a25119ad1e1c3875.mp4` | `Um teste visual dentro do AI Aquarium` | 31.133 s | 970,675 | `FULL_SCENE` |
+
+Each output was inspected at 0 s, 1 s, 3 s, immediately before the trigger, at the trigger, after reinforcement, and near the final frame. Zero seconds is intentionally black during entry fade. Hooks were readable, participant/context stages did not overfill the frame, reinforcement never preceded its event, the original Director camera motion remained visible without stretched characters, lower/right safe regions stayed clear, and every clip reached a finite `AI AQUARIUM`/simulated-day ending. The romance output played from start through its black final frame in Windows Reprodutor Multimídia.
+
+V1/V2 comparisons used the same romance and economy raws. V1 kept hook, people, context, category, time, and brand present for the whole clip; its centered hook/participant text was visibly clipped during a camera move. V2 retains the same raw evidence while staging information, left-aligning the upper stack, displaying event reinforcement only at the true offset, leaving quiet frames, and closing intentionally. No post-comparison visual correction was required.
+
+All four probe as 1080×1920 H.264/yuv420p at 30 FPS. Full FFmpeg decode returned zero errors for every file. A separate ignored validation copy with a controlled, dimension-matched authoritative region also exercised the real `FOCUS_CROP` FFmpeg path end to end: it produced a decodable 1080×1920 H.264/yuv420p/30 FPS artifact without distortion. This is contract validation, not fabricated production evidence. The ignored output manifest reads the earlier V1 jobs and the new additive V2 fields together. Original raw WebM/JSON pairs remain untouched.
+
+## Validation, limitations, and continuation
+
+- Focused Short Factory coverage: 19 tests for six requested categories, factual/deterministic variants, bounded text, unknown-name fallback, temporal ASS cues, event alignment, intentional ending, complete-scene fallback, authorized/safe focus crop, unsafe-region fallback, trim, manual admission, deduplication, batch isolation, retry, manifest bounds, and unavailable-tool errors.
+- Final project gates: 205 backend tests pass; Ruff passes source/tests/scripts; mypy strict passes 27 source files; 33 frontend tests pass; ESLint, TypeScript strict, and Vite build pass. The only messages are the inherited Starlette/httpx deprecation and Phaser-size Vite warning.
+- All current real raws lack `editorial_focus_region`, so `FULL_SCENE` is the honest strategy. `FOCUS_CROP` is validated as a contract/test path but has no fabricated production example. Adding focus metadata to Capture/Director was not justified by a bug and remains outside this slice.
+- The housing transition is only a secondary trigger in the social raw and has no separately persisted real-time offset. It is acknowledged as another important moment, not promoted into a false timed housing Short. There is no retained primary goal raw. Real primary housing/goal examples require future genuine captures.
+- The factory remains explicit local CLI/file processing with a single manifest owner. It adds no audio, publication, platform integration, thumbnail, narration, or content-driven simulation optimization.
+
+Resume from the dedicated Milestone 5C2 commit recorded by `git log -1`. Confirm a clean tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this checkpoint before any later slice. Preserve the immutable raw, observer-only, and offline boundaries.
+
+---
+
+# Previous checkpoint — Milestone 5C Short Factory V1
 
 Date: 2026-09-02
 

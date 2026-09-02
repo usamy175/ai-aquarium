@@ -46,6 +46,9 @@ def _print_job(job: ShortJob) -> None:
     print(f"[{prefix}] {job.job_id} | {job.source_clip} -> {output}")
     if job.generated_text:
         print(f"  hook: {job.generated_text.hook}")
+        print(f"  título: {job.generated_text.short_title}")
+        print(f"  descrição: {job.generated_text.description_stub}")
+    print(f"  composição: {job.crop_strategy} | {job.crop_reason}")
     if job.output_duration_seconds:
         print(
             f"  {job.output_width}x{job.output_height} | "

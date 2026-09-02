@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5C: an offline Short Factory that converts validated Milestone 5B raw WebM/JSON pairs into deterministic vertical MP4/JSON artifacts without changing the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, or 5B capture.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5C2: a deterministic content-polish layer for the offline Short Factory that adds factual PT-BR template variants, temporal overlays, conservative framing, and intentional endings without changing the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, or 5B capture.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -31,7 +31,8 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
 - `backend/src/ai_aquarium/api.py`: thin HTTP/WebSocket transport.
 - `backend/src/ai_aquarium/capture.py`: strict metadata validation and fixed-directory raw WebM storage; no simulation or SQLite dependency.
-- `backend/src/ai_aquarium/short_factory.py`: offline raw-pair validation, deterministic short planning/copy, FFmpeg composition, bounded job manifest, deduplication, and failure isolation.
+- `backend/src/ai_aquarium/short_templates.py`: locale-bound factual editorial templates and deterministic variants derived only from structured capture metadata.
+- `backend/src/ai_aquarium/short_factory.py`: offline raw-pair validation, deterministic timeline/framing planning, FFmpeg composition, bounded job manifest, deduplication, and failure isolation.
 - `backend/scripts/short_factory.py`: explicit single-clip and batch CLI; no API or simulation-loop integration.
 - `frontend/src/aquarium/`: Phaser rendering only.
 - `frontend/src/aquarium/spectator.ts`: pure presentation policy for modes, ambient time, important-event cards, temporary indicators, selection, and camera framing.
@@ -171,7 +172,9 @@ cd frontend; npm run dev
 86. Short Factory is an offline/backend pipeline only. It reads immutable same-stem raw WebM/JSON pairs, never deletes or rewrites them, and must not import or feed back into simulation, scoring, story threads, Director, capture, API, WebSocket, or SQLite.
 87. Validate the real container, codec, dimensions, duration, size, filenames, trigger level, category, and event type before invoking FFmpeg. One invalid or failed job must produce a bounded `FAILED` record, preserve its raw pair, and not prevent later batch jobs or explicit retry.
 88. Automatic batch admission is limited to captured `FOCUS`/`HIGHLIGHT`; `MANUAL_TEST` is accepted only when explicitly requested. Job identity is deterministic from the immutable capture identity plus factory/layout version, completed outputs are deduplicated, and the JSON manifest is capped.
-89. Vertical V1 output is 1080×1920 H.264/yuv420p at 30 FPS with no added audio. Preserve the source aspect ratio in a centered foreground over a blurred/darkened self-video background; never stretch characters or infer a crop target absent from metadata.
-90. Overlay copy is deterministic factual PT-BR derived only from structured trigger metadata and the fixed agent-name catalog. Keep hook, participants/context, simulated time/category, and `AI AQUARIUM` branding inside explicit safe zones; do not generate dialogue, intent, causal claims, or hidden facts.
+89. Vertical output is 1080×1920 H.264/yuv420p at 30 FPS with no added audio. Preserve source aspect ratio and use Lanczos scaling; never stretch characters or infer a crop target absent from metadata.
+90. Overlay copy is deterministic factual PT-BR derived only from structured trigger metadata and the fixed agent-name catalog. Keep hook, participants/context, simulated time/category, event reinforcement, ending, and `AI AQUARIUM` branding inside explicit safe zones; do not generate dialogue, intent, causal claims, durations, or hidden facts.
 91. Keep media parameters and tool detection centralized. FFmpeg/ffprobe may be found from explicit CLI paths, `AQUARIUM_FFMPEG_PATH`/`AQUARIUM_FFPROBE_PATH`, or `PATH`; persist their reported versions and processing evidence in each `ShortJob`.
 92. Milestone 5C stops at local MP4/JSON generation and playback validation. Do not add publishing, social-platform APIs, upload scheduling, thumbnails, LLM copy, TTS, narration, music, watermark services, or simulation-driven content optimization without a separately scoped milestone.
+93. Short overlays are temporal: introduce the factual hook first, identify participants/context next, reinforce the event no earlier than its captured real-time offset, leave breathing room, and close with a finite `AI AQUARIUM` ending. Do not keep the full information stack visible for the entire clip.
+94. `FULL_SCENE` is the mandatory safe fallback for legacy/raw captures without an authoritative focus rectangle. `FOCUS_CROP` may be used only when additive metadata matches the probed frame and explicitly covers every primary participant with safe padding; keep zoom subtle and record the crop reason in `ShortJob`.

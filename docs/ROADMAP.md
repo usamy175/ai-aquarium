@@ -232,4 +232,20 @@ Four real raw captures produced four valid vertical Shorts: FOCUS economy (32.66
 
 V1 intentionally remains file/CLI based. It does not watch directories, publish, call platform APIs, schedule uploads, create thumbnails, synthesize narration/TTS/music, call an LLM, or alter story selection. The source capture can remain visually wide because it contains only the real camera recording and no authoritative crop coordinates; the factory preserves that evidence instead of inventing a tighter subject crop.
 
+## Milestone 5C2 — Content Polish Pass
+
+Status: complete on 2026-09-02. This slice changes only deterministic offline editorial planning/composition over the same immutable 5B raws. Simulation, Event Scoring, Story Threads, Director, Capture, frontend, HTTP/WebSocket, and SQLite are unchanged.
+
+- [x] Centralize locale-bound factual PT-BR templates with deterministic variants, title and description stub for romance, social, housing, economy, personal-goal, survival, fallback, and manual events.
+- [x] Replace the all-clip static information stack with a finite hook → identity/context → exact event reinforcement → breathing room → branded ending timeline.
+- [x] Reserve explicit platform-safe margins and keep critical text away from the right and lower interaction regions.
+- [x] Preserve complete legacy raws through `FULL_SCENE`; enable `FOCUS_CROP` only for a dimension-matched authoritative participant region, with a subtle maximum 1.045× zoom and an explained fallback.
+- [x] Persist timeline, crop strategy/reason/plan, locale/template variant, title, description, reinforcement, and ending additively in each job while retaining V1 manifest readability.
+- [x] Generate and inspect real romance, economy, social/nearby-housing, and manual Shorts at 0 s, 1 s, 3 s, before/at/after the trigger, and the ending.
+- [x] Compare V1/V2 romance and economy outputs, full-decode every V2 MP4, probe codec/dimensions/FPS/pixel format, and complete native-player playback.
+
+The V1 comparison exposed its concrete presentation weakness: hook, people, context, category, time, and brand stayed on screen for the entire clip, and centered text could be visibly clipped while the source camera moved. V2 keeps the same evidence and dimensions but stages information, left-aligns the upper editorial stack, reinforces the event only at its true offset, and adds a distinct ending. No visual defect remained after the final four-video inspection.
+
+All four current raws lack an authoritative focus rectangle, so the real V2 outputs correctly use `FULL_SCENE`. The real `FOCUS_CROP` FFmpeg path was additionally exercised with an ignored controlled validation copy carrying a dimension-matched region and produced a valid, undistorted 1080×1920 artifact; it is not presented as production evidence. The social raw also contains `HOME_CHANGED` only as a secondary trigger without its own captured real-time offset; it is acknowledged generically rather than falsely presented as a timed primary housing Short. No primary goal raw exists in the retained set. Templates and crop contracts are covered by tests, but new primary source evidence is required before honest real housing/goal or Focus Crop examples can be produced.
+
 LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.

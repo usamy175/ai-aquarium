@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from fractions import Fraction
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -22,9 +22,14 @@ from ai_aquarium.capture import (
     StoredCaptureReference,
 )
 from ai_aquarium.domain import EventType, StoryCategory
+from ai_aquarium.short_templates import (
+    DEFAULT_SHORT_LOCALE,
+    display_names,
+    render_editorial_template,
+)
 
-SHORT_FACTORY_VERSION = "1.0"
-MANIFEST_VERSION = "1.0"
+SHORT_FACTORY_VERSION = "1.1"
+MANIFEST_VERSION = "1.1"
 
 
 class ShortFactoryError(RuntimeError):
@@ -46,6 +51,9 @@ class ShortJobStatus(StrEnum):
 
 
 class CropStrategy(StrEnum):
+    FULL_SCENE = "FULL_SCENE"
+    FOCUS_CROP = "FOCUS_CROP"
+    # Retained so a 5C V1 manifest remains readable during the additive upgrade.
     BLURRED_BACKGROUND_FIT = "BLURRED_BACKGROUND_FIT"
 
 
@@ -67,15 +75,39 @@ class ShortFactoryParameters(BaseModel):
     maximum_output_seconds: float = 35.0
     preferred_pre_roll_seconds: float = 12.0
     minimum_post_roll_seconds: float = 15.0
+    focus_crop_max_zoom: float = 1.045
+    focus_crop_zoom_seconds: float = 2.0
+    focus_crop_horizontal_padding: int = 36
+    focus_crop_vertical_padding: int = 28
+    hook_maximum_characters: int = 82
+    title_maximum_characters: int = 76
+    description_maximum_characters: int = 220
     manifest_limit: int = 256
-    crop_strategy: CropStrategy = CropStrategy.BLURRED_BACKGROUND_FIT
+    allow_focus_crop: bool = True
+    crop_strategy: CropStrategy = CropStrategy.FULL_SCENE
 
 
 SHORT_FACTORY_PARAMETERS = ShortFactoryParameters()
 
 
+class EditorialFocusRegion(BaseModel):
+    """Optional authoritative framing supplied by a future capture sidecar."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    frame_width: int = Field(gt=0)
+    frame_height: int = Field(gt=0)
+    participant_ids: list[str] = Field(min_length=1, max_length=20)
+    confidence: Literal["AUTHORITATIVE"] = "AUTHORITATIVE"
+
+
 class StoredRawCaptureMetadata(RawCaptureMetadata):
     storage: StoredCaptureReference
+    editorial_focus_region: EditorialFocusRegion | None = None
 
 
 class VideoProbe(BaseModel):
@@ -95,12 +127,45 @@ class VideoProbe(BaseModel):
 class GeneratedShortText(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    hook: str
+    locale: str = DEFAULT_SHORT_LOCALE
+    template_variant: int = Field(default=0, ge=0)
+    hook: str = Field(min_length=1, max_length=82)
+    short_title: str = Field(default="", max_length=76)
+    description_stub: str = Field(default="", max_length=220)
     participants: str
     simulated_time: str
     context: str
     category: str
+    event_reinforcement: str = "MOMENTO IMPORTANTE"
+    ending: str = "Uma história do Aquário"
     brand: str = "AI AQUARIUM"
+
+
+class ShortTimeline(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    hook_start_seconds: float = Field(ge=0)
+    hook_end_seconds: float = Field(gt=0)
+    participants_start_seconds: float = Field(ge=0)
+    participants_end_seconds: float = Field(gt=0)
+    context_start_seconds: float = Field(ge=0)
+    context_end_seconds: float = Field(gt=0)
+    event_start_seconds: float = Field(ge=0)
+    event_end_seconds: float = Field(gt=0)
+    closing_start_seconds: float = Field(ge=0)
+    closing_end_seconds: float = Field(gt=0)
+
+
+class CropPlan(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    strategy: CropStrategy
+    reason: str
+    crop_x: int | None = None
+    crop_y: int | None = None
+    crop_width: int | None = None
+    crop_height: int | None = None
+    maximum_zoom: float = 1.0
 
 
 class ShortJob(BaseModel):
@@ -130,7 +195,11 @@ class ShortJob(BaseModel):
     output_codec: str | None = None
     output_pixel_format: str | None = None
     crop_strategy: CropStrategy
+    crop_reason: str = "legacy 5C V1 composition"
+    focus_region: EditorialFocusRegion | None = None
+    crop_plan: CropPlan | None = None
     trim_start_seconds: float | None = None
+    timeline: ShortTimeline | None = None
     generated_text: GeneratedShortText | None = None
     output_path: str | None = None
     metadata_path: str
@@ -165,6 +234,8 @@ class MediaProcessor(Protocol):
         overlay_ass: Path,
         trim_start_seconds: float,
         output_duration_seconds: float,
+        crop_plan: CropPlan,
+        timeline: ShortTimeline,
         parameters: ShortFactoryParameters,
     ) -> list[str]: ...
 
@@ -317,24 +388,65 @@ class FFmpegToolchain:
         overlay_ass: Path,
         trim_start_seconds: float,
         output_duration_seconds: float,
+        crop_plan: CropPlan,
+        timeline: ShortTimeline,
         parameters: ShortFactoryParameters,
     ) -> list[str]:
-        border_width = parameters.foreground_width + 2 * parameters.foreground_border
+        fade_out_start = max(0.0, output_duration_seconds - 0.7)
+        if crop_plan.strategy is CropStrategy.FOCUS_CROP:
+            crop_values = (
+                crop_plan.crop_x,
+                crop_plan.crop_y,
+                crop_plan.crop_width,
+                crop_plan.crop_height,
+            )
+            if any(value is None for value in crop_values):
+                raise ShortFactoryError("FOCUS_CROP exige retângulo validado")
+            crop_x, crop_y, crop_width, crop_height = crop_values
+            zoom_start_frame = max(
+                0,
+                round(
+                    (timeline.event_start_seconds - parameters.focus_crop_zoom_seconds)
+                    * parameters.output_fps
+                ),
+            )
+            zoom_step = (crop_plan.maximum_zoom - 1.0) / max(
+                1.0, parameters.focus_crop_zoom_seconds * parameters.output_fps
+            )
+            composition = (
+                f"[0:v]crop={crop_width}:{crop_height}:{crop_x}:{crop_y},"
+                f"scale={parameters.output_width}:{parameters.output_height}:flags=lanczos,"
+                "zoompan="
+                f"z='if(lte(on,{zoom_start_frame}),1,min(zoom+{zoom_step:.7f},"
+                f"{crop_plan.maximum_zoom:.4f}))':"
+                "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d=1:s={parameters.output_width}x{parameters.output_height}:"
+                f"fps={parameters.output_fps}[composed];"
+            )
+        else:
+            border_width = parameters.foreground_width + 2 * parameters.foreground_border
+            composition = (
+                "[0:v]split=2[background][foreground];"
+                f"[background]scale={parameters.background_work_width}:"
+                f"{parameters.background_work_height}:force_original_aspect_ratio=increase:"
+                "flags=lanczos,"
+                f"crop={parameters.background_work_width}:{parameters.background_work_height},"
+                f"gblur=sigma={parameters.background_blur_sigma},"
+                f"scale={parameters.output_width}:{parameters.output_height}:flags=lanczos,"
+                "eq=brightness=-0.24:saturation=0.72[background_ready];"
+                f"[foreground]scale={parameters.foreground_width}:-2:"
+                "force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={border_width}:ih+{2 * parameters.foreground_border}:"
+                f"{parameters.foreground_border}:{parameters.foreground_border}:"
+                "color=0xD8FFF0@0.70[foreground_ready];"
+                "[background_ready][foreground_ready]overlay=(W-w)/2:(H-h)/2[composed];"
+            )
         filter_graph = (
-            "[0:v]split=2[background][foreground];"
-            f"[background]scale={parameters.background_work_width}:"
-            f"{parameters.background_work_height}:force_original_aspect_ratio=increase,"
-            f"crop={parameters.background_work_width}:{parameters.background_work_height},"
-            f"gblur=sigma={parameters.background_blur_sigma},"
-            f"scale={parameters.output_width}:{parameters.output_height},"
-            "eq=brightness=-0.24:saturation=0.72[background_ready];"
-            f"[foreground]scale={parameters.foreground_width}:-2:"
-            "force_original_aspect_ratio=decrease,"
-            f"pad={border_width}:ih+{2 * parameters.foreground_border}:"
-            f"{parameters.foreground_border}:{parameters.foreground_border}:"
-            "color=0xD8FFF0@0.70[foreground_ready];"
-            "[background_ready][foreground_ready]overlay=(W-w)/2:(H-h)/2[composed];"
-            f"[composed]subtitles=filename='{_filter_path(overlay_ass)}'[output]"
+            composition
+            + "[composed]"
+            + f"fade=t=in:st=0:d=0.15,fade=t=out:st={fade_out_start:.3f}:d=0.7"
+            + "[timed];"
+            + f"[timed]subtitles=filename='{_filter_path(overlay_ass)}'[output]"
         )
         command = [
             str(self.ffmpeg),
@@ -385,52 +497,6 @@ CATEGORY_LABELS: Mapping[str, str] = {
     "manual_test": "TESTE MANUAL",
 }
 
-
-def _participant_phrase(names: Sequence[str]) -> str:
-    if not names:
-        return "um morador"
-    if len(names) == 1:
-        return names[0]
-    return " e ".join(names[:2])
-
-
-def _hook_for(trigger: CaptureTriggerMetadata, names: Sequence[str]) -> str:
-    people = _participant_phrase(names)
-    templates: Mapping[str, str] = {
-        EventType.ROMANTIC_RELATIONSHIP_STARTED.value: f"{people} começaram a namorar",
-        EventType.ROMANTIC_RELATIONSHIP_ENDED.value: f"{people} encerraram o relacionamento",
-        EventType.MUTUAL_ROMANTIC_INTEREST_FORMED.value: (
-            f"O interesse entre {people} virou recíproco"
-        ),
-        EventType.ROMANTIC_INTEREST_FORMED.value: f"{people} percebeu um novo interesse",
-        EventType.FRIENDSHIP_FORMED.value: f"{people} fortaleceram uma amizade",
-        EventType.RIVALRY_FORMED.value: f"Uma rivalidade surgiu entre {people}",
-        EventType.FRIENDSHIP_ENDED.value: f"A amizade entre {people} mudou",
-        EventType.RIVALRY_ENDED.value: f"A rivalidade entre {people} chegou ao fim",
-        EventType.HOME_CHANGED.value: f"{people} mudou de casa",
-        EventType.RECURRING_EXPENSE_MISSED.value: f"{people} enfrentou pressão financeira",
-        EventType.FINANCIAL_RESERVE_LOW.value: f"A reserva de {people} ficou baixa",
-        EventType.GOAL_COMPLETED.value: f"{people} cumpriu um objetivo pessoal",
-        EventType.GOAL_ABANDONED.value: f"{people} precisou rever um objetivo",
-        EventType.HUNGER_HIGH.value: f"{people} chegou a um momento crítico de fome",
-        EventType.ENERGY_LOW.value: f"{people} ficou com pouca energia",
-        "MANUAL_TEST": "Um momento de teste no Aquário",
-    }
-    fallback: Mapping[str, str] = {
-        StoryCategory.ROMANCE.value: f"Um novo capítulo romântico para {people}",
-        StoryCategory.SOCIAL.value: f"Um encontro importante para {people}",
-        StoryCategory.HOUSING.value: f"Uma mudança importante para {people}",
-        StoryCategory.ECONOMY.value: f"Uma decisão financeira marcou {people}",
-        StoryCategory.PERSONAL_GOAL.value: f"Um objetivo marcou o dia de {people}",
-        StoryCategory.SURVIVAL.value: f"{people} precisou cuidar de si",
-        "manual_test": "Um momento de teste no Aquário",
-    }
-    return templates.get(
-        trigger.event_type,
-        fallback.get(trigger.category, "Algo importante aconteceu no Aquário"),
-    )
-
-
 def _simulated_time(total_minutes: float) -> str:
     whole = max(0, math.floor(total_minutes))
     day = whole // (24 * 60) + 1
@@ -443,20 +509,28 @@ def generate_short_text(
     agent_names: Mapping[str, str],
 ) -> GeneratedShortText:
     trigger = metadata.primary_trigger
-    names = [agent_names.get(agent_id, agent_id) for agent_id in trigger.participant_ids]
+    names = display_names(trigger.participant_ids, agent_names)
     participants = " + ".join(names) if names else "Registro de validação"
+    simulated_time = _simulated_time(trigger.simulated_timestamp)
+    editorial = render_editorial_template(trigger, names, simulated_time)
     if metadata.secondary_triggers:
-        context = "Outro momento importante aconteceu na mesma cena"
+        context = "A mesma cena também registrou outro momento importante"
     elif trigger.story_thread_id:
-        context = "Momento ligado a uma história acompanhada pelo Aquário"
+        context = "Esta cena faz parte de uma história acompanhada"
     else:
-        context = "Momento registrado pelo Diretor"
+        context = ""
     return GeneratedShortText(
-        hook=_hook_for(trigger, names),
+        locale=DEFAULT_SHORT_LOCALE,
+        template_variant=editorial.variant,
+        hook=editorial.hook,
+        short_title=editorial.short_title,
+        description_stub=editorial.description_stub,
         participants=participants,
-        simulated_time=_simulated_time(trigger.simulated_timestamp),
+        simulated_time=simulated_time,
         context=context,
         category=CATEGORY_LABELS.get(trigger.category, "MOMENTO DO AQUÁRIO"),
+        event_reinforcement=editorial.reinforcement,
+        ending=f"História registrada no {simulated_time.split(' ·')[0]}",
     )
 
 
@@ -470,17 +544,63 @@ def _wrap_ass(value: str, width: int, maximum_lines: int) -> str:
     return r"\N".join(escaped)
 
 
-def build_ass_overlay(text: GeneratedShortText, duration_seconds: float) -> str:
-    end_seconds = max(1, math.ceil(duration_seconds))
-    hours, remainder = divmod(end_seconds, 3600)
-    minutes, seconds = divmod(remainder, 60)
-    end = f"{hours}:{minutes:02d}:{seconds:02d}.00"
-    hook = _wrap_ass(text.hook, 27, 2)
-    participants = _wrap_ass(text.participants, 34, 1)
-    context = _wrap_ass(text.context, 48, 2)
-    category = _wrap_ass(text.category, 28, 1)
+def _timeline_plan(
+    output_duration: float,
+    event_offset: float,
+    trim_start: float,
+) -> ShortTimeline:
+    duration = max(0.1, output_duration)
+    hook_end = min(duration, 3.2)
+    participants_start = min(duration * 0.2, 1.4)
+    participants_end = min(duration, max(participants_start + 0.1, 5.6))
+    context_start = min(duration * 0.35, 3.6)
+    context_end = min(duration, max(context_start + 0.1, 7.2))
+    event_start = max(0.0, min(duration - 0.1, event_offset - trim_start))
+    event_end = min(duration, max(event_start + 0.1, event_start + 2.8))
+    closing_start = max(event_end + 0.5, duration - 2.6)
+    closing_start = min(closing_start, max(0.0, duration - 0.1))
+    return ShortTimeline(
+        hook_start_seconds=0.0,
+        hook_end_seconds=round(hook_end, 3),
+        participants_start_seconds=round(participants_start, 3),
+        participants_end_seconds=round(participants_end, 3),
+        context_start_seconds=round(context_start, 3),
+        context_end_seconds=round(context_end, 3),
+        event_start_seconds=round(event_start, 3),
+        event_end_seconds=round(event_end, 3),
+        closing_start_seconds=round(closing_start, 3),
+        closing_end_seconds=round(duration, 3),
+    )
+
+
+def _ass_time(seconds: float) -> str:
+    centiseconds = max(0, round(seconds * 100))
+    hours, remainder = divmod(centiseconds, 360_000)
+    minutes, remainder = divmod(remainder, 6_000)
+    whole_seconds, fraction = divmod(remainder, 100)
+    return f"{hours}:{minutes:02d}:{whole_seconds:02d}.{fraction:02d}"
+
+
+CATEGORY_ACCENTS: Mapping[str, str] = {
+    "RELACIONAMENTO": "&H009C7AFF",
+    "VIDA SOCIAL": "&H00D1EB3E",
+    "NOVO LAR": "&H0060B8F4",
+    "VIDA FINANCEIRA": "&H006EA3FF",
+    "OBJETIVO PESSOAL": "&H00FFA97C",
+    "BEM-ESTAR": "&H00806EFF",
+    "TESTE MANUAL": "&H00D1EB3E",
+}
+
+
+def build_ass_overlay(text: GeneratedShortText, timeline: ShortTimeline) -> str:
+    hook = _wrap_ass(text.hook, 25, 2)
+    participants = _wrap_ass(text.participants.upper(), 30, 1)
+    context = _wrap_ass(text.context, 42, 2)
+    information = _wrap_ass(f"{text.category}  ·  {text.simulated_time}", 38, 2)
+    reinforcement = _wrap_ass(text.event_reinforcement, 27, 2)
+    ending = _wrap_ass(text.ending, 38, 1)
     brand = _wrap_ass(text.brand, 24, 1)
-    simulated_time = _wrap_ass(text.simulated_time, 28, 1)
+    accent = CATEGORY_ACCENTS.get(text.category, "&H00D1EB3E")
     format_line = (
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, "
@@ -489,41 +609,85 @@ def build_ass_overlay(text: GeneratedShortText, duration_seconds: float) -> str:
     )
     styles = [
         (
-            "Style: Hook,Segoe UI Semibold,64,&H00FFFFFF,&H00FFFFFF,&H0021130E,"
-            "&H88130D09,-1,0,0,0,100,100,0,0,3,3,0,8,72,72,92,1"
+            "Style: Brand,Segoe UI Semibold,24,&H00D1F3EC,&H00D1F3EC,&H0021130E,"
+            "&H70130D09,-1,0,0,0,100,100,2,0,3,2,0,7,72,220,54,1"
         ),
         (
-            "Style: People,Segoe UI Semibold,43,&H003EEBD1,&H003EEBD1,&H0021130E,"
-            "&H90130D09,-1,0,0,0,100,100,0,0,3,2,0,8,84,84,320,1"
+            "Style: Hook,Segoe UI Semibold,61,&H00FFFFFF,&H00FFFFFF,&H0021130E,"
+            "&H94130D09,-1,0,0,0,100,100,0,0,3,3,0,7,72,220,128,1"
         ),
         (
-            "Style: Context,Segoe UI,31,&H00E8F5F2,&H00E8F5F2,&H0021130E,"
-            "&H70130D09,0,0,0,0,100,100,0,0,3,2,0,8,90,90,398,1"
+            f"Style: People,Segoe UI Semibold,41,{accent},{accent},&H0021130E,"
+            "&H90130D09,-1,0,0,0,100,100,1,0,3,2,0,7,78,220,318,1"
         ),
         (
-            "Style: Category,Segoe UI Semibold,34,&H006E80FF,&H006E80FF,&H0021130E,"
-            "&H90130D09,-1,0,0,0,100,100,1,0,3,2,0,2,110,160,320,1"
+            "Style: Context,Segoe UI,30,&H00E8F5F2,&H00E8F5F2,&H0021130E,"
+            "&H78130D09,0,0,0,0,100,100,0,0,3,2,0,7,78,220,402,1"
         ),
         (
-            "Style: Time,Segoe UI,31,&H00FFFFFF,&H00FFFFFF,&H0021130E,&H90130D09,"
-            "0,0,0,0,100,100,0,0,3,2,0,2,110,160,250,1"
+            f"Style: Info,Segoe UI Semibold,27,{accent},{accent},&H0021130E,"
+            "&H78130D09,-1,0,0,0,100,100,1,0,3,2,0,7,78,220,486,1"
         ),
         (
-            "Style: Brand,Segoe UI Semibold,27,&H00D1F3EC,&H00D1F3EC,&H0021130E,"
-            "&H80130D09,-1,0,0,0,100,100,2,0,3,2,0,1,82,210,178,1"
+            f"Style: Event,Segoe UI Semibold,48,{accent},{accent},&H0021130E,"
+            "&HA0130D09,-1,0,0,0,100,100,1,0,3,3,0,2,72,220,420,1"
+        ),
+        (
+            "Style: ClosingBrand,Segoe UI Semibold,48,&H00D1F3EC,&H00D1F3EC,"
+            "&H0021130E,&H90130D09,-1,0,0,0,100,100,2,0,3,3,0,5,72,220,0,1"
+        ),
+        (
+            "Style: Ending,Segoe UI,29,&H00FFFFFF,&H00FFFFFF,&H0021130E,"
+            "&H80130D09,0,0,0,0,100,100,0,0,3,2,0,5,72,220,118,1"
         ),
     ]
     event_format = (
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
     )
+    def cue(start: float, end: float, style: str, value: str) -> str:
+        return (
+            f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},{style},,0,0,0,,"
+            f"{{\\fad(140,260)}}{value}"
+        )
     events = [
-        f"Dialogue: 0,0:00:00.00,{end},Hook,,0,0,0,,{hook}",
-        f"Dialogue: 0,0:00:00.00,{end},People,,0,0,0,,{participants}",
-        f"Dialogue: 0,0:00:00.00,{end},Context,,0,0,0,,{context}",
-        f"Dialogue: 0,0:00:00.00,{end},Category,,0,0,0,,{category}",
-        f"Dialogue: 0,0:00:00.00,{end},Time,,0,0,0,,{simulated_time}",
-        f"Dialogue: 0,0:00:00.00,{end},Brand,,0,0,0,,{brand}",
+        cue(0.1, timeline.closing_start_seconds, "Brand", brand),
+        cue(timeline.hook_start_seconds, timeline.hook_end_seconds, "Hook", hook),
+        cue(
+            timeline.participants_start_seconds,
+            timeline.participants_end_seconds,
+            "People",
+            participants,
+        ),
+        cue(timeline.context_start_seconds, timeline.context_end_seconds, "Info", information),
+        cue(
+            timeline.event_start_seconds,
+            timeline.event_end_seconds,
+            "Event",
+            reinforcement,
+        ),
+        cue(
+            timeline.closing_start_seconds,
+            timeline.closing_end_seconds,
+            "ClosingBrand",
+            brand,
+        ),
+        cue(
+            timeline.closing_start_seconds,
+            timeline.closing_end_seconds,
+            "Ending",
+            ending,
+        ),
     ]
+    if context:
+        events.insert(
+            4,
+            cue(
+                timeline.context_start_seconds,
+                timeline.context_end_seconds,
+                "Context",
+                context,
+            ),
+        )
     return "\n".join(
         [
             "[Script Info]",
@@ -559,6 +723,53 @@ def _trim_plan(
         start = max(0.0, input_duration - parameters.maximum_output_seconds)
         duration = input_duration - start
     return round(start, 3), round(duration, 3)
+
+
+def _crop_plan(
+    metadata: StoredRawCaptureMetadata,
+    probe: VideoProbe,
+    parameters: ShortFactoryParameters,
+) -> CropPlan:
+    fallback = CropPlan(
+        strategy=CropStrategy.FULL_SCENE,
+        reason="raw sem região editorial autoritativa; cena completa preservada",
+    )
+    region = metadata.editorial_focus_region
+    if region is None or not parameters.allow_focus_crop:
+        return fallback
+    if (region.frame_width, region.frame_height) != (probe.width, probe.height):
+        return fallback.model_copy(update={"reason": "região editorial não corresponde ao frame"})
+    if region.x + region.width > probe.width or region.y + region.height > probe.height:
+        return fallback.model_copy(update={"reason": "região editorial excede o frame"})
+    participants = set(metadata.primary_trigger.participant_ids)
+    if not participants or not participants.issubset(region.participant_ids):
+        return fallback.model_copy(
+            update={"reason": "região editorial não cobre todos os participantes"}
+        )
+    crop_height = probe.height - (probe.height % 2)
+    crop_width = int(crop_height * 9 / 16)
+    crop_width -= crop_width % 2
+    if region.width + 2 * parameters.focus_crop_horizontal_padding > crop_width:
+        return fallback.model_copy(
+            update={"reason": "participantes não cabem com segurança no crop 9:16"}
+        )
+    if region.height + 2 * parameters.focus_crop_vertical_padding > crop_height:
+        return fallback.model_copy(
+            update={"reason": "região vertical não cabe com margem segura"}
+        )
+    center_x = region.x + region.width / 2
+    crop_x = round(center_x - crop_width / 2)
+    crop_x = max(0, min(crop_x, probe.width - crop_width))
+    crop_x -= crop_x % 2
+    return CropPlan(
+        strategy=CropStrategy.FOCUS_CROP,
+        reason="região editorial autoritativa cobre os participantes",
+        crop_x=crop_x,
+        crop_y=0,
+        crop_width=crop_width,
+        crop_height=crop_height,
+        maximum_zoom=parameters.focus_crop_max_zoom,
+    )
 
 
 def _job_id(source_identity: str) -> str:
@@ -670,6 +881,12 @@ class ShortFactory:
         if source.stat().st_size != metadata.storage.size_bytes:
             raise InvalidRawCaptureError("tamanho do WebM não corresponde ao metadata")
         trigger = metadata.primary_trigger
+        if any(not participant.strip() for participant in trigger.participant_ids):
+            raise InvalidRawCaptureError("participants contém identificador vazio")
+        if len(set(trigger.participant_ids)) != len(trigger.participant_ids):
+            raise InvalidRawCaptureError("participants contém identificador duplicado")
+        if metadata.directed_moment_level != trigger.directed_moment_level:
+            raise InvalidRawCaptureError("nível do trigger não corresponde ao metadata")
         if trigger.manual_test:
             if trigger.directed_moment_level != "MANUAL_TEST" or not allow_manual:
                 raise InvalidRawCaptureError("manual_test exige processamento explícito")
@@ -683,6 +900,8 @@ class ShortFactory:
                 raise InvalidRawCaptureError("somente FOCUS/HIGHLIGHT entram no batch")
             if trigger.score is None:
                 raise InvalidRawCaptureError("evento automático precisa de score")
+            if trigger.score_components is None:
+                raise InvalidRawCaptureError("evento automático precisa dos componentes do score")
         probe = self.processor.probe(source)
         if "webm" not in probe.format_name and "matroska" not in probe.format_name:
             raise InvalidRawCaptureError("container real não é WebM/Matroska")
@@ -756,15 +975,29 @@ class ShortFactory:
                 metadata_path, metadata, explicit_source, allow_manual=allow_manual
             )
             generated_text = generate_short_text(metadata, self.agent_names)
+            if len(generated_text.hook) > self.parameters.hook_maximum_characters:
+                raise ShortFactoryError("hook excede o limite editorial")
+            if len(generated_text.short_title) > self.parameters.title_maximum_characters:
+                raise ShortFactoryError("short_title excede o limite editorial")
+            if (
+                len(generated_text.description_stub)
+                > self.parameters.description_maximum_characters
+            ):
+                raise ShortFactoryError("description_stub excede o limite editorial")
             trim_start, planned_duration = _trim_plan(
                 input_probe.duration_seconds,
                 metadata.actual_pre_roll_seconds,
                 self.parameters,
             )
-            participant_names = [
-                self.agent_names.get(agent_id, agent_id)
-                for agent_id in metadata.primary_trigger.participant_ids
-            ]
+            timeline = _timeline_plan(
+                planned_duration,
+                metadata.actual_pre_roll_seconds,
+                trim_start,
+            )
+            crop_plan = _crop_plan(metadata, input_probe, self.parameters)
+            participant_names = display_names(
+                metadata.primary_trigger.participant_ids, self.agent_names
+            )
             job = ShortJob(
                 job_id=job_id,
                 source_capture_id=metadata.storage.capture_id,
@@ -782,8 +1015,12 @@ class ShortFactory:
                 input_height=input_probe.height,
                 input_codec=input_probe.codec,
                 input_has_audio=input_probe.has_audio,
-                crop_strategy=self.parameters.crop_strategy,
+                crop_strategy=crop_plan.strategy,
+                crop_reason=crop_plan.reason,
+                focus_region=metadata.editorial_focus_region,
+                crop_plan=crop_plan,
                 trim_start_seconds=trim_start,
+                timeline=timeline,
                 generated_text=generated_text,
                 metadata_path=final_metadata_path.name,
                 requested_at=requested_at,
@@ -794,7 +1031,7 @@ class ShortFactory:
             self.output_directory.mkdir(parents=True, exist_ok=True)
             self.manifest.upsert(job)
             overlay_path.write_text(
-                build_ass_overlay(generated_text, planned_duration), encoding="utf-8-sig"
+                build_ass_overlay(generated_text, timeline), encoding="utf-8-sig"
             )
             log = self.processor.render(
                 source=source,
@@ -802,6 +1039,8 @@ class ShortFactory:
                 overlay_ass=overlay_path,
                 trim_start_seconds=trim_start,
                 output_duration_seconds=planned_duration,
+                crop_plan=crop_plan,
+                timeline=timeline,
                 parameters=self.parameters,
             )
             output_probe = self.processor.probe(temporary_video)
@@ -839,6 +1078,13 @@ class ShortFactory:
                         (
                             "Recorte planejado: "
                             f"início {trim_start:.3f}s, duração {planned_duration:.3f}s"
+                        ),
+                        f"Composição: {crop_plan.strategy} ({crop_plan.reason})",
+                        (
+                            "Timeline: hook "
+                            f"0-{timeline.hook_end_seconds:.3f}s, evento "
+                            f"{timeline.event_start_seconds:.3f}s, fechamento "
+                            f"{timeline.closing_start_seconds:.3f}s"
                         ),
                         "FFmpeg: composição vertical concluída",
                         *log,

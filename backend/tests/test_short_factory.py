@@ -4,13 +4,19 @@ from pathlib import Path
 import pytest
 
 from ai_aquarium.short_factory import (
+    CropPlan,
+    CropStrategy,
+    EditorialFocusRegion,
     FFmpegToolchain,
     FFmpegUnavailableError,
     ShortFactory,
     ShortFactoryParameters,
     ShortJobStatus,
+    ShortTimeline,
     StoredRawCaptureMetadata,
     VideoProbe,
+    _crop_plan,
+    _timeline_plan,
     _trim_plan,
     build_ass_overlay,
     generate_short_text,
@@ -55,6 +61,8 @@ class StubProcessor:
         overlay_ass: Path,
         trim_start_seconds: float,
         output_duration_seconds: float,
+        crop_plan: CropPlan,
+        timeline: ShortTimeline,
         parameters: ShortFactoryParameters,
     ) -> list[str]:
         assert source.is_file()
@@ -62,6 +70,8 @@ class StubProcessor:
         assert trim_start_seconds == 0
         assert output_duration_seconds == 26
         assert parameters.output_width == 1080
+        assert crop_plan.strategy in {CropStrategy.FULL_SCENE, CropStrategy.FOCUS_CROP}
+        assert timeline is not None
         destination.write_bytes(b"mp4")
         self.render_count += 1
         return ["stub render"]
@@ -76,6 +86,8 @@ class FailOnceProcessor(StubProcessor):
         overlay_ass: Path,
         trim_start_seconds: float,
         output_duration_seconds: float,
+        crop_plan: CropPlan,
+        timeline: ShortTimeline,
         parameters: ShortFactoryParameters,
     ) -> list[str]:
         if self.render_count == 0:
@@ -87,6 +99,8 @@ class FailOnceProcessor(StubProcessor):
             overlay_ass=overlay_ass,
             trim_start_seconds=trim_start_seconds,
             output_duration_seconds=output_duration_seconds,
+            crop_plan=crop_plan,
+            timeline=timeline,
             parameters=parameters,
         )
 
@@ -154,18 +168,18 @@ def write_raw(raw_directory: Path, stem: str, **overrides: object) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("event_type", "category", "expected"),
+    ("event_type", "category", "reinforcement"),
     [
-        ("ROMANTIC_RELATIONSHIP_STARTED", "romance", "começaram a namorar"),
-        ("FRIENDSHIP_FORMED", "social", "fortaleceram uma amizade"),
-        ("HOME_CHANGED", "housing", "mudou de casa"),
-        ("RECURRING_EXPENSE_MISSED", "economy", "pressão financeira"),
-        ("GOAL_COMPLETED", "personal_goal", "objetivo pessoal"),
-        ("HUNGER_HIGH", "survival", "momento crítico de fome"),
+        ("ROMANTIC_RELATIONSHIP_STARTED", "romance", "AGORA ESTÃO NAMORANDO"),
+        ("FRIENDSHIP_FORMED", "social", "AGORA SÃO AMIGOS"),
+        ("HOME_CHANGED", "housing", "MUDANÇA CONCLUÍDA"),
+        ("RECURRING_EXPENSE_MISSED", "economy", "DESPESA NÃO PAGA"),
+        ("GOAL_COMPLETED", "personal_goal", "OBJETIVO CONCLUÍDO"),
+        ("HUNGER_HIGH", "survival", "FOME EM NÍVEL CRÍTICO"),
     ],
 )
 def test_templates_cover_requested_categories(
-    event_type: str, category: str, expected: str
+    event_type: str, category: str, reinforcement: str
 ) -> None:
     payload = raw_payload(
         "clip-template",
@@ -176,7 +190,14 @@ def test_templates_cover_requested_categories(
     )
     metadata = StoredRawCaptureMetadata.model_validate(payload)
     text = generate_short_text(metadata, {"agent-03": "Caio", "agent-04": "Diana"})
-    assert expected in text.hook
+    assert text.hook
+    assert len(text.hook) <= 82
+    assert text.short_title
+    assert len(text.short_title) <= 76
+    assert text.description_stub
+    assert len(text.description_stub) <= 220
+    assert text.event_reinforcement == reinforcement
+    assert text.locale == "pt-BR"
     assert text.participants == "Caio + Diana"
     assert text.simulated_time == "Dia 4 · 00:01"
     assert "dias" not in text.context
@@ -190,13 +211,19 @@ def test_ass_overlay_has_vertical_safe_area_layers_and_bounded_hook() -> None:
         )
     )
     generated = generate_short_text(metadata, {"agent-03": "Caio", "agent-04": "Diana"})
-    overlay = build_ass_overlay(generated, 26)
+    timeline = _timeline_plan(26, 6, 0)
+    overlay = build_ass_overlay(generated, timeline)
     assert "PlayResX: 1080" in overlay
     assert "PlayResY: 1920" in overlay
     assert "MarginV, Encoding" in overlay
     assert "AI AQUARIUM" in overlay
-    assert "Caio + Diana" in overlay
-    assert "Dialogue: 0,0:00:00.00,0:00:26.00,Hook" in overlay
+    assert "CAIO + DIANA" in overlay
+    assert "Style: Hook" in overlay and ",7,72,220,128,1" in overlay
+    assert "Style: Event" in overlay and ",2,72,220,420,1" in overlay
+    assert "Dialogue: 0,0:00:00.00,0:00:03.20,Hook" in overlay
+    assert "Dialogue: 0,0:00:06.00,0:00:08.80,Event" in overlay
+    assert "Dialogue: 0,0:00:23.40,0:00:26.00,ClosingBrand" in overlay
+    assert "Dialogue: 0,0:00:00.00,0:00:26.00,Hook" not in overlay
 
 
 def test_trim_preserves_full_current_clip_and_context_around_long_clip() -> None:
@@ -206,6 +233,108 @@ def test_trim_preserves_full_current_clip_and_context_around_long_clip() -> None
     assert start == 8
     assert duration == 35
     assert start < 20 < start + duration
+
+
+def test_timeline_never_announces_event_before_trigger_and_has_an_intentional_end() -> None:
+    timeline = _timeline_plan(32.7, 12.7, 0)
+    assert timeline.hook_end_seconds <= 3.2
+    assert timeline.participants_start_seconds < 2
+    assert timeline.event_start_seconds == 12.7
+    assert timeline.event_end_seconds > timeline.event_start_seconds
+    assert timeline.closing_start_seconds == 30.1
+    assert timeline.closing_end_seconds == 32.7
+
+
+def test_template_variant_is_deterministic_and_unknown_ids_are_not_exposed() -> None:
+    payload = raw_payload(
+        "clip-deterministic",
+        event_type="FRIENDSHIP_FORMED",
+        category="social",
+        level="FOCUS",
+        participants=["agent-future-a", "agent-future-b"],
+    )
+    metadata = StoredRawCaptureMetadata.model_validate(payload)
+
+    first = generate_short_text(metadata, {})
+    second = generate_short_text(metadata, {})
+
+    assert first == second
+    assert first.participants == "Morador 1 + Morador 2"
+    assert "agent-" not in first.model_dump_json()
+
+
+def test_template_variants_change_copy_without_changing_event_facts() -> None:
+    rendered = [
+        generate_short_text(
+            StoredRawCaptureMetadata.model_validate(
+                raw_payload(
+                    f"clip-variant-{index}",
+                    event_type="FRIENDSHIP_FORMED",
+                    category="social",
+                    level="FOCUS",
+                    participants=["agent-03", "agent-04"],
+                )
+            ),
+            {"agent-03": "Caio", "agent-04": "Diana"},
+        )
+        for index in range(24)
+    ]
+
+    assert len({text.hook for text in rendered}) >= 2
+    assert {text.event_reinforcement for text in rendered} == {"AGORA SÃO AMIGOS"}
+    assert {text.short_title for text in rendered} == {"Nova amizade: Caio e Diana"}
+
+
+def test_full_scene_is_fallback_without_authoritative_focus_region() -> None:
+    metadata = StoredRawCaptureMetadata.model_validate(
+        raw_payload("clip-full", participants=["agent-03", "agent-04"])
+    )
+    probe = StubProcessor().probe(Path("raw.webm"))
+
+    plan = _crop_plan(metadata, probe, ShortFactoryParameters())
+
+    assert plan.strategy is CropStrategy.FULL_SCENE
+    assert "sem região editorial" in plan.reason
+
+
+def test_focus_crop_requires_safe_authoritative_region_covering_participants() -> None:
+    payload = raw_payload("clip-crop", participants=["agent-03", "agent-04"])
+    payload["editorial_focus_region"] = EditorialFocusRegion(
+        x=320,
+        y=180,
+        width=180,
+        height=220,
+        frame_width=817,
+        frame_height=620,
+        participant_ids=["agent-03", "agent-04"],
+    ).model_dump()
+    metadata = StoredRawCaptureMetadata.model_validate(payload)
+    probe = StubProcessor().probe(Path("raw.webm"))
+
+    plan = _crop_plan(metadata, probe, ShortFactoryParameters())
+
+    assert plan.strategy is CropStrategy.FOCUS_CROP
+    assert plan.crop_width == 348
+    assert plan.crop_height == 620
+    assert plan.crop_x is not None and 0 <= plan.crop_x <= 817 - 348
+    assert plan.maximum_zoom == 1.045
+
+    too_wide = metadata.model_copy(
+        update={
+            "editorial_focus_region": EditorialFocusRegion(
+                x=100,
+                y=100,
+                width=500,
+                height=220,
+                frame_width=817,
+                frame_height=620,
+                participant_ids=["agent-03", "agent-04"],
+            )
+        }
+    )
+    fallback = _crop_plan(too_wide, probe, ShortFactoryParameters())
+    assert fallback.strategy is CropStrategy.FULL_SCENE
+    assert "não cabem" in fallback.reason
 
 
 def test_explicit_manual_clip_completes_and_is_deduplicated(tmp_path: Path) -> None:
@@ -236,6 +365,9 @@ def test_explicit_manual_clip_completes_and_is_deduplicated(tmp_path: Path) -> N
     assert first.input_height == 620
     assert first.input_codec == "vp9"
     assert first.input_has_audio is False
+    assert first.crop_strategy is CropStrategy.FULL_SCENE
+    assert first.timeline and first.timeline.event_start_seconds == 6
+    assert first.generated_text and first.generated_text.short_title
     assert "Input validado" in first.processing_log[0]
     assert (output / first.output_path).read_bytes() == b"mp4"  # type: ignore[arg-type]
     assert (output / first.metadata_path).is_file()
