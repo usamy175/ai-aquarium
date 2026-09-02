@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.tmp/
 *.db
 *.db-shm
 *.db-wal
@@ -18,3 +19,5 @@ frontend/.env.local
 
 captures/raw/*
 !captures/raw/.gitkeep
+captures/shorts/*
+!captures/shorts/.gitkeep

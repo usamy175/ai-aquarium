@@ -31,6 +31,12 @@ FastAPI transport ──► SimulationEngine ──► World clock
                            │                    │
                            │                    ▼
                            │              raw WebM + JSON
+                           │                    │
+                           │                    ▼
+                           │              Offline Short Factory
+                           │                    │
+                           │                    ▼
+                           │              vertical MP4 + JSON
                            ▼
                     SQLAlchemy repository
                            ▼
@@ -277,6 +283,16 @@ Capture is OFF by default and has an explicit local Debug toggle. ON maintains c
 
 Only `FOCUS` and `HIGHLIGHT` start automatic capture; `CARD` never does. A nearby eligible moment extends the active post-roll within the hard duration cap and becomes one of at most 16 secondary triggers while the original trigger remains primary. A Debug-only manual trigger exercises the pipeline and is marked `MANUAL_TEST`; Director OFF cannot create automatic clips. At most one finalized payload awaits upload. One failed Blob can be retried explicitly, but there is no unbounded offline queue, SQLite/localStorage chunk persistence, or restoration across reload. Unsupported MIME, recorder, stream, and upload failures remain local capture errors; Director, UI, WebSocket, and simulation continue normally.
 
+### Offline Short Factory
+
+Milestone 5C adds `short_factory.py` as a separate local media boundary after raw capture. It is never imported by `SimulationEngine`, FastAPI, Event Scoring, the Director, or browser capture. The single-clip/batch CLI reads an immutable same-stem WebM/JSON pair from the configured raw directory, validates the Pydantic sidecar plus real file size, filename, WebM/Matroska container, codec, dimensions, packet-derived duration, event/category, score, and presentation level, and only then invokes FFmpeg. Batch admission is FOCUS/HIGHLIGHT by default; a marked manual clip requires explicit selection or `--include-manual`.
+
+`ShortJob` records its deterministic ID, source/primary and secondary triggers, stable participant IDs and names, category/score, input and output probe data, trim, generated text, tool versions, bounded logs, paths, status, timestamps, and error. Its ID is SHA-256-derived from capture identity plus factory/layout version. A completed job with both artifacts is reused rather than rendered twice; FAILED jobs may be retried. Each job is isolated, temporary files are cleaned, raw inputs remain untouched, and atomic per-job JSON plus `manifest.json` retain at most 256 latest records. There is no SQLite schema or HTTP endpoint for generated media.
+
+Composition is centralized and deterministic: a 540×960 cover crop of the source becomes a darkened/blurred full-frame background, while a separately scaled source of at most 960 pixels wide remains aspect-preserved in the center with a restrained border. Output is 1080×1920, 30 FPS, H.264/libx264, yuv420p, fast-start MP4, with source audio discarded and no new audio. Clips up to 35 seconds remain whole; longer clips retain the primary event around the preferred 12-second pre-roll while guaranteeing at least 15 seconds after it when available.
+
+The ASS overlay uses fixed safe zones for a short factual hook, stable participant names/context, category and simulated day/time, and `AI AQUARIUM`. Copy comes from bounded PT-BR templates for romance, social, housing, economy, personal goals, survival, generic, and manual test events. It may mention structured thread/secondary-trigger context but never invents dialogue, motivation, age, causality, or outcome. FFmpeg and ffprobe resolve from explicit CLI paths, environment configuration, or `PATH`; absence is a clear per-run error rather than a simulation failure.
+
 ### Frontend
 
 React owns layout, connection state, the global clock/HUD, mode selection, categorized feeds, the single important-event card lifecycle, Director scheduling, rolling-capture orchestration, camera controls, and selected-agent panels. Visual Pass V2 exposes two views over exactly the same immutable snapshot. `Spectator` is the default human layer: current activity, readable mood, profession, home/comfort/cost, personal goal, formal partner, liquid balance, material pressure, friends, and rivals. `Debug` preserves every Visual V1 surface and adds compact Director and Capture diagnostics: needs, mood recovery, goals and progress, complete accounting and residential explanations, employment, personality, all symmetric relationships/memories, formal dating and stability, directional attraction, seven Utility AI candidates, modifier decomposition, coordinates, visual-attention state, buffer duration/chunks/bytes, current capture session, saved count, last result, MIME, and recoverable error. Toggling the view never reconnects, restarts, advances, or mutates the world.
@@ -293,7 +309,7 @@ One DOM overlay derives a smoothly interpolated dawn/day/dusk/night tint solely 
 
 ## Configuration
 
-All backend settings use the `AQUARIUM_` prefix. Important values include seed, simulated minutes per real second, tick frequency, save interval, database URL, recurring-expense period, basic recurring cost, low-reserve threshold, housing-evaluation period, moving cost, move cooldown, stability/pressure periods, upgrade reserves, projected coverage, the fixed raw-capture directory, maximum capture body size, and maximum metadata size. Vite accepts `VITE_API_BASE_URL` for a non-default backend origin. Frontend capture timing, chunk, memory, MIME preference, FPS, and bitrate parameters are centralized in `frontend/src/aquarium/capture.ts`.
+All backend settings use the `AQUARIUM_` prefix. Important values include seed, simulated minutes per real second, tick frequency, save interval, database URL, recurring-expense period, basic recurring cost, low-reserve threshold, housing-evaluation period, moving cost, move cooldown, stability/pressure periods, upgrade reserves, projected coverage, the fixed raw-capture directory, maximum capture body size, maximum metadata size, local shorts directory/manifest limit, and optional FFmpeg/ffprobe executable paths. Vite accepts `VITE_API_BASE_URL` for a non-default backend origin. Frontend capture timing, chunk, memory, MIME preference, FPS, and bitrate parameters are centralized in `frontend/src/aquarium/capture.ts`; Short Factory media parameters are centralized in `short_factory.py`.
 
 ## Scalability path
 

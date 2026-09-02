@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5B: an opt-in browser rolling capture that turns eligible frontend `DirectedMoment` records into bounded raw WebM clips plus structured metadata without changing the completed Milestone 4C2 simulation, 5A1 scorer, or 5A2 Director.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5C: an offline Short Factory that converts validated Milestone 5B raw WebM/JSON pairs into deterministic vertical MP4/JSON artifacts without changing the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, or 5B capture.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -31,6 +31,8 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
 - `backend/src/ai_aquarium/api.py`: thin HTTP/WebSocket transport.
 - `backend/src/ai_aquarium/capture.py`: strict metadata validation and fixed-directory raw WebM storage; no simulation or SQLite dependency.
+- `backend/src/ai_aquarium/short_factory.py`: offline raw-pair validation, deterministic short planning/copy, FFmpeg composition, bounded job manifest, deduplication, and failure isolation.
+- `backend/scripts/short_factory.py`: explicit single-clip and batch CLI; no API or simulation-loop integration.
 - `frontend/src/aquarium/`: Phaser rendering only.
 - `frontend/src/aquarium/spectator.ts`: pure presentation policy for modes, ambient time, important-event cards, temporary indicators, selection, and camera framing.
 - `frontend/src/aquarium/director.ts`: pure frontend attention policy, bounded `DirectedMoment` queue/history, preemption, thread continuity, diversity, manual override, and presentation metrics.
@@ -165,4 +167,11 @@ cd frontend; npm run dev
 82. Keep capture timing and memory limits centralized in `capture.ts`: 15-second maximum pre-roll epoch, 20-second post-roll, 50-second total session cap, one encoder, 64 chunks, and 32 MiB. A nearby eligible event extends the active session and becomes bounded secondary metadata; the primary trigger is immutable.
 83. Browser capability and WebM codec selection must use `MediaRecorder.isTypeSupported`, preferring VP9 then VP8. Recorder/upload failure is auxiliary UI state and must never become a world, Director, or React fatal error. Retain at most one failed upload for explicit retry; never use SQLite or localStorage for video chunks.
 84. `POST /api/captures/raw` is the only capture write boundary. It accepts a raw validated WebM body plus bounded base64 JSON metadata, generates its own ID/filenames, streams into the configured fixed directory, caps size, and never accepts a client path or filename.
-85. Every saved WebM must have a same-stem JSON containing primary and secondary triggers, score/components, category, participants, thread, simulated timestamp, pre/post timing, actual duration, resolution, FPS, MIME/codec, and presentation level. Raw capture stops before editing, crop, captions, narration, music, thumbnails, publishing, or Short Factory behavior.
+85. Every saved WebM must have a same-stem JSON containing primary and secondary triggers, score/components, category, participants, thread, simulated timestamp, pre/post timing, actual duration, resolution, FPS, MIME/codec, and presentation level. Raw capture itself stops before editing and remains unchanged when its artifacts are later consumed by Short Factory.
+86. Short Factory is an offline/backend pipeline only. It reads immutable same-stem raw WebM/JSON pairs, never deletes or rewrites them, and must not import or feed back into simulation, scoring, story threads, Director, capture, API, WebSocket, or SQLite.
+87. Validate the real container, codec, dimensions, duration, size, filenames, trigger level, category, and event type before invoking FFmpeg. One invalid or failed job must produce a bounded `FAILED` record, preserve its raw pair, and not prevent later batch jobs or explicit retry.
+88. Automatic batch admission is limited to captured `FOCUS`/`HIGHLIGHT`; `MANUAL_TEST` is accepted only when explicitly requested. Job identity is deterministic from the immutable capture identity plus factory/layout version, completed outputs are deduplicated, and the JSON manifest is capped.
+89. Vertical V1 output is 1080×1920 H.264/yuv420p at 30 FPS with no added audio. Preserve the source aspect ratio in a centered foreground over a blurred/darkened self-video background; never stretch characters or infer a crop target absent from metadata.
+90. Overlay copy is deterministic factual PT-BR derived only from structured trigger metadata and the fixed agent-name catalog. Keep hook, participants/context, simulated time/category, and `AI AQUARIUM` branding inside explicit safe zones; do not generate dialogue, intent, causal claims, or hidden facts.
+91. Keep media parameters and tool detection centralized. FFmpeg/ffprobe may be found from explicit CLI paths, `AQUARIUM_FFMPEG_PATH`/`AQUARIUM_FFPROBE_PATH`, or `PATH`; persist their reported versions and processing evidence in each `ShortJob`.
+92. Milestone 5C stops at local MP4/JSON generation and playback validation. Do not add publishing, social-platform APIs, upload scheduling, thumbnails, LLM copy, TTS, narration, music, watermark services, or simulation-driven content optimization without a separately scoped milestone.

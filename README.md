@@ -2,13 +2,14 @@
 
 AI Aquarium is a persistent, browser-based 2D social simulation. The backend is the single source of truth: it owns world time, movement, events, and persistence. The Phaser client only renders snapshots and sends future UI commands.
 
-The current build provides a small observable town with 10 autonomous residents, deterministic needs/economy/social/romantic behavior, event scoring and story threads, an automatic spectator Director, SQLite persistence, and real-time WebSocket synchronization. An explicit local Capture switch can retain a bounded Phaser-canvas pre-roll and save eligible Director moments as raw WebM + JSON pairs.
+The current build provides a small observable town with 10 autonomous residents, deterministic needs/economy/social/romantic behavior, event scoring and story threads, an automatic spectator Director, SQLite persistence, and real-time WebSocket synchronization. An explicit local Capture switch can retain a bounded Phaser-canvas pre-roll and save eligible Director moments as raw WebM + JSON pairs; the offline Short Factory can turn those pairs into vertical local MP4s.
 
 ## Requirements
 
 - Python 3.12+
 - Node.js 22+
 - npm 11+
+- FFmpeg and ffprobe with H.264/libx264 and libass support (for Short Factory only)
 
 ## Start locally
 
@@ -30,6 +31,18 @@ The API runs at `http://127.0.0.1:8000`. Useful endpoints:
 - `WS /ws`
 
 The SQLite database is created at `backend/data/ai_aquarium.db` by default. Raw captures are written outside SQLite under `captures/raw/`. Override settings with environment variables prefixed by `AQUARIUM_`; see `backend/.env.example`.
+
+### Generate vertical Shorts locally
+
+Put `ffmpeg` and `ffprobe` on `PATH`, configure `AQUARIUM_FFMPEG_PATH` and `AQUARIUM_FFPROBE_PATH`, or pass both paths explicitly. Batch mode processes only unprocessed FOCUS/HIGHLIGHT captures by default; a manual test clip requires an explicit single-clip command or `--include-manual`.
+
+```powershell
+python backend/scripts/short_factory.py --all
+python backend/scripts/short_factory.py --clip captures/raw/clip-example.webm
+python backend/scripts/short_factory.py --all --include-manual --force
+```
+
+Outputs are same-ID `.mp4`/`.json` pairs plus a bounded `captures/shorts/manifest.json`. Completed jobs are deduplicated; re-running a failed job retries it. Raw inputs are never modified or removed.
 
 ### Frontend
 
@@ -58,4 +71,4 @@ npm run build
 
 ## Current scope
 
-The backend remains authoritative for every behavior. Event Scoring observes immutable events, the frontend Director selects attention, and Milestone 5B observes only the actual Phaser canvas. Capture is OFF by default; when enabled in Debug it automatically saves FOCUS/HIGHLIGHT sessions with bounded pre/post-roll. DOM overlays, editing, vertical crop, captions, narration, LLMs, publishing, and Short Factory remain intentionally deferred. The boundaries are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The backend remains authoritative for every behavior. Event Scoring observes immutable events, the frontend Director selects attention, and Milestone 5B observes only the actual Phaser canvas. Capture is OFF by default; when enabled in Debug it automatically saves FOCUS/HIGHLIGHT sessions with bounded pre/post-roll. Milestone 5C is a separate local/offline consumer: it validates those immutable files, applies deterministic factual PT-BR overlays, and exports 9:16 H.264 MP4 without audio addition. Publishing, platform APIs, narration, TTS, music, LLMs, thumbnails, and behavioral feedback remain intentionally deferred. The boundaries are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

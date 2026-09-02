@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / "backend" / "data" / "ai_aquarium.db"
 DEFAULT_CAPTURE_DIRECTORY = PROJECT_ROOT / "captures" / "raw"
+DEFAULT_SHORT_DIRECTORY = PROJECT_ROOT / "captures" / "shorts"
 
 
 class Settings(BaseSettings):
@@ -24,6 +25,10 @@ class Settings(BaseSettings):
     capture_directory: Path = DEFAULT_CAPTURE_DIRECTORY
     capture_max_upload_bytes: int = Field(default=64 * 1024 * 1024, ge=1)
     capture_metadata_header_max_bytes: int = Field(default=16 * 1024, ge=256)
+    shorts_directory: Path = DEFAULT_SHORT_DIRECTORY
+    short_manifest_limit: int = Field(default=256, ge=16, le=10_000)
+    ffmpeg_path: Path | None = None
+    ffprobe_path: Path | None = None
     seed: int = 2026
     minutes_per_real_second: float = Field(default=5.0, gt=0)
     tick_seconds: float = Field(default=0.2, gt=0, le=5)

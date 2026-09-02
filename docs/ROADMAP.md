@@ -216,4 +216,20 @@ The real browser selected `video/webm;codecs=vp9`. Four raw clips were produced:
 
 Raw V1 intentionally excludes DOM HUD/cards/panels/daylight overlay, audio, persistent chunks, remuxing, editing, crop, captions, narration, thumbnails, publishing, and Short Factory. Actual pre-roll is bounded by the current complete recorder epoch and can be shorter just after enabling or rotation. A reload discards the buffer and session metrics; completed files remain on disk.
 
+## Milestone 5C — Short Factory V1
+
+Status: complete on 2026-09-02. This slice is a local/offline media consumer over immutable 5B artifacts and does not change simulation, Event Scoring, Story Threads, Director, capture policy, HTTP/WebSocket, or SQLite.
+
+- [x] Validate same-stem raw WebM/JSON pairs against both structured metadata and real ffprobe facts before processing; preserve every raw input on success or failure.
+- [x] Add deterministic `ShortJob` identity/status, primary and secondary trigger evidence, participant names, probe/trim/output fields, generated copy, tool versions, bounded logs/errors, atomic JSON, bounded manifest, completed-job deduplication, and retryable failure isolation.
+- [x] Add a single-clip and batch CLI. Default batch accepts only FOCUS/HIGHLIGHT; manual captures require explicit selection or `--include-manual`.
+- [x] Compose 1080×1920 H.264/yuv420p/30 FPS MP4 with aspect-preserved centered foreground, dark blurred self-video background, safe-zone factual PT-BR overlays, simple event-preserving trim, and no audio addition.
+- [x] Cover romance, social, housing, economy, personal-goal, survival, generic, and manual templates without generated dialogue or unsupported narrative claims.
+- [x] Validate real FOCUS, HIGHLIGHT, two-participant/secondary-trigger, and explicit manual outputs through ffprobe, extracted start/event/end frames, full decode, and native media-player playback.
+- [x] Keep generated Shorts under ignored `captures/shorts/` while retaining only the directory marker in Git.
+
+Four real raw captures produced four valid vertical Shorts: FOCUS economy (32.667 s, 1,209,186 bytes), HIGHLIGHT romance with two participants (26.000 s, 1,016,210 bytes), FOCUS friendship with two participants plus a nearby housing trigger (31.033 s, 1,188,146 bytes), and explicit manual (31.133 s, 787,092 bytes). Each output is 1080×1920 H.264/yuv420p at 30 FPS, contains no audio stream, and preserved the unstretched 817×620 world view over its own blurred background. Accented PT-BR copy and all safe zones were readable at beginning, trigger, and ending frames; the romance result played normally in the Windows media player.
+
+V1 intentionally remains file/CLI based. It does not watch directories, publish, call platform APIs, schedule uploads, create thumbnails, synthesize narration/TTS/music, call an LLM, or alter story selection. The source capture can remain visually wide because it contains only the real camera recording and no authoritative crop coordinates; the factory preserves that evidence instead of inventing a tighter subject crop.
+
 LLM integration and live/content-platform integrations remain out of scope until separately planned after the simulation is valuable without them.

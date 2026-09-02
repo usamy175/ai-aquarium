@@ -1,4 +1,48 @@
-# Checkpoint — Milestone 5B Capture / Rolling Buffer V1
+# Checkpoint — Milestone 5C Short Factory V1
+
+Date: 2026-09-02
+
+Implementation base: `174ac6f1644e4e1c8c515f8179ed2859231cfcb1` (`feat: add rolling video capture`).
+
+Scope status: Milestone 5C is complete as a local/offline consumer of immutable 5B WebM/JSON pairs. It adds no simulation behavior, frontend behavior, API route, WebSocket field, SQLite table, Director policy, capture rule, Event Scoring calibration, or StoryThread state. Publishing, platform integration, automatic upload, thumbnails, LLMs, narration/TTS, music, and generated dialogue remain out of scope.
+
+## Pipeline and job model
+
+- `backend/src/ai_aquarium/short_factory.py` owns strict metadata/media validation, deterministic trim/text/layout, FFmpeg execution, probing, atomic output, deduplication, bounded manifest, and per-job failure isolation. `backend/scripts/short_factory.py` exposes `--clip` and `--all`; batch defaults to FOCUS/HIGHLIGHT while a manual raw requires explicit selection or `--include-manual`.
+- `ShortJob` persists a deterministic SHA-256-derived ID, PROCESSING/COMPLETED/FAILED status, capture identity, primary and secondary triggers, participant IDs/stable names, category/score, input/output probe fields, trim, factual generated copy, tool versions, bounded processing log/error, paths, and timestamps. Completed output pairs are reused. FAILED entries may be retried and replaced under the same ID; jobs do not delete or alter raws.
+- Input validation checks sidecar shape, fixed same-stem filenames, file size, WebM/Matroska container, real codec/dimensions/duration, event/category, score, and eligible Director level before rendering. A bad job writes failure evidence and does not stop later batch entries. Manifest history is capped at 256 and writes atomically.
+- FFmpeg/ffprobe resolve from explicit CLI paths, `AQUARIUM_FFMPEG_PATH`/`AQUARIUM_FFPROBE_PATH`, or `PATH`. Final validation used the portable FFmpeg 9.0.1 essentials build with libx264/libass; the executable archive matched its published SHA-256 before use. No binary is stored in Git.
+
+## Vertical composition and copy
+
+- The output contract is 1080×1920, 30 FPS, H.264/libx264, yuv420p, fast-start MP4. The source is split: one cover-scaled copy is darkened and blurred into the 9:16 background; one copy is scaled to at most 960 pixels wide, keeps its aspect ratio, receives a restrained border, and is centered. The pipeline discards source audio and adds none.
+- Clips up to 35 seconds remain whole. Longer inputs choose a deterministic window centered around the metadata event timing, preferring 12 seconds before and retaining at least 15 seconds after when available.
+- ASS overlays reserve safe zones for the hook, participant names/context, category plus simulated day/time, and `AI AQUARIUM`. PT-BR copy uses deterministic factual templates for romance, social, housing, economy, personal goals, survival, generic fallback, and manual test. A StoryThread or secondary trigger may be acknowledged as context; dialogue, motives, causality, age, and facts absent from metadata are never invented.
+
+## Real generated artifacts and visual evidence
+
+| Source | Result | Trigger evidence | Duration | Bytes |
+| --- | --- | --- | ---: | ---: |
+| FOCUS economy | `short-797bf2a1546f746636f594a4.mp4` | Bruno / `RECURRING_EXPENSE_MISSED` | 32.667 s | 1,209,186 |
+| HIGHLIGHT romance | `short-f908f73c950cc7964e4350fb.mp4` | Caio + Diana / `ROMANTIC_RELATIONSHIP_STARTED` | 26.000 s | 1,016,210 |
+| FOCUS social with nearby event | `short-4e41a553390c18b1cdb65f99.mp4` | Elisa + Felipe / `FRIENDSHIP_FORMED`; secondary `HOME_CHANGED` | 31.033 s | 1,188,146 |
+| explicit manual test | `short-bb2deb476459b3e0774852e0.mp4` | marked `MANUAL_TEST` | 31.133 s | 787,092 |
+
+All four probe as 1080×1920 H.264/yuv420p at 30 FPS with one video stream and no audio stream. Start, primary-event, and end frames were extracted and inspected: composition stayed 9:16, foreground characters were not stretched, the self-video background filled the frame, safe-zone text remained readable, and accents rendered correctly. The HIGHLIGHT romance MP4 was opened and played in the native Windows media player; the active timeline, motion, overlay, and final framing were visually confirmed. Original 817×620 WebM/JSON pairs remain untouched.
+
+## Validation and current boundary
+
+- Short Factory focused coverage: 14 tests for category templates, safe-zone ASS output, trim, explicit manual handling, completed-job deduplication, batch admission, names, invalid-job isolation/raw retention, retry, manifest bound, and clear missing-FFmpeg failure.
+- Final project gates: 200 backend tests pass; Ruff passes source/tests/scripts; mypy strict passes 26 source files; 33 frontend tests pass; ESLint, TypeScript strict, and Vite production build pass. Full MP4 decode and CLI deduplication were also rechecked after documentation consolidation.
+- The source modules for Simulation, Event Scoring, StoryThread state, Director, Rolling Capture, API, persistence, and frontend remain byte-for-byte outside this change. HTTP/WebSocket and SQLite behavior therefore remain at the validated 5B baseline and are covered by the unchanged complete suites.
+
+Current limitations are deliberate: Short Factory is an explicit CLI, not a watcher or background queue; one process should own a given manifest directory; generated MP4s and metadata are local ignored artifacts; source recordings may keep a wide camera view because the raw metadata has no authoritative spatial crop coordinates. V1 preserves that evidence rather than fabricating subject tracking. It creates neither narration nor audio and performs no publishing.
+
+Resume from the dedicated Milestone 5C commit recorded by `git log -1`. Confirm a clean tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this checkpoint before any later slice. Do not add publication/platform APIs, LLM-generated text, narration/TTS/music, thumbnails, or feedback into simulation/scoring/Director without separately explicit scope.
+
+---
+
+## Previous checkpoint — Milestone 5B Capture / Rolling Buffer V1
 
 Date: 2026-09-01
 
