@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   CAPTURE_PARAMETERS,
   addCaptureChunk,
+  attachCaptureFocusRegion,
   beginOrExtendCapture,
   captureBufferDurationMs,
   captureEligible,
@@ -17,6 +18,7 @@ import {
   type CaptureState,
   type CaptureTrigger,
 } from '../src/aquarium/capture.ts';
+import type { AuthoritativeFocusRegion } from '../src/aquarium/focusFraming.ts';
 
 const parameters: CaptureParameters = {
   ...CAPTURE_PARAMETERS,
@@ -58,6 +60,27 @@ function trigger(
   };
 }
 
+function focusRegion(eventId: string): AuthoritativeFocusRegion {
+  return {
+    source: 'PHASER_DIRECTOR',
+    source_type: 'DIRECTED_MOMENT_PARTICIPANTS',
+    confidence: 'AUTHORITATIVE',
+    event_id: eventId,
+    participant_ids: ['agent-01'],
+    world_bounds: { x: 300, y: 160, width: 120, height: 180 },
+    screen_bounds: { x: 200, y: 110, width: 120, height: 180 },
+    normalized_bounds: { x: 0.25, y: 0.183333, width: 0.15, height: 0.3 },
+    canvas_resolution: { width: 800, height: 600 },
+    camera_state: { scroll_x: 100, scroll_y: 50, zoom: 1, viewport_width: 800, viewport_height: 600 },
+    director_level: 'FOCUS',
+    simulated_timestamp: 4_320,
+    sampled_at: '2026-09-04T12:00:00.000Z',
+    sample_count: 12,
+    crop_eligible: true,
+    eligibility_reason: 'authoritative_focus_envelope',
+  };
+}
+
 test('rolling buffer expires old chunks and enforces byte/chunk caps', () => {
   let state = enabledState();
   state = addCaptureChunk(state, { id: 1, startedAtMs: 0, endedAtMs: 1_000, bytes: 4, data: 'a' }, 1_000, parameters);
@@ -89,6 +112,19 @@ test('FOCUS begins one session with available pre-roll and planned post-roll', (
   assert.equal(state.activeSession?.plannedEndAtMs, 40_000);
   assert.equal(captureReadyToFinalize(state, 39_999), false);
   assert.equal(captureReadyToFinalize(state, 40_000), true);
+});
+
+test('authoritative focus attaches only to the matching immutable primary trigger', () => {
+  const state = beginOrExtendCapture(
+    enabledState(), trigger('10'), null, 20_000, 10_000,
+    '2026-09-01T12:00:00.000Z', 'session-1', parameters,
+  );
+  const mismatched = attachCaptureFocusRegion(state, focusRegion('11'));
+  assert.equal(mismatched.activeSession?.focusRegion, null);
+
+  const attached = attachCaptureFocusRegion(state, focusRegion('10'));
+  assert.equal(attached.activeSession?.focusRegion?.event_id, '10');
+  assert.equal(state.activeSession?.focusRegion, null);
 });
 
 test('active post-roll retains the pre-roll chunks until the session is finalized', () => {

@@ -11,6 +11,7 @@ interface CommunicationView {
   background: Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   messageId: string | null;
+  anchorAgentIds: string[];
 }
 
 interface PositionedView {
@@ -84,6 +85,7 @@ export class VisualCommunicationRenderer {
         ({ x, y } = this.clampToCamera(x, y, width, height, camera));
       }
       view.container.setPosition(x, y).setVisible(true);
+      view.anchorAgentIds = [...content.anchorAgentIds];
       const elapsed = nowMs - communication.startedAtMs;
       const remaining = communication.expiresAtMs - nowMs;
       view.container.alpha = Math.min(1, elapsed / 180, remaining / 280);
@@ -102,6 +104,15 @@ export class VisualCommunicationRenderer {
     return this.active.size + this.pool.length;
   }
 
+  worldBoundsForAgents(agentIds: readonly string[]): Phaser.Geom.Rectangle[] {
+    const wanted = new Set(agentIds);
+    return [...this.active.values()]
+      .filter((view) => (
+        view.container.visible && view.anchorAgentIds.some((agentId) => wanted.has(agentId))
+      ))
+      .map((view) => view.container.getBounds());
+  }
+
   private acquire(messageId: string): CommunicationView {
     const view = this.pool.pop() ?? this.createView();
     view.messageId = messageId;
@@ -112,6 +123,7 @@ export class VisualCommunicationRenderer {
   private release(id: string, view: CommunicationView): void {
     this.active.delete(id);
     view.messageId = null;
+    view.anchorAgentIds = [];
     view.container.setVisible(false);
     if (this.pool.length < MAXIMUM_POOL_SIZE) this.pool.push(view);
     else view.container.destroy(true);
@@ -129,7 +141,7 @@ export class VisualCommunicationRenderer {
       lineSpacing: 2,
     }).setOrigin(0.5);
     const container = this.scene.add.container(0, 0, [background, label]).setDepth(35).setVisible(false);
-    return { container, background, label, messageId: null };
+    return { container, background, label, messageId: null, anchorAgentIds: [] };
   }
 
   private configureView(

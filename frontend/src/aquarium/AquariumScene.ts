@@ -20,6 +20,13 @@ import {
   type VisualCommunicationDirectorContext,
 } from './visualCommunication';
 import { VisualCommunicationRenderer } from './VisualCommunicationRenderer';
+import {
+  FOCUS_FRAMING_PARAMETERS,
+  createFocusGeometrySample,
+  mergeFocusGeometrySamples,
+  type AuthoritativeFocusRegion,
+  type FocusRectangle,
+} from './focusFraming';
 
 interface AgentView {
   container: Phaser.GameObjects.Container;
@@ -47,6 +54,7 @@ export class AquariumScene extends Phaser.Scene {
   private readonly onFollowChange: (enabled: boolean) => void;
   private readonly onManualCameraInput: (reason: ManualOverrideReason) => void;
   private readonly onCommunicationChange: (diagnostics: VisualCommunicationDiagnostics) => void;
+  private readonly onFocusRegion: (region: AuthoritativeFocusRegion) => void;
   private readonly communicationLayer = new VisualCommunicationLayer();
   private communicationRenderer?: VisualCommunicationRenderer;
   private communicationDirector: VisualCommunicationDirectorContext | null = null;
@@ -57,6 +65,11 @@ export class AquariumScene extends Phaser.Scene {
   private dragPointer: { x: number; y: number } | null = null;
   private readonly seenEventIds = new Set<string>();
   private spectatorMode = true;
+  private directedMoment: DirectedMoment | null = null;
+  private focusTrackingStartedAtMs = 0;
+  private focusLastSampleAtMs = Number.NEGATIVE_INFINITY;
+  private focusSamples: AuthoritativeFocusRegion[] = [];
+  private focusRegionEmitted = false;
 
   constructor(
     snapshot: WorldSnapshot,
@@ -64,6 +77,7 @@ export class AquariumScene extends Phaser.Scene {
     onFollowChange: (enabled: boolean) => void,
     onManualCameraInput: (reason: ManualOverrideReason) => void,
     onCommunicationChange: (diagnostics: VisualCommunicationDiagnostics) => void,
+    onFocusRegion: (region: AuthoritativeFocusRegion) => void,
   ) {
     super({ key: 'aquarium' });
     this.snapshot = snapshot;
@@ -71,6 +85,7 @@ export class AquariumScene extends Phaser.Scene {
     this.onFollowChange = onFollowChange;
     this.onManualCameraInput = onManualCameraInput;
     this.onCommunicationChange = onCommunicationChange;
+    this.onFocusRegion = onFocusRegion;
   }
 
   create(): void {
@@ -111,6 +126,7 @@ export class AquariumScene extends Phaser.Scene {
     const communicationNow = this.time.now;
     const communications = this.communicationLayer.advance(communicationNow);
     this.communicationRenderer?.sync(communications, communicationNow, this.cameras.main);
+    this.sampleFocusGeometry(communicationNow);
     this.emitCommunicationDiagnostics(communicationNow);
   }
 
@@ -127,9 +143,24 @@ export class AquariumScene extends Phaser.Scene {
   }
 
   setDirectedMoment(moment: DirectedMoment | null): void {
+    const framingChanged = focusMomentSignature(this.directedMoment) !== focusMomentSignature(moment);
+    if (framingChanged) this.finishFocusGeometry();
+    this.directedMoment = moment;
     this.communicationDirector = moment
       ? { eventId: moment.eventId, presentationLevel: moment.presentationLevel }
       : null;
+    if (
+      framingChanged
+      && moment
+      && (moment.presentationLevel === 'FOCUS' || moment.presentationLevel === 'HIGHLIGHT')
+      && moment.suggestedFocus === 'AGENTS'
+      && moment.participantIds.length > 0
+    ) {
+      this.focusTrackingStartedAtMs = this.time.now;
+      this.focusLastSampleAtMs = Number.NEGATIVE_INFINITY;
+      this.focusSamples = [];
+      this.focusRegionEmitted = false;
+    }
     if (!this.sys.isActive()) return;
     this.communicationLayer.ingestSnapshot(
       this.snapshot,
@@ -665,6 +696,79 @@ export class AquariumScene extends Phaser.Scene {
     this.communicationDiagnosticSignature = signature;
     this.onCommunicationChange(diagnostics);
   }
+
+  private sampleFocusGeometry(nowMs: number): void {
+    const moment = this.directedMoment;
+    if (!moment || this.focusRegionEmitted) return;
+    const elapsed = nowMs - this.focusTrackingStartedAtMs;
+    const endAt = FOCUS_FRAMING_PARAMETERS.settleDelayMs
+      + FOCUS_FRAMING_PARAMETERS.samplingDurationMs;
+    if (elapsed >= endAt) {
+      this.finishFocusGeometry();
+      return;
+    }
+    if (
+      elapsed < FOCUS_FRAMING_PARAMETERS.settleDelayMs
+      || nowMs - this.focusLastSampleAtMs < 100
+    ) return;
+    const participantBounds = moment.participantIds
+      .map((agentId) => this.agentViews.get(agentId)?.container.getBounds())
+      .filter((bounds): bounds is Phaser.Geom.Rectangle => Boolean(bounds))
+      .map(toFocusRectangle);
+    if (participantBounds.length !== moment.participantIds.length) return;
+    const communicationBounds = (
+      this.communicationRenderer?.worldBoundsForAgents(moment.participantIds) ?? []
+    ).map(toFocusRectangle);
+    const camera = this.cameras.main;
+    const sample = createFocusGeometrySample({
+      moment,
+      participantBounds,
+      communicationBounds,
+      cameraWorldView: toFocusRectangle(camera.worldView),
+      cameraState: {
+        scroll_x: Number(camera.scrollX.toFixed(3)),
+        scroll_y: Number(camera.scrollY.toFixed(3)),
+        zoom: Number(camera.zoom.toFixed(6)),
+        viewport_width: camera.width,
+        viewport_height: camera.height,
+      },
+      canvasResolution: {
+        width: this.game.canvas.width,
+        height: this.game.canvas.height,
+      },
+      sampledAt: new Date().toISOString(),
+    });
+    if (sample) {
+      this.focusSamples.push(sample);
+      this.focusLastSampleAtMs = nowMs;
+    }
+  }
+
+  private finishFocusGeometry(): void {
+    if (this.focusRegionEmitted) return;
+    const region = mergeFocusGeometrySamples(this.focusSamples);
+    if (region) this.onFocusRegion(region);
+    this.focusRegionEmitted = true;
+  }
+}
+
+function toFocusRectangle(rectangle: FocusRectangle): FocusRectangle {
+  return {
+    x: rectangle.x,
+    y: rectangle.y,
+    width: rectangle.width,
+    height: rectangle.height,
+  };
+}
+
+function focusMomentSignature(moment: DirectedMoment | null): string {
+  if (!moment) return '';
+  return [
+    moment.eventId,
+    moment.presentationLevel,
+    moment.suggestedFocus,
+    ...moment.participantIds,
+  ].join('|');
 }
 
 function stablePhase(agentId: string): number {

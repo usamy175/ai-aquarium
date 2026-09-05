@@ -7,10 +7,10 @@ import os
 from collections.abc import AsyncIterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 ALLOWED_CAPTURE_MIME_TYPES: dict[str, str] = {
     "video/webm": ".webm",
@@ -45,10 +45,92 @@ class CaptureTriggerMetadata(BaseModel):
     manual_test: bool = False
 
 
+class CaptureRectangle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    x: float
+    y: float
+    width: float = Field(gt=0)
+    height: float = Field(gt=0)
+
+
+class CaptureResolution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    width: int = Field(ge=1, le=4096)
+    height: int = Field(ge=1, le=4096)
+
+
+class CaptureCameraState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scroll_x: float
+    scroll_y: float
+    zoom: float = Field(gt=0, le=10)
+    viewport_width: int = Field(ge=1, le=4096)
+    viewport_height: int = Field(ge=1, le=4096)
+
+
+class AuthoritativeFocusRegion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: Literal["PHASER_DIRECTOR"] = "PHASER_DIRECTOR"
+    source_type: Literal["DIRECTED_MOMENT_PARTICIPANTS"] = (
+        "DIRECTED_MOMENT_PARTICIPANTS"
+    )
+    confidence: Literal["AUTHORITATIVE"] = "AUTHORITATIVE"
+    event_id: str = Field(min_length=1, max_length=160)
+    participant_ids: list[str] = Field(min_length=1, max_length=20)
+    world_bounds: CaptureRectangle
+    screen_bounds: CaptureRectangle
+    normalized_bounds: CaptureRectangle
+    canvas_resolution: CaptureResolution
+    camera_state: CaptureCameraState
+    director_level: Literal["FOCUS", "HIGHLIGHT"]
+    simulated_timestamp: float = Field(ge=0)
+    sampled_at: datetime
+    sample_count: int = Field(ge=1, le=120)
+    crop_eligible: bool
+    eligibility_reason: str = Field(min_length=1, max_length=160)
+
+    @model_validator(mode="after")
+    def validate_geometry(self) -> Self:
+        normalized = self.normalized_bounds
+        if (
+            normalized.x < 0
+            or normalized.y < 0
+            or normalized.x + normalized.width > 1.000_001
+            or normalized.y + normalized.height > 1.000_001
+        ):
+            raise ValueError("normalized focus bounds must remain inside 0..1")
+        screen = self.screen_bounds
+        if (
+            screen.x < 0
+            or screen.y < 0
+            or screen.x + screen.width > self.canvas_resolution.width + 0.01
+            or screen.y + screen.height > self.canvas_resolution.height + 0.01
+        ):
+            raise ValueError("screen focus bounds must remain inside the canvas")
+        if (
+            self.camera_state.viewport_width != self.canvas_resolution.width
+            or self.camera_state.viewport_height != self.canvas_resolution.height
+        ):
+            raise ValueError("camera viewport must match the captured canvas")
+        return self
+
+
+class CaptureFocusTimestamps(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    simulated_timestamp: float = Field(ge=0)
+    sampled_at: datetime
+    capture_started_at: datetime
+
+
 class RawCaptureMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.0"
     session_id: str = Field(min_length=1, max_length=160)
     primary_trigger: CaptureTriggerMetadata
     secondary_triggers: list[CaptureTriggerMetadata] = Field(default_factory=list, max_length=16)
@@ -65,6 +147,55 @@ class RawCaptureMetadata(BaseModel):
     directed_moment_level: Literal["FOCUS", "HIGHLIGHT", "MANUAL_TEST"]
     buffer_chunks: int = Field(ge=0, le=10_000)
     buffer_bytes: int = Field(ge=0)
+    focus_region: AuthoritativeFocusRegion | None = None
+    focus_source: Literal["PHASER_DIRECTOR"] | None = None
+    focus_participants: list[str] = Field(default_factory=list, max_length=20)
+    canvas_resolution: CaptureResolution | None = None
+    camera_state: CaptureCameraState | None = None
+    director_level: Literal["FOCUS", "HIGHLIGHT", "MANUAL_TEST"] | None = None
+    focus_timestamps: CaptureFocusTimestamps | None = None
+
+    @model_validator(mode="after")
+    def validate_focus_metadata(self) -> Self:
+        if self.canvas_resolution is not None and (
+            self.canvas_resolution.width != self.width
+            or self.canvas_resolution.height != self.height
+        ):
+            raise ValueError("canvas_resolution must match width and height")
+        region = self.focus_region
+        if region is None:
+            if self.focus_source is not None or self.focus_participants:
+                raise ValueError("focus summary requires focus_region")
+            return self
+        if self.schema_version != "1.1":
+            raise ValueError("focus_region requires capture schema 1.1")
+        if self.focus_source != region.source:
+            raise ValueError("focus_source must match focus_region")
+        if self.focus_participants != region.participant_ids:
+            raise ValueError("focus_participants must match focus_region")
+        if not set(self.primary_trigger.participant_ids).issubset(region.participant_ids):
+            raise ValueError("focus_region must include every primary participant")
+        if region.event_id != self.primary_trigger.event_id:
+            raise ValueError("focus_region must match the primary event")
+        if region.canvas_resolution != self.canvas_resolution:
+            raise ValueError("focus canvas resolution is inconsistent")
+        if region.camera_state != self.camera_state:
+            raise ValueError("focus camera state is inconsistent")
+        if region.director_level != self.director_level:
+            raise ValueError("focus director level is inconsistent")
+        if (
+            region.director_level != self.directed_moment_level
+            or region.director_level != self.primary_trigger.directed_moment_level
+        ):
+            raise ValueError("focus director level must match the primary trigger")
+        if self.focus_timestamps is None or (
+            self.focus_timestamps.simulated_timestamp != region.simulated_timestamp
+            or self.focus_timestamps.sampled_at != region.sampled_at
+            or self.focus_timestamps.capture_started_at != self.real_capture_started_at
+            or region.simulated_timestamp != self.primary_trigger.simulated_timestamp
+        ):
+            raise ValueError("focus timestamps are inconsistent")
+        return self
 
 
 class StoredCaptureReference(BaseModel):

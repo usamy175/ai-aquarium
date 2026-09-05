@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5C3: a deterministic frontend-only visual-communication layer that renders short factual icons, thoughts, and social snippets inside the Phaser canvas without changing the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, 5B capture, or 5C2 Short Factory.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5C4: authoritative presentation-only participant framing measured from the real Phaser scene and stored as additive capture metadata so the offline Short Factory can crop safely without changing the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, or 5C3 visual communication.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -39,6 +39,7 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `frontend/src/aquarium/director.ts`: pure frontend attention policy, bounded `DirectedMoment` queue/history, preemption, thread continuity, diversity, manual override, and presentation metrics.
 - `frontend/src/aquarium/visualCommunication.ts`: pure deterministic event/state-to-communication policy, centralized PT-BR templates, priority, cooldown, duration, and concurrency limits.
 - `frontend/src/aquarium/VisualCommunicationRenderer.ts`: bounded pooled Phaser bubble renderer that follows real agent coordinates and remains inside the camera viewport.
+- `frontend/src/aquarium/focusFraming.ts`: pure bounded geometry sampling and merge policy for authoritative Director participant/communication regions.
 - `frontend/src/aquarium/capture.ts`: pure capture eligibility, rolling-buffer bounds, session timing, overlap, and upload-state transitions.
 - `frontend/src/aquarium/rollingCapture.ts`: `captureStream()`/`MediaRecorder` adapter and explicit local upload client.
 - `frontend/src/`: React presentation and transport client.
@@ -182,5 +183,10 @@ cd frontend; npm run dev
 94. Audience-facing icons, thoughts, and snippets must be Phaser canvas objects so the existing `captureStream()` boundary records them naturally. Technical diagnostics may remain in Debug DOM; never composite or recapture DOM for 5C3.
 95. Keep visual-communication copy factual, short, centralized, and deterministically selected from stable event/participant/time identity. Directional interest must remain directional, mutual interest must not imply dating, and dating transitions must be explicit. Never use `Math.random()`, generated dialogue, invented intent, or unsupported emotional certainty.
 96. Enforce one textual communication per involved agent, a conservative global text/icon limit, per-agent thought cooldown, priority replacement, finite durations, bounded seen-state, and pooled renderer objects. Director FOCUS/HIGHLIGHT may raise presentation priority only; it must not change the message meaning or source event.
-93. Short overlays are temporal: introduce the factual hook first, identify participants/context next, reinforce the event no earlier than its captured real-time offset, leave breathing room, and close with a finite `AI AQUARIUM` ending. Do not keep the full information stack visible for the entire clip.
-94. `FULL_SCENE` is the mandatory safe fallback for legacy/raw captures without an authoritative focus rectangle. `FOCUS_CROP` may be used only when additive metadata matches the probed frame and explicitly covers every primary participant with safe padding; keep zoom subtle and record the crop reason in `ShortJob`.
+97. Short overlays are temporal: introduce the factual hook first, identify participants/context next, reinforce the event no earlier than its captured real-time offset, leave breathing room, and close with a finite `AI AQUARIUM` ending. Do not keep the full information stack visible for the entire clip.
+98. `FULL_SCENE` is the mandatory safe fallback for legacy/raw captures without an authoritative focus rectangle. `FOCUS_CROP` may be used only when additive metadata matches the probed frame and explicitly covers every primary participant with safe padding; keep zoom subtle and record the crop reason in `ShortJob`.
+99. Authoritative focus metadata is presentation evidence only. Derive it from the real settled Director moment, current Phaser camera, real participant display bounds, and visible canvas communication; never from simulation heuristics, image detection, score changes, or inferred subjects.
+100. Capture metadata schema 1.1 is additive. Persist source/confidence, ordered primary participants, world/screen/normalized bounds, real canvas resolution, camera state, Director level, event/simulated/sample timestamps, sample count, and crop eligibility. Continue accepting legacy schema 1.0 without fabricating a region.
+101. Sample a short bounded envelope only after the automatic camera settles. The final region must cover every primary participant and relevant visible communication, clamp to the captured canvas, and use centralized safety margins. A resize, missing participant, dimension mismatch, unsafe geometry, or excessive width must omit or reject the crop and preserve `FULL_SCENE`.
+102. A schema 1.1 focus region already contains its capture-side safety padding. Short Factory must validate it against ffprobe and all primary participants without adding a second padding layer; legacy editorial regions retain their original factory padding policy.
+103. Keep capture at the actual adaptive Phaser canvas resolution. Do not create a hidden/offscreen fixed-resolution renderer or upscale the browser source merely to force 1280×720; vertical 1080×1920 normalization remains the offline factory's responsibility.

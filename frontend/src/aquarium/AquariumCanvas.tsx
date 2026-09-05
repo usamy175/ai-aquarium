@@ -5,6 +5,7 @@ import type { AgentState, WorldSnapshot } from '../types';
 import type { DirectedMoment, ManualOverrideReason } from './director';
 import type { InterfaceMode } from './spectator';
 import type { VisualCommunicationDiagnostics } from './visualCommunication';
+import type { AuthoritativeFocusRegion } from './focusFraming';
 import { AquariumScene } from './AquariumScene';
 
 interface AquariumCanvasProps {
@@ -18,6 +19,8 @@ interface AquariumCanvasProps {
   onManualCameraInput: (reason: ManualOverrideReason) => void;
   onCanvasReady: (canvas: HTMLCanvasElement | null) => void;
   onCommunicationChange: (diagnostics: VisualCommunicationDiagnostics) => void;
+  onFocusRegion: (region: AuthoritativeFocusRegion) => void;
+  focusRegion: AuthoritativeFocusRegion | null;
 }
 
 export function AquariumCanvas({
@@ -31,17 +34,26 @@ export function AquariumCanvas({
   onManualCameraInput,
   onCanvasReady,
   onCommunicationChange,
+  onFocusRegion,
+  focusRegion,
 }: AquariumCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<AquariumScene | null>(null);
   const selectRef = useRef(onSelectAgent);
   const manualInputRef = useRef(onManualCameraInput);
   const communicationRef = useRef(onCommunicationChange);
+  const focusRegionRef = useRef(onFocusRegion);
   const handledOverviewReturn = useRef(overviewReturnCount);
   const [following, setFollowing] = useState(false);
   selectRef.current = onSelectAgent;
   manualInputRef.current = onManualCameraInput;
   communicationRef.current = onCommunicationChange;
+  focusRegionRef.current = onFocusRegion;
+  const focusEventId = directedMoment?.eventId ?? null;
+  const focusLevel = directedMoment?.presentationLevel ?? null;
+  const focusTarget = directedMoment?.suggestedFocus ?? 'NONE';
+  const focusParticipantIds = directedMoment?.participantIds.join('|') ?? '';
+  const focusLocationId = directedMoment?.locationId ?? null;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -51,6 +63,7 @@ export function AquariumCanvas({
       (enabled) => setFollowing(enabled),
       (reason) => manualInputRef.current(reason),
       (diagnostics) => communicationRef.current(diagnostics),
+      (region) => focusRegionRef.current(region),
     );
     sceneRef.current = scene;
     const game = new Phaser.Game({
@@ -79,14 +92,17 @@ export function AquariumCanvas({
     if (following) sceneRef.current?.setFollowSelected(true);
   }, [following, selectedAgentId]);
   useEffect(() => {
-    if (!directorEnabled || !directedMoment) return;
+    if (!directorEnabled || !focusEventId) return;
     if (
-      directedMoment.suggestedFocus !== 'NONE'
-      && (directedMoment.presentationLevel === 'FOCUS' || directedMoment.presentationLevel === 'HIGHLIGHT')
+      focusTarget !== 'NONE'
+      && (focusLevel === 'FOCUS' || focusLevel === 'HIGHLIGHT')
     ) {
-      sceneRef.current?.focusImportantEvent(directedMoment.participantIds, directedMoment.locationId);
+      sceneRef.current?.focusImportantEvent(
+        focusParticipantIds ? focusParticipantIds.split('|') : [],
+        focusLocationId,
+      );
     }
-  }, [directedMoment, directorEnabled]);
+  }, [directorEnabled, focusEventId, focusLevel, focusLocationId, focusParticipantIds, focusTarget]);
 
   useEffect(() => {
     if (overviewReturnCount === handledOverviewReturn.current) return;
@@ -110,6 +126,20 @@ export function AquariumCanvas({
   return (
     <div className="aquarium-stage">
       <div className="aquarium-canvas" ref={hostRef} aria-label="Mapa interativo da Vila Coral" />
+      {mode === 'debug' && focusRegion && (
+        <div
+          className={`focus-debug-region ${focusRegion.crop_eligible ? 'eligible' : 'fallback'}`}
+          aria-label="Região focal autoritativa do Director"
+          style={{
+            left: `${focusRegion.normalized_bounds.x * 100}%`,
+            top: `${focusRegion.normalized_bounds.y * 100}%`,
+            width: `${focusRegion.normalized_bounds.width * 100}%`,
+            height: `${focusRegion.normalized_bounds.height * 100}%`,
+          }}
+        >
+          <span>{focusRegion.crop_eligible ? 'FOCUS_CROP' : 'FULL_SCENE'}</span>
+        </div>
+      )}
       <div className="camera-controls" aria-label="Controles da câmera">
         <button type="button" onClick={() => { onManualCameraInput('ZOOM'); sceneRef.current?.zoomBy(0.2); }} aria-label="Aproximar mapa">+</button>
         <button type="button" onClick={() => { onManualCameraInput('ZOOM'); sceneRef.current?.zoomBy(-0.2); }} aria-label="Afastar mapa">−</button>

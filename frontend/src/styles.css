@@ -73,6 +73,26 @@ h1, h2, h3, p { margin: 0; }
 .aquarium-stage { position: relative; }
 .aquarium-canvas canvas { cursor: grab; }
 .aquarium-canvas canvas:active { cursor: grabbing; }
+.focus-debug-region {
+  position: absolute;
+  z-index: 8;
+  pointer-events: none;
+  border: 2px solid #42e5a1;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgb(11 34 38 / 75%), 0 0 18px rgb(66 229 161 / 35%);
+}
+.focus-debug-region.fallback { border-color: #ffb45c; box-shadow: inset 0 0 0 1px rgb(11 34 38 / 75%), 0 0 18px rgb(255 180 92 / 35%); }
+.focus-debug-region span {
+  position: absolute;
+  top: -24px;
+  left: -2px;
+  padding: 3px 7px;
+  border-radius: 5px 5px 5px 0;
+  background: rgb(11 34 38 / 92%);
+  color: #dffdf2;
+  font: 700 10px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: .05em;
+}
 .camera-controls { position: absolute; z-index: 7; top: 13px; right: 13px; display: flex; gap: 5px; padding: 6px; border: 1px solid rgba(255,255,255,.11); border-radius: 10px; background: rgba(7,31,38,.87); backdrop-filter: blur(8px); box-shadow: 0 8px 24px rgba(5,28,34,.18); }
 .camera-controls button { min-width: 30px; height: 30px; padding: 0 9px; border: 1px solid rgba(196,227,224,.12); border-radius: 7px; color: #d8ebe7; background: rgba(196,227,224,.06); cursor: pointer; font-family: 'DM Mono', monospace; font-size: 12px; transition: border-color .18s ease, background .18s ease, color .18s ease; }
 .camera-controls button:hover { border-color: rgba(105,214,178,.48); background: rgba(105,214,178,.12); color: #fff; }

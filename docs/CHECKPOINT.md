@@ -1,4 +1,48 @@
-# Checkpoint — Milestone 5C3 Social Readability / Visual Communication Pass
+# Checkpoint — Milestone 5C4 Authoritative Character Framing / Capture Metadata
+
+Date: 2026-09-04
+
+Implementation base: `a6a5711c4c17b252986277240350d8289418668a` (`feat: add visual agent communication`).
+
+Scope status: Milestone 5C4 is complete as a presentation-only geometry bridge from the existing Director/Phaser scene to capture schema 1.1 and Short Factory 1.2. The Milestone 4C2 simulation, 5A1 scoring/story threads, 5A2 attention policy, 5C3 communication meaning, API/WebSocket world contract, and SQLite persistence remain unchanged. No image detection, subject inference, hidden fixed-resolution renderer, new camera authority, LLM, audio, publication, or simulation feedback was added.
+
+## Final framing contract
+
+- `focusFraming.ts` waits 480 ms for an already selected Director FOCUS/HIGHLIGHT camera move, then samples real participant containers and visible Phaser communication every 100 ms for up to 1.65 seconds. A pure deterministic merge forms one clamped envelope using centralized participant/communication margins. Missing participants, unsafe width, degenerate geometry, or a resize remain ineligible instead of forcing a crop.
+- `AquariumScene` supplies actual world/screen/normalized bounds plus current camera scroll, zoom, and viewport. Moment identity uses stable event/level/focus/participant scalars, preventing immutable WebSocket snapshot replacement from restarting the camera tween or the sample window. The Debug rectangle is DOM-only and is not recorded.
+- `RollingCaptureController` attaches only an exact event/level/ordered-participant match to the immutable primary trigger and bounds pending regions at 24. Capture OFF/dispose clears them. Metadata schema 1.1 records authoritative source/confidence, event and participants, world/screen/normalized bounds, real canvas resolution, camera state, Director level, simulated/sample timestamps, sample count, eligibility, and reason. Existing schema 1.0 remains valid.
+- The backend cross-validates every nested and summary field before atomically publishing a same-stem pair. Short Factory 1.2 rechecks geometry against ffprobe and requires every primary participant. It does not add a second margin to already padded schema 1.1 regions; the older optional editorial region retains its original factory padding. Unsafe/missing/legacy evidence records an explained `FULL_SCENE`; a safe region records `FOCUS_CROP` with the existing 1.045× maximum zoom.
+- Capture remains the actual adaptive Phaser canvas. A fixed 1280×720 offscreen source was rejected because it would duplicate rendering or upscale a view the user did not see. Offline normalization remains 1080×1920 H.264/yuv420p at 30 FPS.
+
+## Real end-to-end evidence
+
+An isolated SQLite/backend and the real browser produced three final schema 1.1 VP9 raws at 831×620. Their measured rate stayed approximately 0.10–0.11 MiB/s, far below the unchanged 32 MiB/64-chunk capture bounds.
+
+| Scene | Raw | Duration / size | Final crop | Short result |
+| --- | --- | ---: | --- | --- |
+| social (`AFFINITY_CHANGED`) | `clip-20260904T151828-c9f0ff2c8adb` | 27.09 s / 2.91 MiB | 254,0 348×620 | `short-c31daa07390127c87a196610`, 26.53 s / 1,807,308 bytes |
+| romance (`ROMANTIC_RELATIONSHIP_STARTED`) | `clip-20260904T151924-b5b87f7f6a69` | 26.64 s / 2.85 MiB | 258,0 348×620 | `short-bc358d9bd615a5054417a10b`, 26.27 s / 1,825,828 bytes |
+| goal (`GOAL_COMPLETED`) | `clip-20260904T152308-d012fa780d48` | 26.84 s / 2.54 MiB | 224,0 348×620 | `short-907d4c74266e7021a892aa94`, 25.90 s / 1,665,146 bytes |
+
+Every final MP4 probes as 1080×1920 H.264/yuv420p/30 FPS. Frames extracted at the same instant from `FULL_SCENE` and `FOCUS_CROP` were inspected for all three scenes. Full Scene retained more environment but reduced agents/bubbles; Focus Crop made the supported event readable from the scene itself, retained every primary participant and relevant bubble, and introduced no stretching or clipping. The goal crop also retains a nearby bystander, which is acceptable because it does not hide the primary agent or invent a tighter subject.
+
+A retained schema 1.0 social raw (`clip-20260902T164031-4b8b118f9c2e`) was processed unchanged by the new factory and correctly selected `FULL_SCENE`; it produced a valid 1080×1920 H.264/yuv420p/30 FPS, 32.27-second Short. Short Factory never writes to or deletes source WebM/JSON pairs.
+
+Viewport validation covered 1440×810 (992×620 canvas), 1366×768 (918×620), and 390×844 (334×520, no horizontal overflow). Desktop/notebook produced safe Focus Crop regions. Mobile deliberately fell back to Full Scene because a 309-pixel two-person envelope inside a 334-pixel canvas left no safe crop; both agents and their communication remained visible. Fresh real-browser console inspection had no errors or warnings. HTTP world snapshots, WebSocket live updates/reconnection, SQLite `integrity_check=ok`, and zero foreign-key violations were confirmed.
+
+## Corrections, validation, and continuation
+
+Two real integration issues were corrected. First, React effect dependencies used the `DirectedMoment` object identity, so each immutable snapshot replacement restarted camera movement and geometry sampling; stable scalar identity now preserves the settled window. Second, the first Short Factory path added its legacy margin to an already padded schema 1.1 region and rejected a valid pair; padding is now source-specific. No Director threshold, capture timing, visual phrase, score, or simulation behavior changed.
+
+Focused coverage includes deterministic central/single/pair/moving envelopes, communication inclusion, edge clamping, unsafe distant fallback, exact capture attachment, schema 1.0/1.1 validation, dimension/summary rejection, typical authoritative crop, unsafe fallback, and legacy behavior. Final gates passed with 213 backend tests, Ruff over source/tests/scripts, mypy strict over 27 source files, 51 frontend tests, ESLint, TypeScript strict, and the Vite production build. The only messages remain the inherited Starlette/httpx deprecation and Phaser bundle-size warning. Generated raws, MP4s, frames, isolated SQLite, and fixture scripts remain under ignored `.tmp/` and do not enter Git.
+
+Current limitations are deliberate: geometry is sampled only for real automatic FOCUS/HIGHLIGHT moments; resize or narrow scenes prefer Full Scene; there is no face/character detection, persistent tracking, authored focal point, offscreen renderer, or crop for CARD/manual captures. Native canvas resolution varies with the viewport, while output normalization remains offline.
+
+Resume from the dedicated Milestone 5C4 commit recorded by `git log -1`. Confirm a clean tree and read `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and this checkpoint before any later slice. Do not begin LLM, dialogue, audio, publication, tracking/detection, or new simulation systems without explicit scope.
+
+---
+
+# Previous checkpoint — Milestone 5C3 Social Readability / Visual Communication Pass
 
 Date: 2026-09-02
 

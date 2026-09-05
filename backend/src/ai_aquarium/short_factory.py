@@ -17,6 +17,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ai_aquarium.capture import (
+    AuthoritativeFocusRegion,
     CaptureTriggerMetadata,
     RawCaptureMetadata,
     StoredCaptureReference,
@@ -28,8 +29,8 @@ from ai_aquarium.short_templates import (
     render_editorial_template,
 )
 
-SHORT_FACTORY_VERSION = "1.1"
-MANIFEST_VERSION = "1.1"
+SHORT_FACTORY_VERSION = "1.2"
+MANIFEST_VERSION = "1.2"
 
 
 class ShortFactoryError(RuntimeError):
@@ -91,7 +92,7 @@ SHORT_FACTORY_PARAMETERS = ShortFactoryParameters()
 
 
 class EditorialFocusRegion(BaseModel):
-    """Optional authoritative framing supplied by a future capture sidecar."""
+    """Legacy 5C2 controlled-fixture framing kept readable for old sidecars."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -196,7 +197,7 @@ class ShortJob(BaseModel):
     output_pixel_format: str | None = None
     crop_strategy: CropStrategy
     crop_reason: str = "legacy 5C V1 composition"
-    focus_region: EditorialFocusRegion | None = None
+    focus_region: AuthoritativeFocusRegion | EditorialFocusRegion | None = None
     crop_plan: CropPlan | None = None
     trim_start_seconds: float | None = None
     timeline: ShortTimeline | None = None
@@ -732,10 +733,70 @@ def _crop_plan(
 ) -> CropPlan:
     fallback = CropPlan(
         strategy=CropStrategy.FULL_SCENE,
-        reason="raw sem região editorial autoritativa; cena completa preservada",
+        reason="raw sem região de foco autoritativa; cena completa preservada",
     )
-    region = metadata.editorial_focus_region
-    if region is None or not parameters.allow_focus_crop:
+    if not parameters.allow_focus_crop:
+        return fallback
+    region: EditorialFocusRegion | None
+    authoritative = metadata.focus_region
+    if authoritative is not None:
+        if not authoritative.crop_eligible:
+            return fallback.model_copy(
+                update={
+                    "reason": (
+                        "foco autoritativo marcou fallback: "
+                        f"{authoritative.eligibility_reason}"
+                    )
+                }
+            )
+        if (
+            authoritative.canvas_resolution.width,
+            authoritative.canvas_resolution.height,
+        ) != (probe.width, probe.height):
+            return fallback.model_copy(
+                update={"reason": "resolução do foco autoritativo não corresponde ao vídeo"}
+            )
+        screen = authoritative.screen_bounds
+        normalized = authoritative.normalized_bounds
+        normalized_screen = (
+            normalized.x * probe.width,
+            normalized.y * probe.height,
+            normalized.width * probe.width,
+            normalized.height * probe.height,
+        )
+        if any(
+            abs(expected - actual) > 1.5
+            for expected, actual in zip(
+                normalized_screen,
+                (screen.x, screen.y, screen.width, screen.height),
+                strict=True,
+            )
+        ):
+            return fallback.model_copy(
+                update={"reason": "geometria normalizada do foco é inconsistente"}
+            )
+        left = math.floor(screen.x)
+        top = math.floor(screen.y)
+        right = math.ceil(screen.x + screen.width)
+        bottom = math.ceil(screen.y + screen.height)
+        region = EditorialFocusRegion(
+            x=left,
+            y=top,
+            width=right - left,
+            height=bottom - top,
+            frame_width=probe.width,
+            frame_height=probe.height,
+            participant_ids=list(authoritative.participant_ids),
+        )
+        success_reason = "foco autoritativo do Director cobre os participantes"
+        horizontal_padding = 0
+        vertical_padding = 0
+    else:
+        region = metadata.editorial_focus_region
+        success_reason = "região editorial legada cobre os participantes"
+        horizontal_padding = parameters.focus_crop_horizontal_padding
+        vertical_padding = parameters.focus_crop_vertical_padding
+    if region is None:
         return fallback
     if (region.frame_width, region.frame_height) != (probe.width, probe.height):
         return fallback.model_copy(update={"reason": "região editorial não corresponde ao frame"})
@@ -749,11 +810,11 @@ def _crop_plan(
     crop_height = probe.height - (probe.height % 2)
     crop_width = int(crop_height * 9 / 16)
     crop_width -= crop_width % 2
-    if region.width + 2 * parameters.focus_crop_horizontal_padding > crop_width:
+    if region.width + 2 * horizontal_padding > crop_width:
         return fallback.model_copy(
             update={"reason": "participantes não cabem com segurança no crop 9:16"}
         )
-    if region.height + 2 * parameters.focus_crop_vertical_padding > crop_height:
+    if region.height + 2 * vertical_padding > crop_height:
         return fallback.model_copy(
             update={"reason": "região vertical não cabe com margem segura"}
         )
@@ -761,9 +822,15 @@ def _crop_plan(
     crop_x = round(center_x - crop_width / 2)
     crop_x = max(0, min(crop_x, probe.width - crop_width))
     crop_x -= crop_x % 2
+    safe_left = crop_x + horizontal_padding
+    safe_right = crop_x + crop_width - horizontal_padding
+    if region.x < safe_left or region.x + region.width > safe_right:
+        return fallback.model_copy(
+            update={"reason": "foco ficaria sem margem horizontal segura no crop"}
+        )
     return CropPlan(
         strategy=CropStrategy.FOCUS_CROP,
-        reason="região editorial autoritativa cobre os participantes",
+        reason=success_reason,
         crop_x=crop_x,
         crop_y=0,
         crop_width=crop_width,
@@ -1017,7 +1084,7 @@ class ShortFactory:
                 input_has_audio=input_probe.has_audio,
                 crop_strategy=crop_plan.strategy,
                 crop_reason=crop_plan.reason,
-                focus_region=metadata.editorial_focus_region,
+                focus_region=metadata.focus_region or metadata.editorial_focus_region,
                 crop_plan=crop_plan,
                 trim_start_seconds=trim_start,
                 timeline=timeline,

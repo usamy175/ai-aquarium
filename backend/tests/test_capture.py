@@ -62,6 +62,57 @@ def encoded_metadata(payload: dict[str, object]) -> str:
     return base64.b64encode(raw).decode()
 
 
+def capture_metadata_with_focus() -> dict[str, object]:
+    payload = capture_metadata()
+    payload["schema_version"] = "1.1"
+    payload["focus_region"] = {
+        "source": "PHASER_DIRECTOR",
+        "source_type": "DIRECTED_MOMENT_PARTICIPANTS",
+        "confidence": "AUTHORITATIVE",
+        "event_id": "event-42",
+        "participant_ids": ["agent-01"],
+        "world_bounds": {"x": 420, "y": 210, "width": 180, "height": 240},
+        "screen_bounds": {"x": 300, "y": 150, "width": 180, "height": 240},
+        "normalized_bounds": {
+            "x": 300 / 1240,
+            "y": 150 / 720,
+            "width": 180 / 1240,
+            "height": 240 / 720,
+        },
+        "canvas_resolution": {"width": 1240, "height": 720},
+        "camera_state": {
+            "scroll_x": 120,
+            "scroll_y": 60,
+            "zoom": 1,
+            "viewport_width": 1240,
+            "viewport_height": 720,
+        },
+        "director_level": "FOCUS",
+        "simulated_timestamp": 4_320,
+        "sampled_at": "2026-09-01T12:00:01Z",
+        "sample_count": 12,
+        "crop_eligible": True,
+        "eligibility_reason": "authoritative_focus_envelope",
+    }
+    payload["focus_source"] = "PHASER_DIRECTOR"
+    payload["focus_participants"] = ["agent-01"]
+    payload["canvas_resolution"] = {"width": 1240, "height": 720}
+    payload["camera_state"] = {
+        "scroll_x": 120,
+        "scroll_y": 60,
+        "zoom": 1,
+        "viewport_width": 1240,
+        "viewport_height": 720,
+    }
+    payload["director_level"] = "FOCUS"
+    payload["focus_timestamps"] = {
+        "simulated_timestamp": 4_320,
+        "sampled_at": "2026-09-01T12:00:01Z",
+        "capture_started_at": "2026-09-01T12:00:00Z",
+    }
+    return payload
+
+
 async def byte_stream(*parts: bytes) -> AsyncIterator[bytes]:
     for part in parts:
         yield part
@@ -80,6 +131,41 @@ def test_metadata_decoder_is_strict_and_bounded() -> None:
         )
     with pytest.raises(CaptureValidationError):
         decode_capture_metadata(encoded_metadata(capture_metadata()), maximum_bytes=10)
+
+
+def test_capture_schema_11_accepts_consistent_authoritative_focus() -> None:
+    decoded = RawCaptureMetadata.model_validate(capture_metadata_with_focus())
+
+    assert decoded.schema_version == "1.1"
+    assert decoded.focus_region is not None
+    assert decoded.focus_region.crop_eligible is True
+    assert decoded.focus_region.canvas_resolution.width == decoded.width
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("focus_source", None),
+        ("focus_participants", ["agent-02"]),
+        ("director_level", "HIGHLIGHT"),
+        ("canvas_resolution", {"width": 800, "height": 600}),
+    ],
+)
+def test_capture_schema_11_rejects_inconsistent_focus_summary(
+    field: str, value: object
+) -> None:
+    payload = capture_metadata_with_focus()
+    payload[field] = value
+
+    with pytest.raises(ValueError):
+        RawCaptureMetadata.model_validate(payload)
+
+
+def test_legacy_capture_schema_10_remains_compatible() -> None:
+    decoded = RawCaptureMetadata.model_validate(capture_metadata())
+
+    assert decoded.schema_version == "1.0"
+    assert decoded.focus_region is None
 
 
 @pytest.mark.asyncio

@@ -158,6 +158,67 @@ def raw_payload(
     }
 
 
+def add_authoritative_focus(
+    payload: dict[str, object],
+    *,
+    eligible: bool = True,
+    reason: str = "authoritative_focus_envelope",
+    x: float = 320,
+    width: float = 180,
+) -> dict[str, object]:
+    trigger = payload["primary_trigger"]
+    assert isinstance(trigger, dict)
+    participants = list(trigger["participant_ids"])
+    level = str(trigger["directed_moment_level"])
+    payload["schema_version"] = "1.1"
+    payload["focus_region"] = {
+        "source": "PHASER_DIRECTOR",
+        "source_type": "DIRECTED_MOMENT_PARTICIPANTS",
+        "confidence": "AUTHORITATIVE",
+        "event_id": trigger["event_id"],
+        "participant_ids": participants,
+        "world_bounds": {"x": x + 100, "y": 230, "width": width, "height": 220},
+        "screen_bounds": {"x": x, "y": 180, "width": width, "height": 220},
+        "normalized_bounds": {
+            "x": x / 817,
+            "y": 180 / 620,
+            "width": width / 817,
+            "height": 220 / 620,
+        },
+        "canvas_resolution": {"width": 817, "height": 620},
+        "camera_state": {
+            "scroll_x": 100,
+            "scroll_y": 50,
+            "zoom": 1,
+            "viewport_width": 817,
+            "viewport_height": 620,
+        },
+        "director_level": level,
+        "simulated_timestamp": trigger["simulated_timestamp"],
+        "sampled_at": "2026-09-01T12:00:01Z",
+        "sample_count": 12,
+        "crop_eligible": eligible,
+        "eligibility_reason": reason,
+    }
+    payload["focus_source"] = "PHASER_DIRECTOR"
+    payload["focus_participants"] = participants
+    payload["canvas_resolution"] = {"width": 817, "height": 620}
+    payload["camera_state"] = {
+        "scroll_x": 100,
+        "scroll_y": 50,
+        "zoom": 1,
+        "viewport_width": 817,
+        "viewport_height": 620,
+    }
+    payload["director_level"] = level
+    payload["focus_timestamps"] = {
+        "simulated_timestamp": trigger["simulated_timestamp"],
+        "sampled_at": "2026-09-01T12:00:01Z",
+        "capture_started_at": payload["real_capture_started_at"],
+    }
+    return payload
+
+
 def write_raw(raw_directory: Path, stem: str, **overrides: object) -> Path:
     raw_directory.mkdir(parents=True, exist_ok=True)
     clip = raw_directory / f"{stem}.webm"
@@ -294,7 +355,50 @@ def test_full_scene_is_fallback_without_authoritative_focus_region() -> None:
     plan = _crop_plan(metadata, probe, ShortFactoryParameters())
 
     assert plan.strategy is CropStrategy.FULL_SCENE
-    assert "sem região editorial" in plan.reason
+    assert "sem região de foco" in plan.reason
+
+
+def test_focus_crop_uses_authoritative_capture_geometry_deterministically() -> None:
+    payload = add_authoritative_focus(
+        raw_payload("clip-authoritative", participants=["agent-03", "agent-04"])
+    )
+    metadata = StoredRawCaptureMetadata.model_validate(payload)
+    probe = StubProcessor().probe(Path("raw.webm"))
+
+    first = _crop_plan(metadata, probe, ShortFactoryParameters())
+    second = _crop_plan(metadata, probe, ShortFactoryParameters())
+
+    assert first == second
+    assert first.strategy is CropStrategy.FOCUS_CROP
+    assert first.crop_width == 348
+    assert first.crop_height == 620
+    assert "Director" in first.reason
+
+    typical_pair_payload = add_authoritative_focus(
+        raw_payload("clip-authoritative-pair", participants=["agent-03", "agent-04"]),
+        x=260,
+        width=318,
+    )
+    typical_pair = _crop_plan(
+        StoredRawCaptureMetadata.model_validate(typical_pair_payload),
+        probe,
+        ShortFactoryParameters(),
+    )
+    assert typical_pair.strategy is CropStrategy.FOCUS_CROP
+
+
+def test_unsafe_authoritative_focus_falls_back_without_guessing() -> None:
+    payload = add_authoritative_focus(
+        raw_payload("clip-unsafe", participants=["agent-03", "agent-04"]),
+        eligible=False,
+        reason="participants_too_spread_horizontally",
+    )
+    metadata = StoredRawCaptureMetadata.model_validate(payload)
+
+    plan = _crop_plan(metadata, StubProcessor().probe(Path("raw.webm")), ShortFactoryParameters())
+
+    assert plan.strategy is CropStrategy.FULL_SCENE
+    assert "participants_too_spread_horizontally" in plan.reason
 
 
 def test_focus_crop_requires_safe_authoritative_region_covering_participants() -> None:

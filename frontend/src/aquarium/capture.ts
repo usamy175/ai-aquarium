@@ -1,5 +1,6 @@
 import type { DirectedMoment, PresentationLevel } from './director';
 import type { EventScoreComponents, ScoredEvent, StoryCategory, WorldEvent } from '../types';
+import type { AuthoritativeFocusRegion } from './focusFraming';
 
 export type CaptureStatus = 'CAPTURING' | 'FINALIZING' | 'UPLOADING' | 'SAVED' | 'ERROR';
 export type CaptureSupport = 'UNKNOWN' | 'SUPPORTED' | 'UNSUPPORTED';
@@ -77,6 +78,7 @@ export interface CaptureSession {
   result: CaptureFileReference | null;
   error: string | null;
   secondaryTriggers: CaptureTrigger[];
+  focusRegion: AuthoritativeFocusRegion | null;
 }
 
 export interface BufferedCaptureChunk<T = unknown> {
@@ -142,6 +144,7 @@ function cloneSession(session: CaptureSession): CaptureSession {
       ...trigger,
       participantIds: [...trigger.participantIds],
     })),
+    focusRegion: session.focusRegion ? structuredClone(session.focusRegion) : null,
   };
 }
 
@@ -287,7 +290,25 @@ export function beginOrExtendCapture<T>(
     result: null,
     error: null,
     secondaryTriggers: [],
+    focusRegion: null,
   };
+  return next;
+}
+
+export function attachCaptureFocusRegion<T>(
+  state: CaptureState<T>,
+  region: AuthoritativeFocusRegion,
+): CaptureState<T> {
+  const session = state.activeSession;
+  if (
+    !session
+    || session.primaryTrigger.eventId !== region.event_id
+    || session.primaryTrigger.directedMomentLevel === 'MANUAL_TEST'
+    || region.director_level !== session.primaryTrigger.directedMomentLevel
+    || region.participant_ids.join('|') !== session.primaryTrigger.participantIds.join('|')
+  ) return state;
+  const next = cloneCaptureState(state);
+  if (next.activeSession) next.activeSession.focusRegion = structuredClone(region);
   return next;
 }
 

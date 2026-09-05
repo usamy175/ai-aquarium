@@ -36,6 +36,7 @@ import {
   type CaptureState,
 } from './aquarium/capture';
 import { RollingCaptureController } from './aquarium/rollingCapture';
+import type { AuthoritativeFocusRegion } from './aquarium/focusFraming';
 import {
   createVisualCommunicationDiagnostics,
   type VisualCommunicationDiagnostics,
@@ -505,6 +506,7 @@ export default function App() {
   const [visualCommunication, setVisualCommunication] = useState<VisualCommunicationDiagnostics>(
     createVisualCommunicationDiagnostics,
   );
+  const [focusRegion, setFocusRegion] = useState<AuthoritativeFocusRegion | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const captureController = useRef<RollingCaptureController | null>(null);
   const lastCaptureMomentEventId = useRef<string | null>(null);
@@ -643,6 +645,10 @@ export default function App() {
   const handleCommunicationChange = useCallback((diagnostics: VisualCommunicationDiagnostics) => {
     setVisualCommunication(diagnostics);
   }, []);
+  const handleFocusRegion = useCallback((region: AuthoritativeFocusRegion) => {
+    setFocusRegion(region);
+    captureController.current?.recordFocusRegion(region);
+  }, []);
 
   const selectAgent = (agent: AgentState) => setSelectedAgentId(agent.id);
   const handleManualCameraInput = (reason: ManualOverrideReason) => {
@@ -724,6 +730,8 @@ export default function App() {
                 onManualCameraInput={handleManualCameraInput}
                 onCanvasReady={handleCanvasReady}
                 onCommunicationChange={handleCommunicationChange}
+                onFocusRegion={handleFocusRegion}
+                focusRegion={focusRegion}
               />
             ) : (
               <div className="world-loading">
@@ -1209,7 +1217,17 @@ export default function App() {
                 <span>Clipes brutos <strong>{capture.rawClipCount}</strong></span>
                 <span>Último clipe <strong>{capture.lastClip?.video_filename ?? '—'}</strong></span>
                 <span>Formato <strong>{capture.mimeType ?? 'aguardando'}</strong></span>
+                <span>Região focal <strong>{focusRegion ? `${focusRegion.sample_count} amostras` : '—'}</strong></span>
+                <span>Crop seguro <strong>{focusRegion ? (focusRegion.crop_eligible ? 'sim' : 'fallback') : '—'}</strong></span>
               </div>
+              {focusRegion && (
+                <p className="capture-session-copy">
+                  {focusRegion.event_id} · {focusRegion.participant_ids.join(', ')} · normalizado
+                  {' '}{focusRegion.normalized_bounds.x.toFixed(3)}, {focusRegion.normalized_bounds.y.toFixed(3)}
+                  {' '}{focusRegion.normalized_bounds.width.toFixed(3)}×{focusRegion.normalized_bounds.height.toFixed(3)}
+                  {' · '}{focusRegion.eligibility_reason}
+                </p>
+              )}
               {capture.activeSession && (
                 <p className="capture-session-copy">
                   {capture.activeSession.primaryTrigger.eventType} · {capture.activeSession.primaryTrigger.directedMomentLevel}

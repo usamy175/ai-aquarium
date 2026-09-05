@@ -3,6 +3,7 @@ import type { ScoredEvent } from '../types';
 import {
   CAPTURE_PARAMETERS,
   addCaptureChunk,
+  attachCaptureFocusRegion,
   beginOrExtendCapture,
   captureReadyToFinalize,
   captureTriggerFromMoment,
@@ -20,6 +21,7 @@ import {
   type CaptureState,
   type CaptureTrigger,
 } from './capture';
+import type { AuthoritativeFocusRegion } from './focusFraming';
 
 const CAPTURE_MIME_PREFERENCES = [
   'video/webm;codecs=vp9',
@@ -100,6 +102,7 @@ export class RollingCaptureController {
   private finalizeTimer: number | null = null;
   private retryPayload: RetryPayload | null = null;
   private uploadAbortController: AbortController | null = null;
+  private readonly focusRegions = new Map<string, AuthoritativeFocusRegion>();
   private disposed = false;
 
   constructor(
@@ -127,6 +130,7 @@ export class RollingCaptureController {
       this.uploadAbortController?.abort();
       this.uploadAbortController = null;
       this.retryPayload = null;
+      this.focusRegions.clear();
       this.stop('OFF');
       this.stopStream();
       this.emit();
@@ -138,6 +142,16 @@ export class RollingCaptureController {
   triggerMoment(moment: DirectedMoment, scoredEvent: ScoredEvent): void {
     const trigger = captureTriggerFromMoment(moment, scoredEvent);
     this.trigger(trigger, moment);
+  }
+
+  recordFocusRegion(region: AuthoritativeFocusRegion): void {
+    this.focusRegions.set(region.event_id, structuredClone(region));
+    while (this.focusRegions.size > 24) {
+      const oldest = this.focusRegions.keys().next().value as string | undefined;
+      if (!oldest) break;
+      this.focusRegions.delete(oldest);
+    }
+    this.state = attachCaptureFocusRegion(this.state, region);
   }
 
   triggerManual(simulatedTimestamp: number): void {
@@ -164,6 +178,7 @@ export class RollingCaptureController {
 
   dispose(): void {
     this.disposed = true;
+    this.focusRegions.clear();
     this.uploadAbortController?.abort();
     this.clearTimers();
     this.stop('OFF');
@@ -190,6 +205,8 @@ export class RollingCaptureController {
       sessionId,
       this.parameters,
     );
+    const focusRegion = this.focusRegions.get(trigger.eventId);
+    if (focusRegion) this.state = attachCaptureFocusRegion(this.state, focusRegion);
     if (!this.state.activeSession) return;
     if (this.state.activeSession.id !== previousSessionId) this.clearRotationTimer();
     this.scheduleFinalize();
@@ -358,8 +375,17 @@ export class RollingCaptureController {
     mimeType: string,
   ): Record<string, unknown> {
     const canvas = this.canvas;
+    const canvasResolution = {
+      width: canvas?.width ?? 1,
+      height: canvas?.height ?? 1,
+    };
+    const focusRegion = session.focusRegion
+      && session.focusRegion.canvas_resolution.width === canvasResolution.width
+      && session.focusRegion.canvas_resolution.height === canvasResolution.height
+      ? session.focusRegion
+      : null;
     return {
-      schema_version: '1.0',
+      schema_version: '1.1',
       session_id: session.id,
       primary_trigger: this.triggerMetadata(session.primaryTrigger),
       secondary_triggers: session.secondaryTriggers.map((trigger) => this.triggerMetadata(trigger)),
@@ -368,14 +394,25 @@ export class RollingCaptureController {
       requested_post_roll_seconds: session.requestedPostRollMs / 1_000,
       actual_pre_roll_seconds: session.actualPreRollMs / 1_000,
       actual_duration_seconds: (session.resultingDurationMs ?? 1) / 1_000,
-      width: canvas?.width ?? 1,
-      height: canvas?.height ?? 1,
+      width: canvasResolution.width,
+      height: canvasResolution.height,
       fps: this.parameters.fps,
       mime_type: mimeType,
       codec: codecFromMime(mimeType),
       directed_moment_level: session.primaryTrigger.directedMomentLevel,
       buffer_chunks: this.state.buffer.length,
       buffer_bytes: blob.size,
+      focus_region: focusRegion,
+      focus_source: focusRegion?.source ?? null,
+      focus_participants: focusRegion?.participant_ids ?? [],
+      canvas_resolution: canvasResolution,
+      camera_state: focusRegion?.camera_state ?? null,
+      director_level: session.primaryTrigger.directedMomentLevel,
+      focus_timestamps: focusRegion ? {
+        simulated_timestamp: focusRegion.simulated_timestamp,
+        sampled_at: focusRegion.sampled_at,
+        capture_started_at: session.realCaptureStartedAt,
+      } : null,
     };
   }
 

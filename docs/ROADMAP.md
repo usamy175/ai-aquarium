@@ -269,3 +269,22 @@ Status: complete on 2026-09-02. This slice is a frontend-only presentation obser
 The inspected Shorts communicate the event from the recorded scene itself: the social clip shows a negative conversation bubble, the romance clip states reciprocal interest without implying dating, and the formal clip states that the namoro began while both participants are framed. A concrete wording duplication in the initial formal sample (`Agora estão namorando` both inside the scene and in the 5C2 reinforcement) was corrected only in the canvas template to `O namoro começou`; a replacement real raw/Short confirmed distinct but complementary wording. The 5C2 templates, timeline, crop contract, and media policy remain unchanged.
 
 5C3 intentionally adds no LLM, free dialogue, text memory, voice/TTS, audio/music, lip sync, facial-animation system, new action, simulation rule, scoring change, Director decision, capture policy, advanced crop, or publication integration.
+
+## Milestone 5C4 — Authoritative Character Framing / Capture Metadata
+
+Status: complete on 2026-09-04. This slice adds only authoritative presentation geometry between the existing Director/canvas capture and the offline Short Factory. Simulation, scoring, story threads, Director admission/preemption, visual-communication meaning, HTTP/WebSocket world state, and SQLite are unchanged.
+
+- [x] Measure real Phaser participant and visible communication bounds only after an existing FOCUS/HIGHLIGHT camera settles; merge a short bounded sample envelope with deterministic padding and clamping.
+- [x] Keep sampling tied to a stable moment identity so WebSocket snapshot replacement does not retrigger camera movement or reset the window.
+- [x] Extend raw metadata additively to schema 1.1 with source/confidence, ordered participants, world/screen/normalized geometry, real canvas resolution, camera state, Director/event/simulated/sample timestamps, sample count, eligibility, and reason.
+- [x] Strictly cross-validate nested/summary metadata at upload while preserving schema 1.0 compatibility and immutable raw pairs.
+- [x] Prefer schema 1.1 geometry in Short Factory 1.2; require ffprobe dimension agreement and complete participant coverage; retain legacy editorial-region behavior and explained `FULL_SCENE` fallback.
+- [x] Avoid double-padding authoritative regions and retain the existing maximum 1.045× slow zoom, 1080×1920 H.264/yuv420p/30 FPS output, and temporal/safe-area copy.
+- [x] Validate real social, romantic-relationship, and goal captures through MediaRecorder → upload → Short Factory, inspect focused and full-scene comparisons, and prove an old schema 1.0 raw still produces a valid fallback Short.
+- [x] Inspect 1440×810, 1366×768, and 390×844 layouts; keep native adaptive canvas resolution and deliberately fall back on the narrow viewport when a safe two-person crop cannot exist.
+
+Real schema 1.1 raws were 831×620 VP9 at roughly 0.10–0.11 MiB/s. The final social, romance, and goal outputs used `FOCUS_CROP` with a 348×620 source crop and retained every primary participant plus the relevant in-scene bubble; all probe as 1080×1920 H.264/yuv420p at 30 FPS. Full-scene comparison frames preserve more environment but make the participants and communication materially smaller. The focused versions make the factual scene readable without distortion or relying only on the editorial hook.
+
+Two concrete integration defects were corrected: immutable snapshot object replacement repeatedly restarted the Director camera/sample window, and the first factory implementation padded an already padded authoritative region a second time, unnecessarily rejecting a valid pair. Stable scalar effect dependencies and a source-specific padding policy fixed those issues without changing any behavior or Director threshold.
+
+5C4 intentionally adds no detection/tracking model, face recognition, invented focus point, fixed offscreen renderer, camera authority, simulation feedback, LLM, dialogue, audio, publication, or platform integration.
