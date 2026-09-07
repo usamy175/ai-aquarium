@@ -9,6 +9,7 @@ import {
   captureBufferDurationMs,
   captureEligible,
   captureReadyToFinalize,
+  captureTemporalFocus,
   createCaptureState,
   markCaptureFailed,
   markCaptureSaved,
@@ -74,6 +75,7 @@ function focusRegion(eventId: string): AuthoritativeFocusRegion {
     camera_state: { scroll_x: 100, scroll_y: 50, zoom: 1, viewport_width: 800, viewport_height: 600 },
     director_level: 'FOCUS',
     simulated_timestamp: 4_320,
+    first_sampled_at: '2026-09-04T12:00:00.000Z',
     sampled_at: '2026-09-04T12:00:00.000Z',
     sample_count: 12,
     crop_eligible: true,
@@ -125,6 +127,32 @@ test('authoritative focus attaches only to the matching immutable primary trigge
   const attached = attachCaptureFocusRegion(state, focusRegion('10'));
   assert.equal(attached.activeSession?.focusRegion?.event_id, '10');
   assert.equal(state.activeSession?.focusRegion, null);
+});
+
+test('capture derives deterministic raw-relative temporal validity from real sampling', () => {
+  let state = beginOrExtendCapture(
+    enabledState(), trigger('10'), null, 20_000, 14_000,
+    '2026-09-04T12:00:00.000Z', 'session-1', parameters,
+  );
+  const region = focusRegion('10');
+  region.first_sampled_at = '2026-09-04T12:00:06.500Z';
+  region.sampled_at = '2026-09-04T12:00:08.100Z';
+  state = attachCaptureFocusRegion(state, region);
+  const session = state.activeSession;
+  assert.ok(session);
+  session.resultingDurationMs = 26_000;
+
+  assert.deepEqual(captureTemporalFocus(session), {
+    event_at: '2026-09-04T12:00:06.000Z',
+    focus_valid_from: '2026-09-04T12:00:06.500Z',
+    focus_valid_until: '2026-09-04T12:00:08.100Z',
+    event_offset_seconds: 6,
+    focus_start_seconds: 6.5,
+    focus_end_seconds: 8.1,
+  });
+
+  session.focusRegion = { ...region, first_sampled_at: '2026-09-04T11:59:59.000Z' };
+  assert.equal(captureTemporalFocus(session), null);
 });
 
 test('active post-roll retains the pre-roll chunks until the session is finalized', () => {

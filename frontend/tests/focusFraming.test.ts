@@ -108,6 +108,8 @@ test('sampling envelope preserves short movement without changing identity', () 
 
   const merged = mergeFocusGeometrySamples([first, second]);
   assert.equal(merged?.sample_count, 2);
+  assert.equal(merged?.first_sampled_at, first.sampled_at);
+  assert.equal(merged?.sampled_at, second.sampled_at);
   assert.ok(merged && merged.screen_bounds.x <= first.screen_bounds.x);
   assert.ok(merged && merged.screen_bounds.x + merged.screen_bounds.width
     >= second.screen_bounds.x + second.screen_bounds.width);

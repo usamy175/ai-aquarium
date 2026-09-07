@@ -89,6 +89,7 @@ class AuthoritativeFocusRegion(BaseModel):
     camera_state: CaptureCameraState
     director_level: Literal["FOCUS", "HIGHLIGHT"]
     simulated_timestamp: float = Field(ge=0)
+    first_sampled_at: datetime | None = None
     sampled_at: datetime
     sample_count: int = Field(ge=1, le=120)
     crop_eligible: bool
@@ -117,6 +118,10 @@ class AuthoritativeFocusRegion(BaseModel):
             or self.camera_state.viewport_height != self.canvas_resolution.height
         ):
             raise ValueError("camera viewport must match the captured canvas")
+        if self.first_sampled_at is not None and (
+            self.first_sampled_at.timestamp() > self.sampled_at.timestamp()
+        ):
+            raise ValueError("focus sampling start must not follow its end")
         return self
 
 
@@ -126,6 +131,48 @@ class CaptureFocusTimestamps(BaseModel):
     simulated_timestamp: float = Field(ge=0)
     sampled_at: datetime
     capture_started_at: datetime
+    event_at: datetime | None = None
+    focus_valid_from: datetime | None = None
+    focus_valid_until: datetime | None = None
+    event_offset_seconds: float | None = Field(default=None, ge=0, le=180)
+    focus_start_seconds: float | None = Field(default=None, ge=0, le=180)
+    focus_end_seconds: float | None = Field(default=None, ge=0, le=180)
+
+    @model_validator(mode="after")
+    def validate_temporal_window(self) -> Self:
+        values = (
+            self.event_at,
+            self.focus_valid_from,
+            self.focus_valid_until,
+            self.event_offset_seconds,
+            self.focus_start_seconds,
+            self.focus_end_seconds,
+        )
+        if all(value is None for value in values):
+            return self
+        if any(value is None for value in values):
+            raise ValueError("temporal focus metadata must be complete")
+        assert self.event_at is not None
+        assert self.focus_valid_from is not None
+        assert self.focus_valid_until is not None
+        assert self.event_offset_seconds is not None
+        assert self.focus_start_seconds is not None
+        assert self.focus_end_seconds is not None
+        if not (
+            self.capture_started_at.timestamp() <= self.event_at.timestamp()
+            <= self.focus_valid_from.timestamp() <= self.focus_valid_until.timestamp()
+        ):
+            raise ValueError("temporal focus timestamps are not ordered")
+        if not (
+            self.event_offset_seconds <= self.focus_start_seconds
+            <= self.focus_end_seconds
+        ):
+            raise ValueError("temporal focus offsets are not ordered")
+        return self
+
+    @property
+    def has_temporal_window(self) -> bool:
+        return self.focus_start_seconds is not None
 
 
 class RawCaptureMetadata(BaseModel):
@@ -196,6 +243,44 @@ class RawCaptureMetadata(BaseModel):
             or region.simulated_timestamp != self.primary_trigger.simulated_timestamp
         ):
             raise ValueError("focus timestamps are inconsistent")
+        timestamps = self.focus_timestamps
+        if timestamps.has_temporal_window:
+            assert timestamps.event_at is not None
+            assert timestamps.focus_valid_from is not None
+            assert timestamps.focus_valid_until is not None
+            assert timestamps.event_offset_seconds is not None
+            assert timestamps.focus_start_seconds is not None
+            assert timestamps.focus_end_seconds is not None
+            if region.first_sampled_at is None:
+                raise ValueError("temporal focus requires the first geometry sample")
+            if (
+                region.first_sampled_at != timestamps.focus_valid_from
+                or region.sampled_at != timestamps.focus_valid_until
+            ):
+                raise ValueError("temporal focus validity must match geometry sampling")
+            expected_offsets = (
+                timestamps.event_at.timestamp() - timestamps.capture_started_at.timestamp(),
+                timestamps.focus_valid_from.timestamp()
+                - timestamps.capture_started_at.timestamp(),
+                timestamps.focus_valid_until.timestamp()
+                - timestamps.capture_started_at.timestamp(),
+            )
+            supplied_offsets = (
+                timestamps.event_offset_seconds,
+                timestamps.focus_start_seconds,
+                timestamps.focus_end_seconds,
+            )
+            if any(
+                abs(expected - supplied) > 0.05
+                for expected, supplied in zip(
+                    expected_offsets, supplied_offsets, strict=True
+                )
+            ):
+                raise ValueError("temporal focus offsets do not match timestamps")
+            if abs(timestamps.event_offset_seconds - self.actual_pre_roll_seconds) > 0.05:
+                raise ValueError("focus event offset must match the capture pre-roll")
+            if timestamps.focus_end_seconds > self.actual_duration_seconds + 0.25:
+                raise ValueError("temporal focus exceeds the raw capture")
         return self
 
 

@@ -1,8 +1,11 @@
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import ai_aquarium.short_factory as short_factory_module
 from ai_aquarium.short_factory import (
     CropPlan,
     CropStrategy,
@@ -14,6 +17,7 @@ from ai_aquarium.short_factory import (
     ShortJobStatus,
     ShortTimeline,
     StoredRawCaptureMetadata,
+    TemporalFramingStrategy,
     VideoProbe,
     _crop_plan,
     _timeline_plan,
@@ -70,7 +74,11 @@ class StubProcessor:
         assert trim_start_seconds == 0
         assert output_duration_seconds == 26
         assert parameters.output_width == 1080
-        assert crop_plan.strategy in {CropStrategy.FULL_SCENE, CropStrategy.FOCUS_CROP}
+        assert crop_plan.strategy in {
+            CropStrategy.FULL_SCENE,
+            CropStrategy.FOCUS_CROP,
+            CropStrategy.TEMPORAL_FOCUS,
+        }
         assert timeline is not None
         destination.write_bytes(b"mp4")
         self.render_count += 1
@@ -216,6 +224,41 @@ def add_authoritative_focus(
         "sampled_at": "2026-09-01T12:00:01Z",
         "capture_started_at": payload["real_capture_started_at"],
     }
+    return payload
+
+
+def add_temporal_focus(
+    payload: dict[str, object],
+    *,
+    event_offset: float = 6,
+    focus_start: float = 6.5,
+    focus_end: float = 8.1,
+) -> dict[str, object]:
+    if "focus_region" not in payload:
+        add_authoritative_focus(payload)
+    capture_start = datetime(2026, 9, 1, 12, tzinfo=UTC)
+
+    def timestamp(offset: float) -> str:
+        return (capture_start + timedelta(seconds=offset)).isoformat().replace("+00:00", "Z")
+
+    payload["actual_pre_roll_seconds"] = event_offset
+    region = payload["focus_region"]
+    timestamps = payload["focus_timestamps"]
+    assert isinstance(region, dict)
+    assert isinstance(timestamps, dict)
+    region["first_sampled_at"] = timestamp(focus_start)
+    region["sampled_at"] = timestamp(focus_end)
+    timestamps.update(
+        {
+            "sampled_at": timestamp(focus_end),
+            "event_at": timestamp(event_offset),
+            "focus_valid_from": timestamp(focus_start),
+            "focus_valid_until": timestamp(focus_end),
+            "event_offset_seconds": event_offset,
+            "focus_start_seconds": focus_start,
+            "focus_end_seconds": focus_end,
+        }
+    )
     return payload
 
 
@@ -370,6 +413,7 @@ def test_focus_crop_uses_authoritative_capture_geometry_deterministically() -> N
 
     assert first == second
     assert first.strategy is CropStrategy.FOCUS_CROP
+    assert first.temporal_strategy is TemporalFramingStrategy.LEGACY_STATIC
     assert first.crop_width == 348
     assert first.crop_height == 620
     assert "Director" in first.reason
@@ -385,6 +429,199 @@ def test_focus_crop_uses_authoritative_capture_geometry_deterministically() -> N
         ShortFactoryParameters(),
     )
     assert typical_pair.strategy is CropStrategy.FOCUS_CROP
+
+
+@pytest.mark.parametrize(
+    ("event_offset", "focus_start", "focus_end", "trim_start"),
+    [
+        (0.2, 0.6, 2.4, 0),  # B: event near the beginning
+        (6, 6.5, 8.1, 0),  # A/C: complete central metadata
+        (18, 18.5, 20.4, 5),  # central event after editorial trim
+        (24, 24.4, 25.9, 0),  # D: event near the end
+    ],
+)
+def test_temporal_focus_uses_complete_raw_relative_window(
+    event_offset: float,
+    focus_start: float,
+    focus_end: float,
+    trim_start: float,
+) -> None:
+    payload = add_temporal_focus(
+        raw_payload("clip-temporal", participants=["agent-03", "agent-04"]),
+        event_offset=event_offset,
+        focus_start=focus_start,
+        focus_end=focus_end,
+    )
+    metadata = StoredRawCaptureMetadata.model_validate(payload)
+    probe = StubProcessor().probe(Path("raw.webm"))
+
+    first = _crop_plan(
+        metadata,
+        probe,
+        ShortFactoryParameters(),
+        trim_start_seconds=trim_start,
+        output_duration_seconds=26 - trim_start,
+    )
+    second = _crop_plan(
+        metadata,
+        probe,
+        ShortFactoryParameters(),
+        trim_start_seconds=trim_start,
+        output_duration_seconds=26 - trim_start,
+    )
+
+    assert first == second  # M: identical input has identical logical output
+    assert first.strategy is CropStrategy.TEMPORAL_FOCUS
+    assert first.temporal_strategy is TemporalFramingStrategy.AUTHORITATIVE_WINDOW
+    assert first.source_event_offset_seconds == event_offset
+    assert first.event_offset_seconds == pytest.approx(event_offset - trim_start)
+    assert first.focus_start_seconds == pytest.approx(max(0, focus_start - trim_start))
+    assert first.focus_end_seconds == pytest.approx(focus_end - trim_start)
+    assert first.transition_duration_seconds is not None
+    assert 0.15 <= first.transition_duration_seconds <= 0.45
+
+
+def test_short_temporal_window_falls_back_instead_of_forcing_crop() -> None:
+    payload = add_temporal_focus(
+        raw_payload("clip-short-window", participants=["agent-03", "agent-04"]),
+        focus_start=6.5,
+        focus_end=7.3,
+    )
+    plan = _crop_plan(
+        StoredRawCaptureMetadata.model_validate(payload),
+        StubProcessor().probe(Path("raw.webm")),
+        ShortFactoryParameters(),
+    )
+
+    assert plan.strategy is CropStrategy.FULL_SCENE
+    assert plan.temporal_strategy is TemporalFramingStrategy.FULL_SCENE
+    assert plan.fallback_reason == plan.reason
+    assert "curta demais" in plan.reason
+
+
+@pytest.mark.parametrize(
+    ("participants", "x"),
+    [
+        (["agent-03", "agent-04"], 260),  # I: pair
+        (["agent-03"], 320),  # J: individual
+        (["agent-03"], 0),  # K: safe border clamp
+    ],
+)
+def test_temporal_focus_preserves_safe_participants_and_border(
+    participants: list[str], x: float,
+) -> None:
+    payload = add_authoritative_focus(
+        raw_payload("clip-temporal-subject", participants=participants),
+        x=x,
+        width=180,
+    )
+    add_temporal_focus(payload)
+    plan = _crop_plan(
+        StoredRawCaptureMetadata.model_validate(payload),
+        StubProcessor().probe(Path("raw.webm")),
+        ShortFactoryParameters(),
+    )
+
+    assert plan.strategy is CropStrategy.TEMPORAL_FOCUS
+    assert plan.crop_x is not None and plan.crop_x >= 0
+
+
+def test_vertical_source_remains_full_scene_even_with_complete_focus() -> None:
+    payload = add_temporal_focus(
+        raw_payload("clip-vertical", participants=["agent-03"])
+    )
+    payload["width"] = 390
+    payload["height"] = 844
+    payload["canvas_resolution"] = {"width": 390, "height": 844}
+    payload["camera_state"] = {
+        "scroll_x": 100,
+        "scroll_y": 50,
+        "zoom": 1,
+        "viewport_width": 390,
+        "viewport_height": 844,
+    }
+    region = payload["focus_region"]
+    assert isinstance(region, dict)
+    region["screen_bounds"] = {"x": 110, "y": 240, "width": 140, "height": 220}
+    region["normalized_bounds"] = {
+        "x": 110 / 390,
+        "y": 240 / 844,
+        "width": 140 / 390,
+        "height": 220 / 844,
+    }
+    region["canvas_resolution"] = {"width": 390, "height": 844}
+    region["camera_state"] = payload["camera_state"]
+    probe = StubProcessor().probe(Path("raw.webm")).model_copy(
+        update={"width": 390, "height": 844}
+    )
+
+    plan = _crop_plan(
+        StoredRawCaptureMetadata.model_validate(payload),
+        probe,
+        ShortFactoryParameters(),
+    )
+
+    assert plan.strategy is CropStrategy.FULL_SCENE
+    assert "vertical" in plan.reason
+
+
+def test_temporal_render_blends_complete_frames_instead_of_using_weight_as_pixels(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    commands: list[list[str]] = []
+
+    def fake_run(
+        command: list[str], *, timeout_seconds: float
+    ) -> SimpleNamespace:
+        assert timeout_seconds == 30
+        commands.append(command)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(short_factory_module, "_run_process", fake_run)
+    tool = object.__new__(FFmpegToolchain)
+    tool.ffmpeg = Path("ffmpeg")
+    tool.render_timeout_seconds = 30
+    timeline = ShortTimeline(
+        hook_start_seconds=0,
+        hook_end_seconds=2.4,
+        participants_start_seconds=2.4,
+        participants_end_seconds=4.6,
+        context_start_seconds=4.6,
+        context_end_seconds=6,
+        event_start_seconds=6,
+        event_end_seconds=10,
+        closing_start_seconds=22,
+        closing_end_seconds=26,
+    )
+    plan = CropPlan(
+        strategy=CropStrategy.TEMPORAL_FOCUS,
+        temporal_strategy=TemporalFramingStrategy.AUTHORITATIVE_WINDOW,
+        reason="janela autoritativa de teste",
+        crop_x=220,
+        crop_y=0,
+        crop_width=348,
+        crop_height=620,
+        maximum_zoom=1.045,
+        focus_start_seconds=6.5,
+        focus_end_seconds=8.1,
+        transition_duration_seconds=0.45,
+    )
+
+    tool.render(
+        source=tmp_path / "raw.webm",
+        destination=tmp_path / "short.mp4",
+        overlay_ass=tmp_path / "overlay.ass",
+        trim_start_seconds=0,
+        output_duration_seconds=26,
+        crop_plan=plan,
+        timeline=timeline,
+        parameters=ShortFactoryParameters(),
+    )
+
+    graph = commands[0][commands[0].index("-filter_complex") + 1]
+    assert "[full_scene][focus_scene]blend=all_expr='A*(1-(" in graph
+    assert "))+B*(" in graph
+    assert "':shortest=1[composed]" in graph
 
 
 def test_unsafe_authoritative_focus_falls_back_without_guessing() -> None:
@@ -476,6 +713,41 @@ def test_explicit_manual_clip_completes_and_is_deduplicated(tmp_path: Path) -> N
     assert (output / first.output_path).read_bytes() == b"mp4"  # type: ignore[arg-type]
     assert (output / first.metadata_path).is_file()
     assert len(factory.manifest.load().jobs) == 1
+
+
+def test_complete_temporal_plan_is_persisted_in_manifest(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    output = tmp_path / "shorts"
+    clip = write_raw(
+        raw,
+        "clip-temporal-manifest",
+        event_type="FRIENDSHIP_FORMED",
+        category="social",
+        level="FOCUS",
+        participants=["agent-03", "agent-04"],
+    )
+    metadata_path = clip.with_suffix(".json")
+    payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+    add_temporal_focus(payload)
+    metadata_path.write_text(json.dumps(payload), encoding="utf-8")
+    factory = ShortFactory(
+        raw_directory=raw,
+        output_directory=output,
+        processor=StubProcessor(),
+    )
+
+    completed = factory.process_clip(clip)
+    persisted = factory.manifest.load().jobs[0]
+
+    assert completed.crop_strategy is CropStrategy.TEMPORAL_FOCUS
+    assert (
+        completed.temporal_framing_strategy
+        is TemporalFramingStrategy.AUTHORITATIVE_WINDOW
+    )
+    assert persisted.crop_plan is not None
+    assert persisted.crop_plan.focus_start_seconds == 6.5
+    assert persisted.crop_plan.focus_end_seconds == 8.1
+    assert persisted.crop_plan.transition_duration_seconds == 0.45
 
 
 def test_batch_skips_manual_by_default_and_processes_focus(tmp_path: Path) -> None:

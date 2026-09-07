@@ -30,8 +30,8 @@ from ai_aquarium.short_templates import (
     render_editorial_template,
 )
 
-SHORT_FACTORY_VERSION = "1.2"
-MANIFEST_VERSION = "1.2"
+SHORT_FACTORY_VERSION = "1.3"
+MANIFEST_VERSION = "1.3"
 
 
 class ShortFactoryError(RuntimeError):
@@ -59,8 +59,15 @@ class ShortJobStatus(StrEnum):
 class CropStrategy(StrEnum):
     FULL_SCENE = "FULL_SCENE"
     FOCUS_CROP = "FOCUS_CROP"
+    TEMPORAL_FOCUS = "TEMPORAL_FOCUS"
     # Retained so a 5C V1 manifest remains readable during the additive upgrade.
     BLURRED_BACKGROUND_FIT = "BLURRED_BACKGROUND_FIT"
+
+
+class TemporalFramingStrategy(StrEnum):
+    FULL_SCENE = "FULL_SCENE"
+    LEGACY_STATIC = "LEGACY_STATIC"
+    AUTHORITATIVE_WINDOW = "AUTHORITATIVE_WINDOW"
 
 
 class ShortFactoryParameters(BaseModel):
@@ -85,6 +92,8 @@ class ShortFactoryParameters(BaseModel):
     focus_crop_zoom_seconds: float = 2.0
     focus_crop_horizontal_padding: int = 36
     focus_crop_vertical_padding: int = 28
+    temporal_transition_max_seconds: float = 0.45
+    temporal_focus_minimum_seconds: float = 1.2
     hook_maximum_characters: int = 82
     title_maximum_characters: int = 76
     description_maximum_characters: int = 220
@@ -166,12 +175,23 @@ class CropPlan(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     strategy: CropStrategy
+    temporal_strategy: TemporalFramingStrategy = TemporalFramingStrategy.FULL_SCENE
     reason: str
     crop_x: int | None = None
     crop_y: int | None = None
     crop_width: int | None = None
     crop_height: int | None = None
     maximum_zoom: float = 1.0
+    source_width: int | None = None
+    source_height: int | None = None
+    source_event_offset_seconds: float | None = None
+    source_focus_start_seconds: float | None = None
+    source_focus_end_seconds: float | None = None
+    event_offset_seconds: float | None = None
+    focus_start_seconds: float | None = None
+    focus_end_seconds: float | None = None
+    transition_duration_seconds: float | None = None
+    fallback_reason: str | None = None
 
 
 class ShortJob(BaseModel):
@@ -201,6 +221,9 @@ class ShortJob(BaseModel):
     output_codec: str | None = None
     output_pixel_format: str | None = None
     crop_strategy: CropStrategy
+    temporal_framing_strategy: TemporalFramingStrategy = (
+        TemporalFramingStrategy.FULL_SCENE
+    )
     crop_reason: str = "legacy 5C V1 composition"
     focus_region: AuthoritativeFocusRegion | EditorialFocusRegion | None = None
     crop_plan: CropPlan | None = None
@@ -423,7 +446,10 @@ class FFmpegToolchain:
         parameters: ShortFactoryParameters,
     ) -> list[str]:
         fade_out_start = max(0.0, output_duration_seconds - 0.7)
-        if crop_plan.strategy is CropStrategy.FOCUS_CROP:
+        if crop_plan.strategy in {
+            CropStrategy.FOCUS_CROP,
+            CropStrategy.TEMPORAL_FOCUS,
+        }:
             crop_values = (
                 crop_plan.crop_x,
                 crop_plan.crop_y,
@@ -431,28 +457,69 @@ class FFmpegToolchain:
                 crop_plan.crop_height,
             )
             if any(value is None for value in crop_values):
-                raise ShortFactoryError("FOCUS_CROP exige retângulo validado")
+                raise ShortFactoryError("crop focal exige retângulo validado")
             crop_x, crop_y, crop_width, crop_height = crop_values
-            zoom_start_frame = max(
-                0,
-                round(
-                    (timeline.event_start_seconds - parameters.focus_crop_zoom_seconds)
-                    * parameters.output_fps
-                ),
+            zoom_start_seconds = (
+                crop_plan.focus_start_seconds
+                if crop_plan.strategy is CropStrategy.TEMPORAL_FOCUS
+                and crop_plan.focus_start_seconds is not None
+                else timeline.event_start_seconds - parameters.focus_crop_zoom_seconds
             )
+            zoom_start_frame = max(0, round(zoom_start_seconds * parameters.output_fps))
             zoom_step = (crop_plan.maximum_zoom - 1.0) / max(
                 1.0, parameters.focus_crop_zoom_seconds * parameters.output_fps
             )
-            composition = (
-                f"[0:v]crop={crop_width}:{crop_height}:{crop_x}:{crop_y},"
+            focus_filter = (
+                f"crop={crop_width}:{crop_height}:{crop_x}:{crop_y},"
                 f"scale={parameters.output_width}:{parameters.output_height}:flags=lanczos,"
                 "zoompan="
                 f"z='if(lte(on,{zoom_start_frame}),1,min(zoom+{zoom_step:.7f},"
                 f"{crop_plan.maximum_zoom:.4f}))':"
                 "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                 f"d=1:s={parameters.output_width}x{parameters.output_height}:"
-                f"fps={parameters.output_fps}[composed];"
+                f"fps={parameters.output_fps}"
             )
+            if crop_plan.strategy is CropStrategy.FOCUS_CROP:
+                composition = f"[0:v]{focus_filter}[composed];"
+            else:
+                focus_start = crop_plan.focus_start_seconds
+                focus_end = crop_plan.focus_end_seconds
+                transition = crop_plan.transition_duration_seconds
+                if focus_start is None or focus_end is None or transition is None:
+                    raise ShortFactoryError("TEMPORAL_FOCUS exige janela temporal validada")
+                transition_in_end = focus_start + transition
+                transition_out_start = focus_end - transition
+                blend_weight = (
+                    f"if(lt(T,{focus_start:.3f}),0,"
+                    f"if(lt(T,{transition_in_end:.3f}),"
+                    f"(T-{focus_start:.3f})/{transition:.3f},"
+                    f"if(lt(T,{transition_out_start:.3f}),1,"
+                    f"if(lt(T,{focus_end:.3f}),"
+                    f"({focus_end:.3f}-T)/{transition:.3f},0))))"
+                )
+                blend_expression = f"A*(1-({blend_weight}))+B*({blend_weight})"
+                border_width = parameters.foreground_width + 2 * parameters.foreground_border
+                composition = (
+                    "[0:v]setpts=PTS-STARTPTS,split=3[background][foreground][focus_source];"
+                    f"[background]scale={parameters.background_work_width}:"
+                    f"{parameters.background_work_height}:force_original_aspect_ratio=increase:"
+                    "flags=lanczos,"
+                    f"crop={parameters.background_work_width}:{parameters.background_work_height},"
+                    f"gblur=sigma={parameters.background_blur_sigma},"
+                    f"scale={parameters.output_width}:{parameters.output_height}:flags=lanczos,"
+                    "eq=brightness=-0.24:saturation=0.72[background_ready];"
+                    f"[foreground]scale={parameters.foreground_width}:-2:"
+                    "force_original_aspect_ratio=decrease:flags=lanczos,"
+                    f"pad={border_width}:ih+{2 * parameters.foreground_border}:"
+                    f"{parameters.foreground_border}:{parameters.foreground_border}:"
+                    "color=0xD8FFF0@0.70[foreground_ready];"
+                    "[background_ready][foreground_ready]"
+                    f"overlay=(W-w)/2:(H-h)/2:shortest=1,fps={parameters.output_fps}"
+                    "[full_scene];"
+                    f"[focus_source]{focus_filter}[focus_scene];"
+                    "[full_scene][focus_scene]"
+                    f"blend=all_expr='{blend_expression}':shortest=1[composed];"
+                )
         else:
             border_width = parameters.foreground_width + 2 * parameters.foreground_border
             composition = (
@@ -759,31 +826,36 @@ def _crop_plan(
     metadata: StoredRawCaptureMetadata,
     probe: VideoProbe,
     parameters: ShortFactoryParameters,
+    *,
+    trim_start_seconds: float = 0.0,
+    output_duration_seconds: float | None = None,
 ) -> CropPlan:
-    fallback = CropPlan(
-        strategy=CropStrategy.FULL_SCENE,
-        reason="raw sem região de foco autoritativa; cena completa preservada",
-    )
+    def fallback(reason: str) -> CropPlan:
+        return CropPlan(
+            strategy=CropStrategy.FULL_SCENE,
+            temporal_strategy=TemporalFramingStrategy.FULL_SCENE,
+            reason=reason,
+            source_width=probe.width,
+            source_height=probe.height,
+            fallback_reason=reason,
+        )
+
     if not parameters.allow_focus_crop:
-        return fallback
+        return fallback("crop focal desativado; cena completa preservada")
     region: EditorialFocusRegion | None
     authoritative = metadata.focus_region
     if authoritative is not None:
         if not authoritative.crop_eligible:
-            return fallback.model_copy(
-                update={
-                    "reason": (
-                        "foco autoritativo marcou fallback: "
-                        f"{authoritative.eligibility_reason}"
-                    )
-                }
+            return fallback(
+                "foco autoritativo marcou fallback: "
+                f"{authoritative.eligibility_reason}"
             )
         if (
             authoritative.canvas_resolution.width,
             authoritative.canvas_resolution.height,
         ) != (probe.width, probe.height):
-            return fallback.model_copy(
-                update={"reason": "resolução do foco autoritativo não corresponde ao vídeo"}
+            return fallback(
+                "resolução do foco autoritativo não corresponde ao vídeo"
             )
         screen = authoritative.screen_bounds
         normalized = authoritative.normalized_bounds
@@ -801,9 +873,7 @@ def _crop_plan(
                 strict=True,
             )
         ):
-            return fallback.model_copy(
-                update={"reason": "geometria normalizada do foco é inconsistente"}
-            )
+            return fallback("geometria normalizada do foco é inconsistente")
         left = math.floor(screen.x)
         top = math.floor(screen.y)
         right = math.ceil(screen.x + screen.width)
@@ -826,27 +896,23 @@ def _crop_plan(
         horizontal_padding = parameters.focus_crop_horizontal_padding
         vertical_padding = parameters.focus_crop_vertical_padding
     if region is None:
-        return fallback
+        return fallback("raw sem região de foco autoritativa; cena completa preservada")
     if (region.frame_width, region.frame_height) != (probe.width, probe.height):
-        return fallback.model_copy(update={"reason": "região editorial não corresponde ao frame"})
+        return fallback("região editorial não corresponde ao frame")
     if region.x + region.width > probe.width or region.y + region.height > probe.height:
-        return fallback.model_copy(update={"reason": "região editorial excede o frame"})
+        return fallback("região editorial excede o frame")
     participants = set(metadata.primary_trigger.participant_ids)
     if not participants or not participants.issubset(region.participant_ids):
-        return fallback.model_copy(
-            update={"reason": "região editorial não cobre todos os participantes"}
-        )
+        return fallback("região editorial não cobre todos os participantes")
     crop_height = probe.height - (probe.height % 2)
     crop_width = int(crop_height * 9 / 16)
     crop_width -= crop_width % 2
+    if probe.width <= probe.height or crop_width > probe.width:
+        return fallback("fonte vertical preservada integralmente em FULL_SCENE")
     if region.width + 2 * horizontal_padding > crop_width:
-        return fallback.model_copy(
-            update={"reason": "participantes não cabem com segurança no crop 9:16"}
-        )
+        return fallback("participantes não cabem com segurança no crop 9:16")
     if region.height + 2 * vertical_padding > crop_height:
-        return fallback.model_copy(
-            update={"reason": "região vertical não cabe com margem segura"}
-        )
+        return fallback("região vertical não cabe com margem segura")
     center_x = region.x + region.width / 2
     crop_x = round(center_x - crop_width / 2)
     crop_x = max(0, min(crop_x, probe.width - crop_width))
@@ -854,17 +920,58 @@ def _crop_plan(
     safe_left = crop_x + horizontal_padding
     safe_right = crop_x + crop_width - horizontal_padding
     if region.x < safe_left or region.x + region.width > safe_right:
-        return fallback.model_copy(
-            update={"reason": "foco ficaria sem margem horizontal segura no crop"}
-        )
-    return CropPlan(
+        return fallback("foco ficaria sem margem horizontal segura no crop")
+    plan = CropPlan(
         strategy=CropStrategy.FOCUS_CROP,
+        temporal_strategy=TemporalFramingStrategy.LEGACY_STATIC,
         reason=success_reason,
         crop_x=crop_x,
         crop_y=0,
         crop_width=crop_width,
         crop_height=crop_height,
         maximum_zoom=parameters.focus_crop_max_zoom,
+        source_width=probe.width,
+        source_height=probe.height,
+    )
+    timestamps = metadata.focus_timestamps
+    if authoritative is None or timestamps is None or not timestamps.has_temporal_window:
+        return plan.model_copy(
+            update={"reason": f"{success_reason}; validade temporal legada ausente"}
+        )
+    assert timestamps.event_offset_seconds is not None
+    assert timestamps.focus_start_seconds is not None
+    assert timestamps.focus_end_seconds is not None
+    duration = output_duration_seconds or probe.duration_seconds
+    source_event = timestamps.event_offset_seconds
+    source_start = timestamps.focus_start_seconds
+    source_end = timestamps.focus_end_seconds
+    event_offset = source_event - trim_start_seconds
+    focus_start = max(0.0, source_start - trim_start_seconds)
+    focus_end = min(duration, source_end - trim_start_seconds)
+    if event_offset < 0 or event_offset > duration:
+        return fallback("evento focal ficou fora do recorte editorial")
+    focus_duration = focus_end - focus_start
+    if focus_duration < parameters.temporal_focus_minimum_seconds:
+        return fallback("janela focal temporal curta demais para transição segura")
+    transition = min(
+        parameters.temporal_transition_max_seconds,
+        focus_duration / 3,
+    )
+    if transition < 0.15:
+        return fallback("janela focal não comporta transição temporal legível")
+    return plan.model_copy(
+        update={
+            "strategy": CropStrategy.TEMPORAL_FOCUS,
+            "temporal_strategy": TemporalFramingStrategy.AUTHORITATIVE_WINDOW,
+            "reason": "janela temporal e geometria autoritativas do Director",
+            "source_event_offset_seconds": round(source_event, 3),
+            "source_focus_start_seconds": round(source_start, 3),
+            "source_focus_end_seconds": round(source_end, 3),
+            "event_offset_seconds": round(event_offset, 3),
+            "focus_start_seconds": round(focus_start, 3),
+            "focus_end_seconds": round(focus_end, 3),
+            "transition_duration_seconds": round(transition, 3),
+        }
     )
 
 
@@ -1098,7 +1205,13 @@ class ShortFactory:
                 metadata.actual_pre_roll_seconds,
                 trim_start,
             )
-            crop_plan = _crop_plan(metadata, input_probe, self.parameters)
+            crop_plan = _crop_plan(
+                metadata,
+                input_probe,
+                self.parameters,
+                trim_start_seconds=trim_start,
+                output_duration_seconds=planned_duration,
+            )
             participant_names = display_names(
                 metadata.primary_trigger.participant_ids, self.agent_names
             )
@@ -1120,6 +1233,7 @@ class ShortFactory:
                 input_codec=input_probe.codec,
                 input_has_audio=input_probe.has_audio,
                 crop_strategy=crop_plan.strategy,
+                temporal_framing_strategy=crop_plan.temporal_strategy,
                 crop_reason=crop_plan.reason,
                 focus_region=metadata.focus_region or metadata.editorial_focus_region,
                 crop_plan=crop_plan,
@@ -1184,6 +1298,14 @@ class ShortFactory:
                             f"início {trim_start:.3f}s, duração {planned_duration:.3f}s"
                         ),
                         f"Composição: {crop_plan.strategy} ({crop_plan.reason})",
+                        (
+                            "Framing temporal: "
+                            f"{crop_plan.temporal_strategy}; evento "
+                            f"{crop_plan.event_offset_seconds}, foco "
+                            f"{crop_plan.focus_start_seconds}-"
+                            f"{crop_plan.focus_end_seconds}s, transição "
+                            f"{crop_plan.transition_duration_seconds}s"
+                        ),
                         (
                             "Timeline: hook "
                             f"0-{timeline.hook_end_seconds:.3f}s, evento "

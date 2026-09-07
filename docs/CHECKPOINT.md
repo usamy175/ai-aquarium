@@ -1,4 +1,44 @@
-# Checkpoint — Milestone 5D Pilot Hardening
+# Checkpoint — Milestone 5C5 Temporal Framing Polish
+
+Date: 2026-09-07
+
+Implementation base: `d8f266c957c05676ed284ecad35dcf10e4f8dc83` (`feat: harden pilot operations`).
+
+Scope status: Milestone 5C5 is complete as a deterministic offline framing refinement. Milestone 5D operations and every simulation, Utility AI, personality, social, mood, goal, economy, housing, romance, scoring, Story Thread, Director, gameplay-camera, capture-admission, HTTP/WebSocket world, and SQLite behavior remain unchanged.
+
+## Temporal contract
+
+- The existing bounded Phaser focus sampler now keeps both `first_sampled_at` and last `sampled_at`. Capture derives a complete temporal group containing absolute event/focus timestamps and raw-relative offsets from actual pre-roll. It does not change the Director window or MediaRecorder lifecycle.
+- Capture schema 1.1 remains additive. The backend accepts unchanged schema 1.0 and older schema 1.1 sidecars, but when any temporal field is present it requires the whole group and cross-validates ordering, focus samples, event/pre-roll reconciliation, and raw-duration bounds.
+- Short Factory/manifest 1.3 converts raw-relative evidence into trim-aware output offsets. Safe complete evidence selects `TEMPORAL_FOCUS`/`AUTHORITATIVE_WINDOW`; old 1.1 geometry without the group remains `FOCUS_CROP`/`LEGACY_STATIC`; schema 1.0 or unsafe, inconsistent, vertical, too-short, or out-of-trim evidence records an explained `FULL_SCENE`.
+- FFmpeg creates the unchanged full-scene presentation and the unchanged 5C4 focal crop from one source, then blends complete frames with `A*(1-w)+B*w`. Symmetric entry/exit transitions are capped at 0.45 seconds and require at least 1.2 seconds of usable focus evidence. No tracking, inferred coordinates, gameplay-camera command, or simulation feedback exists.
+
+## Real media validation
+
+The three immutable 5C4 VP9 raws were reused; no capture or simulation was repeated. The corrected temporal outputs all probe as 1080×1920 H.264/yuv420p at 30 FPS, pass full FFmpeg decode, and were reproduced continuously to their natural end.
+
+| Case | Raw duration/bytes | Short duration/bytes | Output focus window | Transition | Render time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Social | 26.991 s / 3,049,755 | 26.533 s / 1,693,202 | 7.558–9.058 s | 0.45 s | 68.171 s |
+| Romance | 26.556 s / 2,992,837 | 26.267 s / 1,740,416 | 7.127–8.627 s | 0.45 s | 68.520 s |
+| Goal | 26.757 s / 2,666,037 | 25.900 s / 1,648,821 | 7.318–8.818 s | 0.45 s | 64.409 s |
+
+Frame sheets and complete playback compared all three policies. `FULL_SCENE` retained spatial context but made the subjects small; static 5C4 `FOCUS_CROP` kept the event legible but cropped pre-roll and closing indiscriminately; 5C5 retained the broad beginning/end and moved close only through the authoritative event interval. Both people and social/romantic bubbles remained visible in pair cases; Ana and `Meta alcançada!` remained visible in the goal case. No head, primary participant, overlay, or safe area was cut.
+
+One real defect was found and corrected: the initial FFmpeg blend expression used only the scalar weight as output pixels, causing dark/green frames. The graph now combines both complete inputs, the three outputs were rerendered and reinspected, and a regression test asserts the complete-frame expression.
+
+## Validation and continuation
+
+- Focused validation: 46 backend capture/factory tests and 55 frontend tests pass.
+- Final validation: 248 backend tests and 55 frontend tests pass. Ruff, mypy strict over 30 backend source modules, ESLint, TypeScript strict, Vite production build, ffprobe, nine full decodes (`FULL_SCENE`, static focus, temporal focus across three cases), and complete playback of the three temporal MP4s pass.
+- Inherited notices remain the Starlette/httpx deprecation and Vite's Phaser chunk-size warning. Temporal framing increases offline render cost because it maintains full and focused branches; jobs remain sequential, bounded, timeout-protected, retryable, and raw-preserving.
+- The pre-existing README rewrite and `docs/assets/` portfolio image remain deliberately uncommitted and are excluded from the 5C5 commit.
+
+Resume from the dedicated Milestone 5C5 commit recorded by `git log -1`. Do not begin subject tracking, capture redesign, audio/TTS, LLM, publication automation, platform APIs, gameplay-camera changes, or new simulation/content systems without explicit scope.
+
+---
+
+# Previous checkpoint — Milestone 5D Pilot Hardening
 
 Date: 2026-09-06
 

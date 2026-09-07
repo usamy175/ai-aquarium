@@ -81,6 +81,15 @@ export interface CaptureSession {
   focusRegion: AuthoritativeFocusRegion | null;
 }
 
+export interface CaptureTemporalFocus {
+  event_at: string;
+  focus_valid_from: string;
+  focus_valid_until: string;
+  event_offset_seconds: number;
+  focus_start_seconds: number;
+  focus_end_seconds: number;
+}
+
 export interface BufferedCaptureChunk<T = unknown> {
   id: number;
   startedAtMs: number;
@@ -310,6 +319,39 @@ export function attachCaptureFocusRegion<T>(
   const next = cloneCaptureState(state);
   if (next.activeSession) next.activeSession.focusRegion = structuredClone(region);
   return next;
+}
+
+function secondsBetween(laterMs: number, earlierMs: number): number {
+  return Math.round((laterMs - earlierMs) / 10) / 100;
+}
+
+export function captureTemporalFocus(
+  session: CaptureSession,
+): CaptureTemporalFocus | null {
+  const region = session.focusRegion;
+  const durationMs = session.resultingDurationMs;
+  if (!region || durationMs === null) return null;
+  const captureStartedAtMs = Date.parse(session.realCaptureStartedAt);
+  const focusStartedAtMs = Date.parse(region.first_sampled_at);
+  const focusEndedAtMs = Date.parse(region.sampled_at);
+  const eventAtMs = captureStartedAtMs + session.actualPreRollMs;
+  const captureEndedAtMs = captureStartedAtMs + durationMs;
+  if (
+    ![captureStartedAtMs, focusStartedAtMs, focusEndedAtMs, eventAtMs].every(Number.isFinite)
+    || focusStartedAtMs < captureStartedAtMs
+    || eventAtMs < captureStartedAtMs
+    || eventAtMs > focusStartedAtMs
+    || focusStartedAtMs > focusEndedAtMs
+    || focusEndedAtMs > captureEndedAtMs + 250
+  ) return null;
+  return {
+    event_at: new Date(eventAtMs).toISOString(),
+    focus_valid_from: new Date(focusStartedAtMs).toISOString(),
+    focus_valid_until: new Date(focusEndedAtMs).toISOString(),
+    event_offset_seconds: secondsBetween(eventAtMs, captureStartedAtMs),
+    focus_start_seconds: secondsBetween(focusStartedAtMs, captureStartedAtMs),
+    focus_end_seconds: secondsBetween(focusEndedAtMs, captureStartedAtMs),
+  };
 }
 
 export function captureReadyToFinalize<T>(state: CaptureState<T>, nowMs: number): boolean {

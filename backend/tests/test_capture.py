@@ -62,7 +62,7 @@ def encoded_metadata(payload: dict[str, object]) -> str:
     return base64.b64encode(raw).decode()
 
 
-def capture_metadata_with_focus() -> dict[str, object]:
+def capture_metadata_with_focus(*, temporal: bool = False) -> dict[str, object]:
     payload = capture_metadata()
     payload["schema_version"] = "1.1"
     payload["focus_region"] = {
@@ -110,6 +110,24 @@ def capture_metadata_with_focus() -> dict[str, object]:
         "sampled_at": "2026-09-01T12:00:01Z",
         "capture_started_at": "2026-09-01T12:00:00Z",
     }
+    if temporal:
+        focus_region = payload["focus_region"]
+        focus_timestamps = payload["focus_timestamps"]
+        assert isinstance(focus_region, dict)
+        assert isinstance(focus_timestamps, dict)
+        focus_region["first_sampled_at"] = "2026-09-01T12:00:13Z"
+        focus_region["sampled_at"] = "2026-09-01T12:00:14.6Z"
+        focus_timestamps.update(
+            {
+                "sampled_at": "2026-09-01T12:00:14.6Z",
+                "event_at": "2026-09-01T12:00:12.5Z",
+                "focus_valid_from": "2026-09-01T12:00:13Z",
+                "focus_valid_until": "2026-09-01T12:00:14.6Z",
+                "event_offset_seconds": 12.5,
+                "focus_start_seconds": 13,
+                "focus_end_seconds": 14.6,
+            }
+        )
     return payload
 
 
@@ -140,6 +158,41 @@ def test_capture_schema_11_accepts_consistent_authoritative_focus() -> None:
     assert decoded.focus_region is not None
     assert decoded.focus_region.crop_eligible is True
     assert decoded.focus_region.canvas_resolution.width == decoded.width
+
+
+def test_capture_schema_11_accepts_complete_temporal_focus_and_rejects_partial() -> None:
+    payload = capture_metadata_with_focus(temporal=True)
+    decoded = RawCaptureMetadata.model_validate(payload)
+
+    assert decoded.focus_timestamps is not None
+    assert decoded.focus_timestamps.has_temporal_window is True
+    assert decoded.focus_timestamps.focus_start_seconds == 13
+
+    timestamps = payload["focus_timestamps"]
+    assert isinstance(timestamps, dict)
+    timestamps.pop("focus_end_seconds")
+    with pytest.raises(ValueError, match="temporal focus metadata must be complete"):
+        RawCaptureMetadata.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("event_offset_seconds", 12.1),
+        ("focus_start_seconds", 11.5),
+        ("focus_end_seconds", 40),
+    ],
+)
+def test_capture_schema_11_rejects_invalid_temporal_focus(
+    field: str, value: object,
+) -> None:
+    payload = capture_metadata_with_focus(temporal=True)
+    timestamps = payload["focus_timestamps"]
+    assert isinstance(timestamps, dict)
+    timestamps[field] = value
+
+    with pytest.raises(ValueError):
+        RawCaptureMetadata.model_validate(payload)
 
 
 @pytest.mark.parametrize(

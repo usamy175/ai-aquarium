@@ -304,3 +304,21 @@ Status: complete on 2026-09-06. This slice adds operational evidence and recover
 - [x] Document local-only pilot operations. The unauthenticated capture endpoint remains bound to loopback and publication remains manual.
 
 No MediaRecorder watchdog, retry queue expansion, SQLite event purge, foreign-key mode change, manifest multiprocess lock, temporal crop, protocol redesign, code splitting, automatic publishing, or simulation/content feature is included.
+
+## Milestone 5C5 — Temporal Framing Polish
+
+Status: complete on 2026-09-07. This slice is an offline/editorial refinement over the completed 5C4 geometry and 5D operational guardrails. It changes no simulation, Utility AI, social/economic/romantic state, Event Scoring, Story Thread, Director decision, gameplay camera, capture admission/timing, WebSocket, HTTP world contract, or SQLite data.
+
+- [x] Retain the first and last real authoritative focus samples and derive a complete absolute plus raw-relative temporal validity contract from actual pre-roll.
+- [x] Extend capture schema 1.1 additively and cross-validate completeness, ordering, trigger/pre-roll reconciliation, focus-region timestamps, and raw-duration bounds while preserving old 1.0/1.1 sidecars.
+- [x] Add deterministic trim-aware `TEMPORAL_FOCUS` planning with persisted source/output offsets, transition duration, strategy, source resolution, and explicit fallback reason.
+- [x] Compose the existing full scene and 5C4 focal crop as complete FFmpeg frames with symmetric transitions capped at 0.45 seconds; require at least 1.2 seconds of usable focus evidence.
+- [x] Keep old schema 1.0 in `FULL_SCENE`, old/partial-but-valid schema 1.1 in conservative `FOCUS_CROP`/`LEGACY_STATIC`, and invalid/unsafe/vertical/short-window evidence in explained `FULL_SCENE`.
+- [x] Cover beginning/central/trimmed/end events, pair/single/border geometry, short window, vertical fallback, deterministic replay, manifest persistence, schema rejection, and the complete-frame blend expression.
+- [x] Reuse the three immutable 5C4 social, romance, and goal raws; render and fully decode the temporal variants; compare `FULL_SCENE`, static 5C4 `FOCUS_CROP`, and 5C5 `TEMPORAL_FOCUS`; reproduce every temporal MP4 from beginning to end.
+
+All three real outputs are 1080×1920 H.264/yuv420p at 30 FPS. Social used a 7.558–9.058 s focus window in a 26.533 s Short (1,693,202 bytes; 68.171 s render); romance used 7.127–8.627 s in 26.267 s (1,740,416 bytes; 68.520 s); goal used 7.318–8.818 s in 25.900 s (1,648,821 bytes; 64.409 s). Each used a 0.45-second transition. Full scene preserved context but left agents small; static crop improved legibility but removed context throughout; temporal focus preserved the opening/ending map and made agents plus in-canvas communication readable only around the real moment. It was visually superior in all three cases.
+
+The first real temporal render exposed a concrete blend defect: the filter emitted the scalar transition weight as pixel data, producing dark/green frames. The corrected graph blends both complete frames (`A*(1-w)+B*w`), and a focused regression test now asserts that contract. No raw, Director rule, camera behavior, or content template changed.
+
+5C5 intentionally adds no subject tracking, multiple moving crop windows, optical flow, detection model, gameplay-camera change, capture redesign, audio, TTS, LLM, publication, platform API, or new simulation/content system. The extra FFmpeg branch makes temporal rendering more expensive than either static composition, so it remains bounded, offline, sequential, and protected by 5D timeouts.

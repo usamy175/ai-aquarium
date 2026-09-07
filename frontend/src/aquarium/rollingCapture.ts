@@ -6,6 +6,7 @@ import {
   attachCaptureFocusRegion,
   beginOrExtendCapture,
   captureReadyToFinalize,
+  captureTemporalFocus,
   captureTriggerFromMoment,
   clearCaptureBuffer,
   cloneCaptureState,
@@ -384,6 +385,7 @@ export class RollingCaptureController {
       && session.focusRegion.canvas_resolution.height === canvasResolution.height
       ? session.focusRegion
       : null;
+    const temporalFocus = focusRegion ? captureTemporalFocus(session) : null;
     return {
       schema_version: '1.1',
       session_id: session.id,
@@ -412,6 +414,7 @@ export class RollingCaptureController {
         simulated_timestamp: focusRegion.simulated_timestamp,
         sampled_at: focusRegion.sampled_at,
         capture_started_at: session.realCaptureStartedAt,
+        ...temporalFocus,
       } : null,
     };
   }

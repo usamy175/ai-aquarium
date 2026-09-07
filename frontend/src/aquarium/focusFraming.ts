@@ -32,6 +32,7 @@ export interface AuthoritativeFocusRegion {
   camera_state: FocusCameraState;
   director_level: Extract<PresentationLevel, 'FOCUS' | 'HIGHLIGHT'>;
   simulated_timestamp: number;
+  first_sampled_at: string;
   sampled_at: string;
   sample_count: number;
   crop_eligible: boolean;
@@ -213,6 +214,7 @@ export function createFocusGeometrySample(
     camera_state: { ...input.cameraState },
     director_level: input.moment.presentationLevel,
     simulated_timestamp: input.moment.simulatedTimestamp,
+    first_sampled_at: input.sampledAt,
     sampled_at: input.sampledAt,
     sample_count: 1,
     crop_eligible: crop.eligible,
@@ -253,6 +255,7 @@ export function mergeFocusGeometrySamples(
   const last = compatible.at(-1) ?? first;
   return {
     ...last,
+    first_sampled_at: first.first_sampled_at,
     world_bounds: roundRectangle(worldBounds),
     screen_bounds: roundRectangle(clamped),
     normalized_bounds: roundRectangle({
