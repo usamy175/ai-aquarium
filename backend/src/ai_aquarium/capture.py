@@ -5,6 +5,7 @@ import binascii
 import json
 import os
 from collections.abc import AsyncIterable
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Self
@@ -249,6 +250,18 @@ class RawCaptureStorage:
         content_type: str,
         metadata: RawCaptureMetadata,
     ) -> StoredCaptureReference:
+        from ai_aquarium.capture_recovery import capture_lease
+
+        with capture_lease(self.directory):
+            return await self._store(chunks, content_type=content_type, metadata=metadata)
+
+    async def _store(
+        self,
+        chunks: AsyncIterable[bytes],
+        *,
+        content_type: str,
+        metadata: RawCaptureMetadata,
+    ) -> StoredCaptureReference:
         normalized_mime = normalize_capture_mime_type(content_type)
         if normalized_mime not in ALLOWED_CAPTURE_MIME_TYPES:
             raise CaptureValidationError("capture MIME type is not allowed")
@@ -262,8 +275,15 @@ class RawCaptureStorage:
         extension = ALLOWED_CAPTURE_MIME_TYPES[normalized_mime]
         video_path = self.directory / f"{stem}{extension}"
         metadata_path = self.directory / f"{stem}.json"
-        temporary_video = self.directory / f".{capture_id}.video.tmp"
-        temporary_metadata = self.directory / f".{capture_id}.metadata.tmp"
+        from ai_aquarium.capture_recovery import is_link, quarantine_items, validate_pair
+
+        pending_root = self.directory / ".pending"
+        if is_link(pending_root):
+            raise CaptureValidationError("pending storage must not be a link")
+        pending = pending_root / capture_id
+        pending.mkdir(parents=True)
+        temporary_video = pending / video_path.name
+        temporary_metadata = pending / metadata_path.name
         total_bytes = 0
 
         try:
@@ -273,6 +293,8 @@ class RawCaptureStorage:
                     if total_bytes > self.maximum_bytes:
                         raise CaptureTooLargeError("capture exceeds the configured size limit")
                     output.write(chunk)
+                output.flush()
+                os.fsync(output.fileno())
             if total_bytes == 0:
                 raise CaptureValidationError("capture video is empty")
 
@@ -291,12 +313,27 @@ class RawCaptureStorage:
             with temporary_metadata.open("x", encoding="utf-8") as output:
                 json.dump(payload, output, ensure_ascii=False, indent=2)
                 output.write("\n")
+                output.flush()
+                os.fsync(output.fileno())
+            validate_pair(temporary_metadata)
             os.replace(temporary_video, video_path)
             os.replace(temporary_metadata, metadata_path)
+            # Two file renames are NOT atomic together. This final barrier publishes the pair.
+            # Every reader excludes captures whose pending transaction still exists.
+            pending.rmdir()
             return stored
-        except Exception:
-            temporary_video.unlink(missing_ok=True)
-            temporary_metadata.unlink(missing_ok=True)
-            video_path.unlink(missing_ok=True)
-            metadata_path.unlink(missing_ok=True)
+        except BaseException as exc:
+            try:
+                quarantine_items(
+                    self.directory, [pending, video_path, metadata_path],
+                    f"INTERRUPTED_UPLOAD: {type(exc).__name__}: {str(exc)[:500]}",
+                )
+            except OSError:
+                # A full/unavailable disk may also prevent quarantine. Leave pending evidence.
+                import logging
+
+                logging.getLogger(__name__).exception("Upload quarantine failed; recovery required")
             raise
+        finally:
+            with suppress(OSError):
+                pending_root.rmdir()

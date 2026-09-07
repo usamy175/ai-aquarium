@@ -56,6 +56,7 @@ import type {
   WorldTime,
 } from './types';
 import { useWorldSocket } from './useWorldSocket';
+import { OperationalPanel } from './OperationalPanel';
 
 const statusLabels: Record<ConnectionStatus, string> = {
   connecting: 'Conectando', connected: 'Ao vivo', disconnected: 'Reconectando',
@@ -1127,6 +1128,7 @@ export default function App() {
             ) : <p className="empty-copy">Clique em um morador no mapa.</p>}
           </section>
 
+          {mode === 'debug' && <OperationalPanel />}
           {mode === 'debug' && (
             <section className="director-debug-card" aria-label="Diagnóstico do Director">
               <div className="section-title">

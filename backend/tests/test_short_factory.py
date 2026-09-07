@@ -519,6 +519,8 @@ def test_bad_job_fails_in_isolation_without_deleting_raw(tmp_path: Path) -> None
     invalid = raw / "clip-a-invalid.json"
     raw.mkdir(parents=True)
     invalid.write_text("not json", encoding="utf-8")
+    # 5D skips orphan files entirely; a complete but invalid pair still fails in isolation.
+    invalid.with_suffix(".webm").write_bytes(b"webm")
     valid_clip = write_raw(
         raw,
         "clip-b-valid",

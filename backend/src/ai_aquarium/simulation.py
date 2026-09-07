@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import math
 import time
 from collections import deque
@@ -47,6 +48,7 @@ from ai_aquarium.mood import (
     stimulus_for_event,
 )
 from ai_aquarium.needs import NeedAlert, advance_agent_needs
+from ai_aquarium.operations import SimulationHealth, SimulationMonitor
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.resources import AgentResourceService, FoodMarketPolicy
 from ai_aquarium.romance import RomanticOutcome, RomanticSystem
@@ -215,6 +217,16 @@ class SimulationEngine:
         self._subscribers: set[asyncio.Queue[WebSocketEnvelope]] = set()
         self._runner: asyncio.Task[None] | None = None
         self._elapsed_since_save = 0.0
+        self.monitor = SimulationMonitor(
+            stale_tick_seconds=settings.health_stale_tick_seconds,
+            stale_save_seconds=settings.health_stale_save_seconds,
+            recovered_error_seconds=settings.health_recovered_error_seconds,
+        )
+
+    def health(self) -> SimulationHealth:
+        return self.monitor.snapshot(
+            task_alive=self._runner is not None and not self._runner.done()
+        )
 
     def _emit(
         self,
@@ -271,19 +283,27 @@ class SimulationEngine:
         )
 
     async def start(self) -> None:
+        if self.monitor.fatal:
+            raise RuntimeError("restart the process to reload the last durable world")
         if self._runner is None:
             await self._save()
+            self.monitor.running = True
             self._runner = asyncio.create_task(self._run(), name="ai-aquarium-simulation")
 
     async def stop(self) -> None:
+        self.monitor.running = False
         if self._runner is not None:
             self._runner.cancel()
             with suppress(asyncio.CancelledError):
                 await self._runner
             self._runner = None
-        async with self._lock:
-            await self._save()
-        self.repository.close()
+        try:
+            # A failed tick may have partially mutated memory. Keep the last durable world.
+            if not self.monitor.fatal:
+                async with self._lock:
+                    await self._save()
+        finally:
+            self.repository.close()
 
     async def step(self, real_seconds: float) -> WorldSnapshot:
         async with self._lock:
@@ -1323,14 +1343,41 @@ class SimulationEngine:
 
     async def _run(self) -> None:
         last_tick = time.monotonic()
-        while True:
-            await asyncio.sleep(self.settings.tick_seconds)
-            now = time.monotonic()
-            elapsed = min(now - last_tick, self.settings.tick_seconds * 3)
-            last_tick = now
-            await self.step(elapsed)
+        try:
+            while True:
+                await asyncio.sleep(self.settings.tick_seconds)
+                now = time.monotonic()
+                elapsed = min(now - last_tick, self.settings.tick_seconds * 3)
+                last_tick = now
+                await self.step(elapsed)
+                self.monitor.tick_succeeded()
+        except asyncio.CancelledError as exc:
+            if self.monitor.running:
+                self.monitor.record_error(exc, fatal=True)
+                logging.getLogger(__name__).exception("Simulation task unexpectedly cancelled")
+            raise
+        except Exception as exc:
+            self.monitor.record_error(exc, fatal=True)
+            logging.getLogger(__name__).exception("Simulation failed; process restart required")
 
     async def _save(self) -> None:
+        started = time.monotonic()
+        persistence = asyncio.create_task(self._persist())
+        try:
+            try:
+                await asyncio.shield(persistence)
+            except asyncio.CancelledError:
+                # to_thread cannot cancel SQLite work; drain it before closing the repository.
+                await persistence
+                self.monitor.save_succeeded(time.monotonic() - started)
+                raise
+        except Exception as exc:
+            self.monitor.record_error(exc, fatal=True, persistence=True)
+            logging.getLogger(__name__).exception("Simulation persistence failed")
+            raise
+        self.monitor.save_succeeded(time.monotonic() - started)
+
+    async def _persist(self) -> None:
         pending_events = list(self._unpersisted_events)
         await asyncio.to_thread(
             self.repository.save,

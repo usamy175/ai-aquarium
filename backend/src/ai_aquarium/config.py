@@ -29,6 +29,18 @@ class Settings(BaseSettings):
     short_manifest_limit: int = Field(default=256, ge=16, le=10_000)
     ffmpeg_path: Path | None = None
     ffprobe_path: Path | None = None
+    ffprobe_timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
+    ffmpeg_render_timeout_seconds: float = Field(default=900.0, gt=0, allow_inf_nan=False)
+    health_stale_tick_seconds: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    health_stale_save_seconds: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+    health_recovered_error_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
+    storage_raw_max_bytes: int = Field(default=10 * 1024**3, gt=0)
+    storage_shorts_max_bytes: int = Field(default=20 * 1024**3, gt=0)
+    storage_min_free_disk_bytes: int = Field(default=5 * 1024**3, gt=0)
+    storage_warning_threshold: float = Field(default=0.8, gt=0, lt=1)
+    storage_cache_seconds: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+    storage_sqlite_warning_bytes: int = Field(default=1024**3, gt=0)
+    capture_recovery_min_age_seconds: float = Field(default=3600.0, ge=0)
     seed: int = 2026
     minutes_per_real_second: float = Field(default=5.0, gt=0)
     tick_seconds: float = Field(default=0.2, gt=0, le=5)

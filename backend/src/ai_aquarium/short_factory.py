@@ -22,6 +22,7 @@ from ai_aquarium.capture import (
     RawCaptureMetadata,
     StoredCaptureReference,
 )
+from ai_aquarium.capture_recovery import published_pair
 from ai_aquarium.domain import EventType, StoryCategory
 from ai_aquarium.short_templates import (
     DEFAULT_SHORT_LOCALE,
@@ -42,6 +43,10 @@ class FFmpegUnavailableError(ShortFactoryError):
 
 
 class InvalidRawCaptureError(ShortFactoryError):
+    pass
+
+
+class MediaTimeoutError(ShortFactoryError):
     pass
 
 
@@ -241,7 +246,9 @@ class MediaProcessor(Protocol):
     ) -> list[str]: ...
 
 
-def _run_process(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+def _run_process(
+    command: Sequence[str], *, timeout_seconds: float
+) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             list(command),
@@ -250,7 +257,16 @@ def _run_process(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=timeout_seconds,
+            stdin=subprocess.DEVNULL,
         )
+    except subprocess.TimeoutExpired as exc:
+        # subprocess.run kills AND waits for this direct child on Windows and POSIX.
+        # No shell or wrapper process is used for the configured native executables.
+        raise MediaTimeoutError(
+            f"{Path(command[0]).name}: timeout após {timeout_seconds:g}s; "
+            "processo encerrado e aguardado; input preservado, retry permitido"
+        ) from exc
     except OSError as exc:
         raise FFmpegUnavailableError(f"não foi possível executar {command[0]}: {exc}") from exc
 
@@ -270,8 +286,8 @@ def _resolve_executable(explicit: Path | None, environment_name: str, command: s
     return candidate.resolve()
 
 
-def _tool_version(executable: Path) -> str:
-    result = _run_process([str(executable), "-version"])
+def _tool_version(executable: Path, *, timeout_seconds: float) -> str:
+    result = _run_process([str(executable), "-version"], timeout_seconds=timeout_seconds)
     if result.returncode != 0:
         raise FFmpegUnavailableError(
             f"{executable.name} não pôde ser iniciado: {result.stderr.strip()}"
@@ -292,7 +308,7 @@ def _parse_fraction(value: str | None) -> float | None:
     return parsed if 0 < parsed <= 240 else None
 
 
-def _duration_from_packets(ffprobe: Path, source: Path) -> float:
+def _duration_from_packets(ffprobe: Path, source: Path, *, timeout_seconds: float) -> float:
     result = _run_process(
         [
             str(ffprobe),
@@ -305,7 +321,8 @@ def _duration_from_packets(ffprobe: Path, source: Path) -> float:
             "-of",
             "csv=p=0",
             str(source),
-        ]
+        ],
+        timeout_seconds=timeout_seconds,
     )
     if result.returncode != 0:
         raise InvalidRawCaptureError(
@@ -330,11 +347,20 @@ def _filter_path(path: Path) -> str:
 
 
 class FFmpegToolchain:
-    def __init__(self, *, ffmpeg: Path | None = None, ffprobe: Path | None = None) -> None:
+    def __init__(
+        self, *, ffmpeg: Path | None = None, ffprobe: Path | None = None,
+        probe_timeout_seconds: float = 60.0, render_timeout_seconds: float = 900.0,
+    ) -> None:
+        if not all(math.isfinite(value) and value > 0 for value in (
+            probe_timeout_seconds, render_timeout_seconds,
+        )):
+            raise ValueError("media timeouts must be finite and positive")
+        self.probe_timeout_seconds = probe_timeout_seconds
+        self.render_timeout_seconds = render_timeout_seconds
         self.ffmpeg = _resolve_executable(ffmpeg, "AQUARIUM_FFMPEG_PATH", "ffmpeg")
         self.ffprobe = _resolve_executable(ffprobe, "AQUARIUM_FFPROBE_PATH", "ffprobe")
-        self.ffmpeg_version = _tool_version(self.ffmpeg)
-        self.ffprobe_version = _tool_version(self.ffprobe)
+        self.ffmpeg_version = _tool_version(self.ffmpeg, timeout_seconds=probe_timeout_seconds)
+        self.ffprobe_version = _tool_version(self.ffprobe, timeout_seconds=probe_timeout_seconds)
 
     def probe(self, path: Path) -> VideoProbe:
         result = _run_process(
@@ -349,7 +375,8 @@ class FFmpegToolchain:
                 "-of",
                 "json",
                 str(path),
-            ]
+            ],
+            timeout_seconds=self.probe_timeout_seconds,
         )
         if result.returncode != 0:
             raise InvalidRawCaptureError(f"ffprobe rejeitou {path.name}: {result.stderr.strip()}")
@@ -363,7 +390,9 @@ class FFmpegToolchain:
             duration = (
                 float(duration_value)
                 if duration_value
-                else _duration_from_packets(self.ffprobe, path)
+                else _duration_from_packets(
+                    self.ffprobe, path, timeout_seconds=self.probe_timeout_seconds
+                )
             )
             return VideoProbe(
                 duration_seconds=round(duration, 3),
@@ -480,7 +509,7 @@ class FFmpegToolchain:
             "+faststart",
             str(destination),
         ]
-        result = _run_process(command)
+        result = _run_process(command, timeout_seconds=self.render_timeout_seconds)
         log = [line for line in result.stderr.splitlines() if line.strip()][-30:]
         if result.returncode != 0:
             detail = "\n".join(log[-8:]) or f"código {result.returncode}"
@@ -894,11 +923,17 @@ class ShortFactory:
     def process_clip(self, clip: Path, *, force: bool = False) -> ShortJob:
         source = clip.resolve()
         metadata_path = source.with_suffix(".json")
+        if source.parent != self.raw_directory or not published_pair(metadata_path):
+            raise InvalidRawCaptureError(
+                "capture is incomplete, pending or outside the raw directory"
+            )
         return self._process(metadata_path, explicit_source=source, allow_manual=True, force=force)
 
     def process_all(self, *, force: bool = False, include_manual: bool = False) -> list[ShortJob]:
         results: list[ShortJob] = []
         for metadata_path in sorted(self.raw_directory.glob("*.json")):
+            if not published_pair(metadata_path):
+                continue
             try:
                 metadata = self._load_metadata(metadata_path)
                 if metadata.primary_trigger.manual_test and not include_manual:
@@ -937,6 +972,8 @@ class ShortFactory:
         allow_manual: bool,
     ) -> tuple[Path, VideoProbe]:
         source = explicit_source or metadata_path.with_name(metadata.storage.video_filename)
+        if source.resolve().parent != self.raw_directory or source.is_symlink():
+            raise InvalidRawCaptureError("capture must remain inside the configured raw directory")
         if not source.is_file():
             raise InvalidRawCaptureError(f"vídeo ausente: {source.name}")
         if source.suffix.lower() != ".webm":

@@ -1,4 +1,46 @@
-# Checkpoint — Milestone 5C4 Authoritative Character Framing / Capture Metadata
+# Checkpoint — Milestone 5D Pilot Hardening
+
+Date: 2026-09-06
+
+Implementation base: `922fa6b9d0cdd9c1f46146c00d262e4f0deb266c` (`feat: add authoritative short framing`).
+
+Scope status: Milestone 5D is complete as local operational hardening around the existing pipeline. No Utility AI, personality, mood, goal, economy, housing, social, romance, Event Scoring, Story Thread, Director, Visual Communication, capture admission/timing, or authoritative framing rule changed. Snapshot v0.10 and capture schemas 1.0/1.1 remain compatible.
+
+## Health and readiness
+
+- `operations.py` owns one process-local `SimulationMonitor`. It records a monotonic last-tick/last-save instant, UTC display timestamps, last save duration, and bounded latest exception/traceback plus persistence error. It is never persisted or used by the world.
+- `OK` means runner alive, ticks inside the configured ten-second window, saves inside thirty seconds, and no recent/fatal operational error. `DEGRADED` identifies first-tick wait, stale tick/save, recent recovered error, or storage warning. `FAILED` identifies stopped/dead runner, fatal loop/persistence exception, or critical storage.
+- `_run` catches and logs fatal exceptions, preserves evidence, and ends without silent restart. Shutdown deliberately skips a post-failure save because memory may have been partially mutated. A new process reloads the last durable SQLite state and begins with fresh health evidence.
+- `_save` shields and drains its `to_thread` persistence task during cancellation, preventing repository close while SQLite work is still active. Last successful save and duration are updated only after completion.
+- `/api/health` remains a live HTTP-process response while exposing nested real simulation state. `/api/readiness` returns 200 only for `OK`; degraded/failed returns 503. `/api/storage` provides the storage-only view. Debug polls readiness every two seconds independently of WebSocket; Spectator has no operations panel.
+
+## Media subprocesses
+
+- Every direct native invocation now calls `_run_process` with a finite timeout: 60 seconds for ffprobe/version and 900 seconds for FFmpeg render by default. Settings and CLI overrides are separate.
+- Python `subprocess.run` kills and waits for the direct child on timeout. No shell/wrapper is used. The error states timeout, preservation, and retry semantics.
+- The current ShortJob becomes `FAILED`; partial temporary output is removed, raw/sidecar are unchanged, later batch jobs continue, and an ordinary retry replaces the same deterministic manifest identity. A real sleeping child process test confirms it is reaped.
+
+## Storage, publication and recovery
+
+- Cached `StorageMonitor` reports raw/quarantine and Short bytes, complete raw/Short counts, SQLite plus journal bytes/growth, volume free space, warning/critical reasons and the fixed `WARN_ONLY` policy. Defaults are 10 GiB raw, 20 GiB Shorts, 5 GiB minimum free space, 80% warning and 1 GiB SQLite warning. Scans are off the simulation tick and warnings are rate-limited.
+- New uploads write a unique WebM/JSON pair under `captures/raw/.pending/<capture-id>`, flush and fsync both, validate the pair, rename both into the legacy flat directory, then remove the transaction barrier. The two renames are intentionally not described as jointly atomic. Readers admit the pair only after its matching barrier disappears.
+- Short Factory still accepts old complete schema 1.0/1.1 flat pairs. Batch and explicit processing reject incomplete, pending, linked, quarantined, and outside-directory inputs.
+- Explicit offline recovery defaults to dry-run and a one-hour age gate. It detects WebM-only, JSON-only, abandoned `.tmp`, pending/interrupted upload and invalid pair evidence. Apply mode moves a safe group into a unique `captures/quarantine/<id>/` with `reason.json`; it never silently deletes. A filesystem lease prevents recovery during an active upload. Repeated recovery ignores already quarantined evidence.
+- The real project scan reported four complete raws, eight Shorts, 8,069,881 raw bytes, 9,132,793 Short bytes, 18,640,896 SQLite bytes, zero quarantine bytes, about 325 GB free and status `OK`. Dry-run recovery found four valid pairs and zero residues.
+
+## Validation and continuation
+
+- Baseline before edits: 213 backend tests, 51 frontend tests, Ruff, mypy strict, ESLint, TypeScript strict and Vite build passed. The moved checkout required an isolated pytest `--basetemp` because the default Windows temporary directory retained unrelated sandbox ACLs; this was environmental, not a product failure.
+- Final automated validation: 233 backend tests and 54 frontend tests pass, including controlled fatal loop/restart, failed and in-flight saves, HTTP FAILED/readiness, real child timeout/reap, ffprobe/FFmpeg job isolation, four-job batch continuation/retry, budget warning/critical, failed scan, schemas 1.0/1.1, active lease, orphan/temp/pending recovery, interrupted upload, process death after each publication rename, idempotence and data preservation. Ruff, mypy strict over 30 backend source modules, ESLint, TypeScript strict and Vite build pass.
+- `git diff` confirms no change to domain action/decision/personality/mood/goal/economy/social/romance/scoring modules or frontend Director/communication/framing policy. Existing long-run behavioral results remain the causal baseline; no 100-day simulation was repeated for operational-only instrumentation.
+- Inherited notices remain: Starlette/httpx deprecation and the Phaser bundle-size warning. Deliberately deferred work remains the MediaRecorder watchdog, multiple retry payloads, SQLite purge/foreign-key mode, manifest multiprocess locking, temporal Focus Crop, protocol deltas/runtime validation, code splitting and publication.
+- See `docs/PILOT_OPERATIONS.md` for local startup, health/readiness, disk status, recovery, batch/retry, SQLite and shutdown.
+
+Resume from the dedicated Milestone 5D commit recorded by `git log -1`. Keep the backend/capture endpoint on loopback. Do not begin publication automation, MediaRecorder redesign, behavioral calibration, new content features, or another milestone without explicit scope.
+
+---
+
+# Previous checkpoint — Milestone 5C4 Authoritative Character Framing / Capture Metadata
 
 Date: 2026-09-04
 

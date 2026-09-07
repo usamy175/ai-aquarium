@@ -2,7 +2,7 @@
 
 ## Project goal
 
-AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5C4: authoritative presentation-only participant framing measured from the real Phaser scene and stored as additive capture metadata so the offline Short Factory can crop safely without changing the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, or 5C3 visual communication.
+AI Aquarium is a persistent 2D social simulation. The long-term goal is a small autonomous society that creates emergent stories. The current product boundary is Milestone 5D: local pilot hardening for observable simulation liveness, bounded media subprocesses, warn-only disk budgets, and recoverable capture publication. It does not change the completed Milestone 4C2 simulation, 5A1 scorer, 5A2 Director, 5C3 visual communication, or 5C4 framing.
 
 Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone 2+ behavior unless explicitly requested.
 
@@ -31,6 +31,9 @@ Do not add LLMs, external AI APIs, streaming-platform integrations, or milestone
 - `backend/src/ai_aquarium/persistence.py`: SQLAlchemy/SQLite repository.
 - `backend/src/ai_aquarium/api.py`: thin HTTP/WebSocket transport.
 - `backend/src/ai_aquarium/capture.py`: strict metadata validation and fixed-directory raw WebM storage; no simulation or SQLite dependency.
+- `backend/src/ai_aquarium/operations.py`: process-local simulation liveness and failure evidence.
+- `backend/src/ai_aquarium/storage_status.py`: cached warn-only storage accounting and budgets.
+- `backend/src/ai_aquarium/capture_recovery.py`: explicit capture transaction lease, publication barrier, recovery, and quarantine.
 - `backend/src/ai_aquarium/short_templates.py`: locale-bound factual editorial templates and deterministic variants derived only from structured capture metadata.
 - `backend/src/ai_aquarium/short_factory.py`: offline raw-pair validation, deterministic timeline/framing planning, FFmpeg composition, bounded job manifest, deduplication, and failure isolation.
 - `backend/scripts/short_factory.py`: explicit single-clip and batch CLI; no API or simulation-loop integration.
@@ -190,3 +193,11 @@ cd frontend; npm run dev
 101. Sample a short bounded envelope only after the automatic camera settles. The final region must cover every primary participant and relevant visible communication, clamp to the captured canvas, and use centralized safety margins. A resize, missing participant, dimension mismatch, unsafe geometry, or excessive width must omit or reject the crop and preserve `FULL_SCENE`.
 102. A schema 1.1 focus region already contains its capture-side safety padding. Short Factory must validate it against ffprobe and all primary participants without adding a second padding layer; legacy editorial regions retain their original factory padding policy.
 103. Keep capture at the actual adaptive Phaser canvas resolution. Do not create a hidden/offscreen fixed-resolution renderer or upscale the browser source merely to force 1280×720; vertical 1080×1920 normalization remains the offline factory's responsibility.
+104. Operational health uses wall-clock monotonic time only for liveness. It is process-local, never persisted, and never enters simulation decisions, events, scoring, Director, or snapshot v0.10.
+105. A fatal simulation-loop or persistence exception must remain visible as `FAILED`, retain bounded traceback evidence, and require a process restart. Never silently restart or save potentially partial in-memory mutations after that failure.
+106. `/api/health` distinguishes process response from nested simulation state. `/api/readiness` returns non-ready for `DEGRADED`/`FAILED` simulation or storage; the Debug panel polls this route independently of WebSocket progress.
+107. Every FFmpeg/ffprobe invocation uses its centralized configured timeout. Timeout kills and waits for the direct child, records a retryable failed job, preserves raw input, cleans temporary output, and lets later batch jobs continue.
+108. Storage policy is `WARN_ONLY`: measure published raw/quarantine bytes, Shorts, SQLite and volume space through cached diagnostics. Do not emit narrative events or automatically purge SQLite/media in Milestone 5D.
+109. New uploads remain invisible behind `.pending/<capture-id>` until both same-stem files are closed, fsynced, validated, and published. The two final renames are not transactionally atomic together; the pending directory is the reader-visible publication barrier.
+110. Short Factory accepts legacy complete 1.0/1.1 flat pairs but never enumerates `.pending`, temporary, quarantine, linked, outside-directory, or incomplete captures.
+111. Capture recovery is explicit and offline, defaults to dry-run plus a minimum age, is protected against active uploads, preserves evidence in `captures/quarantine/`, and is idempotent. Never silently delete incomplete artifacts.

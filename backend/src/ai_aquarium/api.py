@@ -1,8 +1,10 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from ai_aquarium.capture import (
     CaptureTooLargeError,
@@ -11,10 +13,13 @@ from ai_aquarium.capture import (
     StoredCaptureReference,
     decode_capture_metadata,
 )
+from ai_aquarium.capture_recovery import CaptureBusyError
 from ai_aquarium.config import Settings
 from ai_aquarium.domain import WebSocketEnvelope, WorldEvent, WorldSnapshot
+from ai_aquarium.operations import OperationalState
 from ai_aquarium.persistence import WorldRepository
 from ai_aquarium.simulation import SimulationEngine
+from ai_aquarium.storage_status import StorageMonitor, StorageState, StorageStatus
 
 
 @asynccontextmanager
@@ -31,6 +36,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = SimulationEngine(settings, repository)
     app.state.settings = settings
     app.state.engine = engine
+    app.state.storage_monitor = StorageMonitor(settings)
+    app.state.storage_lock = asyncio.Lock()
     await engine.start()
     try:
         yield
@@ -54,9 +61,43 @@ def get_engine(request: Request) -> SimulationEngine:
 
 
 @app.get("/api/health")
-async def health(request: Request) -> dict[str, str | int]:
+async def health(request: Request) -> JSONResponse:
     engine = get_engine(request)
-    return {"status": "ok", "version": "0.1.0", "agents": len(engine.agents)}
+    simulation = engine.health()
+    return JSONResponse({
+        "status": simulation.state.value,
+        "process_status": OperationalState.OK.value,
+        "version": "0.1.0", "agents": len(engine.agents),
+        "simulation": simulation.model_dump(mode="json"),
+    })
+
+
+async def storage_status(request: Request) -> StorageStatus:
+    monitor: StorageMonitor = request.app.state.storage_monitor
+    async with request.app.state.storage_lock:
+        return await asyncio.to_thread(monitor.status)
+
+
+@app.get("/api/storage", response_model=StorageStatus)
+async def storage(request: Request) -> StorageStatus:
+    return await storage_status(request)
+
+
+@app.get("/api/readiness")
+async def readiness(request: Request) -> JSONResponse:
+    disk = await storage_status(request)
+    simulation = get_engine(request).health()
+    state = simulation.state
+    if disk.state == StorageState.CRITICAL:
+        state = OperationalState.FAILED
+    elif disk.state == StorageState.WARNING and state == OperationalState.OK:
+        state = OperationalState.DEGRADED
+    return JSONResponse({
+        "state": state.value,
+        "process_status": OperationalState.OK.value,
+        "simulation": simulation.model_dump(mode="json"),
+        "storage": disk.model_dump(mode="json"),
+    }, status_code=200 if state == OperationalState.OK else 503)
 
 
 @app.get("/api/world", response_model=WorldSnapshot)
@@ -95,6 +136,8 @@ async def upload_raw_capture(
         )
     except CaptureTooLargeError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except CaptureBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except CaptureValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

@@ -37,6 +37,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, help="Sobrescreve captures/shorts.")
     parser.add_argument("--ffmpeg-path", type=Path, help="Executável ffmpeg.")
     parser.add_argument("--ffprobe-path", type=Path, help="Executável ffprobe.")
+    parser.add_argument("--ffprobe-timeout", type=float, help="Limite em segundos por probe.")
+    parser.add_argument("--ffmpeg-timeout", type=float, help="Limite em segundos por render.")
     return parser.parse_args()
 
 
@@ -67,8 +69,16 @@ def main() -> int:
         toolchain = FFmpegToolchain(
             ffmpeg=args.ffmpeg_path or settings.ffmpeg_path,
             ffprobe=args.ffprobe_path or settings.ffprobe_path,
+            probe_timeout_seconds=(
+                args.ffprobe_timeout if args.ffprobe_timeout is not None
+                else settings.ffprobe_timeout_seconds
+            ),
+            render_timeout_seconds=(
+                args.ffmpeg_timeout if args.ffmpeg_timeout is not None
+                else settings.ffmpeg_render_timeout_seconds
+            ),
         )
-    except ShortFactoryError as exc:
+    except (ShortFactoryError, ValueError) as exc:
         print(f"Short Factory indisponível: {exc}", file=sys.stderr)
         return 2
     print(toolchain.ffmpeg_version)

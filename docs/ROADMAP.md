@@ -288,3 +288,19 @@ Real schema 1.1 raws were 831×620 VP9 at roughly 0.10–0.11 MiB/s. The final s
 Two concrete integration defects were corrected: immutable snapshot object replacement repeatedly restarted the Director camera/sample window, and the first factory implementation padded an already padded authoritative region a second time, unnecessarily rejecting a valid pair. Stable scalar effect dependencies and a source-specific padding policy fixed those issues without changing any behavior or Director threshold.
 
 5C4 intentionally adds no detection/tracking model, face recognition, invented focus point, fixed offscreen renderer, camera authority, simulation feedback, LLM, dialogue, audio, publication, or platform integration.
+
+## Milestone 5D — Pilot Hardening
+
+Status: complete on 2026-09-06. This slice adds operational evidence and recovery around the existing local pipeline. It changes no agent behavior, narrative score, Director decision, capture trigger, visual communication, or framing rule.
+
+- [x] Add explicit process-local `OK`/`DEGRADED`/`FAILED` simulation health with task state, monotonic tick/save ages, save duration, and preserved exception/traceback evidence.
+- [x] Make a fatal loop or persistence exception visible without silent restart or unsafe post-failure save; expose process health separately from combined readiness.
+- [x] Poll health/storage independently in Debug so a dead world stream cannot retain a false green indication.
+- [x] Add separate 60-second ffprobe and 900-second render timeouts to every native media invocation; kill/wait the direct child, preserve inputs, fail the job, continue batch, and retain retry.
+- [x] Add cached warn-only budgets for raws/quarantine, Shorts, SQLite size/growth and free disk, with rate-limited diagnostics and no automatic deletion.
+- [x] Publish new captures behind `.pending/<capture-id>` until the flushed, fsynced, validated WebM/JSON pair is complete; retain legacy schema 1.0/1.1 flat-pair compatibility.
+- [x] Add an explicit dry-run recovery scanner plus idempotent reasoned quarantine for orphan WebM/JSON, abandoned temp/pending, interrupted upload and invalid pair evidence.
+- [x] Add deterministic failure injection for fatal simulation tasks, failed/delayed saves, ffprobe/FFmpeg timeout, budget thresholds, active-upload exclusion and real process death after either publication rename.
+- [x] Document local-only pilot operations. The unauthenticated capture endpoint remains bound to loopback and publication remains manual.
+
+No MediaRecorder watchdog, retry queue expansion, SQLite event purge, foreign-key mode change, manifest multiprocess lock, temporal crop, protocol redesign, code splitting, automatic publishing, or simulation/content feature is included.
