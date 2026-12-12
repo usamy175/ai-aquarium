@@ -1,3 +1,29 @@
+# Current checkpoint — World visual detail pass
+
+## Building sprites and compact town
+
+Vila Coral now renders distinct illustrated facades for all eleven buildings and an illustrated Praça das Águas. A separate scenery atlas adds flowering trees, lamps, benches, planters, shop props and a small residential garden. The existing place names remain text labels in Phaser.
+
+The frontend projects the original 1240×720 map to 1120×640, narrowing unused space between districts. Locations, agent positions and destinations use the same horizontal projection. The authoritative map, movement and persisted state retain their original coordinates. The art is loaded from local assets and the procedural scene remains available as an asset fallback.
+
+## Animated resident sprites — 2026-11-22
+
+Added `frontend/public/sprites/residents-v1.png`: ten fixed character identities, four front-facing walking frames each, generated offline. `residentSprites.ts` registers alpha-trimmed Phaser frames once per texture; `visuals.ts` selects the identity and walking frame. Characters stay 48 world pixels high and align by their feet. `AquariumScene` displays the new sprites and retains existing action motion plus eating/purchase props. The original procedural render is an asset-load fallback. No building transparency was restored. Simulation, decisions, Director, Capture and Short Factory remain unchanged.
+
+Validation: 56 frontend tests, ESLint, TypeScript and Vite build passed. Real Chromium smoke test loaded one canvas with no page errors; overview and close-up screenshots were inspected. The existing Phaser bundle warning remains. Limitations: front-facing art only, action poses use the neutral frame with motion rather than dedicated action sheets; UI portraits remain palette-based. Generated asset specification lives beside the PNG. No commit created; prior README, portfolio assets and visual polish are preserved.
+
+Date: 2026-09-15
+
+User-requested visual polish, not a new simulation milestone. `AquariumScene.ts` adds static pavement, sidewalk joints, crossings, entrance steps, facade trim, glazing, integrated existing business-name signs, market produce, café terrace furniture, planters, street lamps, and park details. Character colors, hair, accessories, scale, action poses, and stable ID catalog remain intact; only small clothing/hand/shoe finishes were added.
+
+All scenery is drawn once during scene creation. There are no new recurring timers, tweens, listeners, simulated entities, locations, events, collision rules, or random inputs. Backend state, world layout, Utility AI, Scorer, Director, visual communication policy, Capture and Short Factory are unchanged. The visual details are native Phaser objects and therefore appear naturally in future canvas captures; existing raws and Shorts are untouched.
+
+Validation: all 55 frontend tests, ESLint, TypeScript strict, Vite build, and diff whitespace checks pass. Real browser review covers desktop overview/agent focus and a 390×844 mobile viewport, with no console errors or warnings. The existing Phaser bundle-size build warning remains. A seed-independence assertion protects the fixed character catalog. No long simulation/media rerun was needed because authoritative behavior and media policies are unchanged.
+
+The pre-existing README and `docs/assets/` changes remain preserved and uncommitted. This visual pass has not been committed; previous milestone checkpoints follow unchanged.
+
+---
+
 # Checkpoint — Milestone 5C5 Temporal Framing Polish
 
 Date: 2026-09-07

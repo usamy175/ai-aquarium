@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { compactTown, townX } from '../src/aquarium/worldPresentation.ts';
 
 import {
   appearanceForAgent,
+  residentSpriteColumn,
+  residentAnimationFrame,
   eventCategory,
   goalLabel,
   goalProgressText,
@@ -22,7 +25,27 @@ import {
   temporaryIndicatorForEvent,
   toggleInterfaceMode,
 } from '../src/aquarium/spectator.ts';
-import type { AgentState, PersonalGoal, WorldEvent } from '../src/types.ts';
+import type { AgentState, PersonalGoal, WorldEvent, WorldSnapshot } from '../src/types.ts';
+
+test('compact town projection preserves order and applies equally to destinations and locations', () => {
+  const points = [0, 386, 390, 500, 610, 900, 1240].map(townX);
+  assert.deepEqual([...points].sort((a, b) => a - b), points);
+  assert.equal(townX(610), 490);
+  assert.equal(townX(386), 386);
+  const original = {
+    map_width: 1240, map_height: 720,
+    locations: [{ id: 'market', x: 610, y: 215, width: 130, height: 110 }],
+    agents: [{ id: 'agent-01', x: 650, target_x: 700, y: 250, target_y: 280 }],
+  } as WorldSnapshot;
+  const projected = compactTown(original);
+  assert.equal(projected.map_width, 1120);
+  assert.equal(projected.map_height, 640);
+  assert.equal(projected.locations[0].x, 490);
+  assert.equal(projected.agents[0].x, 530);
+  assert.equal(projected.agents[0].target_x, 580);
+  assert.equal(original.agents[0].x, 650);
+  assert.equal(original.locations[0].x, 610);
+});
 
 function eventFixture(type: WorldEvent['type'], id = type): WorldEvent {
   return {
@@ -46,9 +69,21 @@ function eventFixture(type: WorldEvent['type'], id = type): WorldEvent {
   };
 }
 
+test('sprite identities and walking cycle stay stable without animating idle feet', () => {
+  for (let index = 0; index < 10; index += 1) {
+    assert.equal(residentSpriteColumn(2026, `agent-${String(index + 1).padStart(2, '0')}`), index);
+    assert.equal(residentSpriteColumn(17, `agent-${String(index + 1).padStart(2, '0')}`), index);
+  }
+  assert.deepEqual([0, 160, 320, 480, 640].map((time) => residentAnimationFrame('WALK', time)), [0, 1, 2, 3, 0]);
+  for (const state of ['IDLE', 'EAT', 'REST', 'SLEEP', 'WORK', 'BUY_FOOD', 'SOCIALIZE'] as const) {
+    assert.equal(residentAnimationFrame(state, 960), 1);
+  }
+});
+
 test('appearance is stable for the same seed and agent', () => {
   assert.deepEqual(appearanceForAgent(2026, 'agent-01'), appearanceForAgent(2026, 'agent-01'));
   assert.notDeepEqual(appearanceForAgent(2026, 'agent-01'), appearanceForAgent(2026, 'agent-02'));
+  assert.deepEqual(appearanceForAgent(17, 'agent-01'), appearanceForAgent(2026, 'agent-01'));
   assert.notEqual(stableVisualHash('2026:agent-01'), stableVisualHash('2027:agent-01'));
   const residents = Array.from({ length: 10 }, (_, index) => (
     JSON.stringify(appearanceForAgent(2026, `agent-${String(index + 1).padStart(2, '0')}`))

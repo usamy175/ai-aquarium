@@ -73,6 +73,17 @@ export function stableVisualHash(value: string): number {
   return hash >>> 0;
 }
 
+export function residentSpriteColumn(seed: number, agentId: string): number {
+  const match = /^agent-(\d{2})$/.exec(agentId);
+  const number = match ? Number(match[1]) : 0;
+  return number >= 1 && number <= 10 ? number - 1 : stableVisualHash(`${seed}:${agentId}:visual-v2`) % 10;
+}
+
+export function residentAnimationFrame(state: AgentVisualState, elapsedMs: number): number {
+  if (state === 'WALK') return Math.floor(Math.max(0, elapsedMs) / 160) % 4;
+  return 1;
+}
+
 export function appearanceForAgent(seed: number, agentId: string): AgentAppearance {
   const catalogMatch = /^agent-(\d{2})$/.exec(agentId);
   const catalogNumber = catalogMatch ? Number(catalogMatch[1]) : 0;

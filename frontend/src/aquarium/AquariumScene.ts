@@ -1,8 +1,12 @@
 import Phaser from 'phaser';
+import { prepareResidentFrames, prepareGridFrames, RESIDENT_TEXTURE } from './residentSprites';
+import { BUILDING_FRAMES, compactTown, townX } from './worldPresentation';
 
 import type { AgentState, Location, SocialInteraction, WorldEvent, WorldSnapshot } from '../types';
 import {
   appearanceForAgent,
+  residentSpriteColumn,
+  residentAnimationFrame,
   locationVisualStyle,
   visualStateForAgent,
   visualStateLabel,
@@ -41,6 +45,11 @@ interface AgentView {
   targetY: number;
   state: AgentVisualState;
   phaseOffset: number;
+  sprite?: Phaser.GameObjects.Sprite;
+  spriteColumn: number;
+  actionProp: Phaser.GameObjects.Graphics;
+  previousState: AgentVisualState;
+  animationStartedAt: number;
 }
 
 function colorValue(hex: string): number {
@@ -80,7 +89,7 @@ export class AquariumScene extends Phaser.Scene {
     onFocusRegion: (region: AuthoritativeFocusRegion) => void,
   ) {
     super({ key: 'aquarium' });
-    this.snapshot = snapshot;
+    this.snapshot = compactTown(snapshot);
     this.onSelect = onSelect;
     this.onFollowChange = onFollowChange;
     this.onManualCameraInput = onManualCameraInput;
@@ -88,7 +97,16 @@ export class AquariumScene extends Phaser.Scene {
     this.onFocusRegion = onFocusRegion;
   }
 
+  preload(): void {
+    this.load.image(RESIDENT_TEXTURE, `${import.meta.env.BASE_URL}sprites/residents-v1.png`);
+    this.load.image('buildings-v1', `${import.meta.env.BASE_URL}sprites/buildings-v1.png`);
+    this.load.image('scenery-v1', `${import.meta.env.BASE_URL}sprites/scenery-v1.png`);
+  }
+
   create(): void {
+    prepareResidentFrames(this);
+    prepareGridFrames(this, 'buildings-v1', 4, 3, 'building');
+    prepareGridFrames(this, 'scenery-v1', 4, 2, 'scenery');
     this.cameras.main
       .setBackgroundColor('#b9d9c1')
       .setBounds(0, 0, this.snapshot.map_width, this.snapshot.map_height);
@@ -131,7 +149,7 @@ export class AquariumScene extends Phaser.Scene {
   }
 
   setSnapshot(snapshot: WorldSnapshot): void {
-    this.snapshot = snapshot;
+    this.snapshot = compactTown(snapshot);
     if (!this.sys.isActive()) return;
     this.reconcileAgents();
     this.communicationLayer.ingestSnapshot(
@@ -319,16 +337,59 @@ export class AquariumScene extends Phaser.Scene {
     graphics.fillStyle(0xe7d8b7, 1);
     graphics.fillRoundedRect(338, 0, 48, this.snapshot.map_height, 18);
     graphics.fillRoundedRect(0, 338, this.snapshot.map_width, 46, 18);
-    graphics.fillRoundedRect(918, 0, 42, this.snapshot.map_height, 16);
-    graphics.fillRoundedRect(360, 352, 310, 34, 14);
+    graphics.fillRoundedRect(798, 0, 42, this.snapshot.map_height, 16);
+    graphics.fillRoundedRect(360, 352, 190, 34, 14);
     graphics.fillStyle(0xf5ead2, 0.72);
     graphics.fillRoundedRect(349, 0, 6, this.snapshot.map_height, 3);
     graphics.fillRoundedRect(0, 349, this.snapshot.map_width, 6, 3);
-    graphics.fillRoundedRect(929, 0, 6, this.snapshot.map_height, 3);
+    graphics.fillRoundedRect(809, 0, 6, this.snapshot.map_height, 3);
+
+    this.drawStreetDetails(graphics);
 
     this.drawPlotBorders(graphics);
     for (const location of this.snapshot.locations) this.drawLocation(location);
     this.drawDecorations(graphics);
+  }
+
+  private drawStreetDetails(graphics: Phaser.GameObjects.Graphics): void {
+    // Static scenery only: streets do not constrain authoritative agent movement.
+    graphics.fillStyle(0x91a69f, 1);
+    graphics.fillRect(356, 0, 19, this.snapshot.map_height);
+    graphics.fillRect(0, 356, this.snapshot.map_width, 19);
+    graphics.fillRect(814, 0, 15, this.snapshot.map_height);
+    graphics.lineStyle(1, 0xb6c2ae, 0.65);
+    for (let y = 18; y < this.snapshot.map_height; y += 28) {
+      graphics.lineBetween(340, y, 353, y);
+      graphics.lineBetween(378, y, 385, y);
+      graphics.lineBetween(800, y, 811, y);
+      graphics.lineBetween(832, y, 839, y);
+    }
+    for (let x = 18; x < this.snapshot.map_width; x += 28) {
+      graphics.lineBetween(x, 340, x, 353);
+      graphics.lineBetween(x, 378, x, 383);
+    }
+    graphics.fillStyle(0xf9f0d8, 0.85);
+    for (const center of [365, 821]) {
+      for (let stripe = 0; stripe < 5; stripe += 1) {
+        graphics.fillRect(center - 15 + stripe * 7, 356, 4, 19);
+      }
+    }
+    // Small grass tufts, stable across reloads and independent from world seed.
+    graphics.lineStyle(1, 0x6e9b71, 0.24);
+    for (let index = 0; index < 140; index += 1) {
+      const x = (index * 137 + 17) % this.snapshot.map_width;
+      const y = (index * 83 + 23) % this.snapshot.map_height;
+      if ((x > 335 && x < 388) || (x > 795 && x < 843) || (y > 335 && y < 388)) continue;
+      graphics.lineBetween(x, y, x - 2, y - 3).lineBetween(x, y, x + 2, y - 4);
+    }
+    for (const location of this.snapshot.locations) {
+      if (location.kind === 'PARK') continue;
+      const center = location.x + location.width / 2;
+      const bottom = location.y + location.height;
+      graphics.fillStyle(0xe9d9b9, 1).fillRoundedRect(center - 13, bottom, 26, 15, 3);
+      graphics.lineStyle(1, 0xc6b797, 0.75);
+      graphics.lineBetween(center - 12, bottom + 7, center + 12, bottom + 7);
+    }
   }
 
   private drawPlotBorders(graphics: Phaser.GameObjects.Graphics): void {
@@ -345,6 +406,10 @@ export class AquariumScene extends Phaser.Scene {
   }
 
   private drawDecorations(graphics: Phaser.GameObjects.Graphics): void {
+    if (this.textures.get('scenery-v1').has('scenery-0-0')) {
+      this.drawScenerySprites();
+      return;
+    }
     const trees = [
       [24, 30], [185, 38], [24, 165], [185, 165], [24, 292], [188, 306],
       [410, 32], [455, 95], [520, 55], [906, 45], [906, 185], [906, 420],
@@ -352,10 +417,20 @@ export class AquariumScene extends Phaser.Scene {
       [1030, 580], [1140, 620],
     ];
     for (const [x, y] of trees) {
+      graphics.fillStyle(0x42664d, 0.12).fillEllipse(x + 3, y + 17, 30, 12);
       graphics.fillStyle(0x725642, 1).fillRoundedRect(x - 3, y + 7, 6, 12, 2);
       graphics.fillStyle(0x3e865d, 1).fillCircle(x, y, 11);
       graphics.fillStyle(0x65a76f, 1).fillCircle(x - 6, y - 5, 8);
       graphics.fillStyle(0x7fbd77, 1).fillCircle(x + 6, y - 4, 7);
+      graphics.fillStyle(0xa5cf88, 0.6).fillCircle(x - 4, y - 8, 3);
+    }
+    for (const [x, y] of [[395, 325], [900, 325], [965, 380], [390, 620]]) {
+      graphics.fillStyle(0x3d5b5c, 1).fillRoundedRect(x - 2, y - 21, 4, 28, 2);
+      graphics.fillStyle(0xf7d889, 0.12).fillCircle(x, y - 24, 15);
+      graphics.fillStyle(0x3d5b5c, 1).fillRoundedRect(x - 6, y - 30, 12, 10, 2);
+      graphics.fillStyle(0xffe8ad, 1).fillRect(x - 4, y - 28, 8, 6);
+      graphics.fillStyle(0x748e70, 1).fillRoundedRect(x + 14, y - 4, 10, 13, 2);
+      graphics.fillStyle(0x3f6050, 1).fillRect(x + 13, y - 6, 12, 3);
     }
     for (let x = 420; x < 870; x += 76) {
       graphics.fillStyle(0x5e8e66, 1).fillCircle(x, 604, 4);
@@ -364,7 +439,57 @@ export class AquariumScene extends Phaser.Scene {
     }
   }
 
+  private drawScenerySprites(): void {
+    const prop = (frame: string, x: number, y: number, width: number, height: number) => {
+      const image = this.add.image(x, y, 'scenery-v1', frame).setOrigin(0.5, 1).setDepth(1);
+      image.setScale(Math.min(width / image.width, height / image.height));
+    };
+    const trees = [
+      [24, 36], [185, 42], [24, 170], [185, 173], [24, 300], [188, 311],
+      [425, 40], [458, 180], [906, 40], [906, 185], [906, 420],
+      [1205, 45], [1205, 190], [1205, 370], [1030, 590], [1140, 600],
+    ];
+    trees.forEach(([x, y], index) => prop(index % 5 === 0 ? 'scenery-1-0' : 'scenery-0-0', townX(x), y + 12, 35, 45));
+    for (const [x, y] of [[395, 325], [900, 325], [965, 380], [390, 610]]) {
+      prop('scenery-3-0', townX(x), y + 5, 15, 40);
+    }
+    // Small planted courtyard fills the residential margin without adding entities.
+    const ground = this.add.graphics().setDepth(0);
+    ground.fillStyle(0xa4c59c, 0.65).fillRoundedRect(45, 448, 275, 148, 20);
+    ground.lineStyle(12, 0xe5d2af, 1).strokeRoundedRect(72, 470, 218, 102, 20);
+    ground.lineStyle(1, 0xf8e9c8, 0.8).strokeRoundedRect(72, 470, 218, 102, 20);
+    prop('scenery-1-0', 123, 548, 55, 68);
+    prop('scenery-0-0', 245, 540, 48, 63);
+    prop('scenery-2-0', 190, 573, 48, 26);
+    prop('scenery-0-1', 180, 461, 95, 20);
+    prop('scenery-0-1', 180, 602, 105, 22);
+    for (const location of this.snapshot.locations) {
+      if (location.kind === 'PARK') continue;
+      prop('scenery-1-1', location.x + 9, location.y + location.height + 7, 20, 19);
+    }
+    for (let x = 425; x < 880; x += 100) prop('scenery-0-1', townX(x), 610, 65, 18);
+    const market = this.snapshot.locations.find(location => location.kind === 'MARKET');
+    if (market) prop('scenery-2-1', market.x + market.width - 12, market.y + market.height + 8, 24, 18);
+    const cafe = this.snapshot.locations.find(location => location.kind === 'CAFE');
+    if (cafe) prop('scenery-3-1', cafe.x + cafe.width - 12, cafe.y + cafe.height + 10, 18, 25);
+  }
+
   private drawLocation(location: Location): void {
+    const frame = BUILDING_FRAMES[location.id];
+    if (frame && this.textures.get('buildings-v1').has(frame)) {
+      const { x, y, width, height } = location;
+      const park = location.kind === 'PARK';
+      this.add.rectangle(x + 4, y + 8, width, height, 0x405a50, 0.1).setOrigin(0).setDepth(1);
+      const image = this.add.image(x + width / 2, y + height, 'buildings-v1', frame).setOrigin(0.5, 1).setDepth(2);
+      // Keep the artwork's proportions, including its roof and entrance.
+      image.setScale(Math.min((width + 8) / image.width, (height + 25) / image.height));
+      this.add.text(x + width / 2, y - 14, location.name, {
+        color: park ? '#214d3a' : '#fff4d9', fontFamily: 'Manrope, Arial, sans-serif',
+        fontSize: '12px', fontStyle: 'bold', backgroundColor: park ? '#f3f0d9ee' : '#365b56',
+        padding: { x: 7, y: 3 },
+      }).setOrigin(0.5).setDepth(5);
+      return;
+    }
     const visualStyle = locationVisualStyle(location);
     if (visualStyle === 'park') {
       this.drawPark(location);
@@ -376,6 +501,21 @@ export class AquariumScene extends Phaser.Scene {
     this.add.rectangle(x + 5, y + 8, width, height, 0x405a50, 0.2).setOrigin(0).setDepth(1);
     this.add.rectangle(x, y, width, height, base, 1).setOrigin(0).setStrokeStyle(2, 0x33565a, 0.28).setDepth(2);
 
+    const facade = this.add.graphics().setDepth(3);
+    facade.fillStyle(0xffffff, 0.16).fillRect(x + 3, y + 3, width - 6, 7);
+    facade.fillStyle(0x374e4b, 0.14).fillRect(x + 3, y + height - 8, width - 6, 8);
+    facade.lineStyle(1, 0x4c675f, 0.12);
+    for (let row = 23; row < height - 10; row += 18) {
+      facade.lineBetween(x + 4, y + row, x + width - 4, y + row);
+    }
+    if (visualStyle !== 'home') {
+      for (const planterX of [x + 5, x + width - 15]) {
+        facade.fillStyle(0x967251, 1).fillRoundedRect(planterX, y + height - 13, 10, 13, 2);
+        facade.fillStyle(0x50835d, 1).fillCircle(planterX + 5, y + height - 16, 7);
+        facade.fillStyle(0x7ba368, 1).fillCircle(planterX + 3, y + height - 19, 4);
+      }
+    }
+
     if (visualStyle === 'home') this.drawHomeDetails(location);
     if (visualStyle === 'atelier') this.drawWorkplaceDetails(location);
     if (visualStyle === 'market') this.drawMarketDetails(location);
@@ -384,14 +524,20 @@ export class AquariumScene extends Phaser.Scene {
     if (visualStyle === 'office') this.drawOfficeDetails(location);
     if (visualStyle === 'workshop') this.drawWorkshopDetails(location);
 
+    const isHome = visualStyle === 'home';
+    if (!isHome) {
+      facade.fillStyle(0x50665c, 1)
+        .fillRect(x + width * 0.25, y - 18, 3, 15)
+        .fillRect(x + width * 0.75, y - 18, 3, 15);
+    }
     this.add
       .text(x + width / 2, y - 9, location.name, {
-        color: '#173b42',
+        color: isHome ? '#173b42' : '#fff4d9',
         fontFamily: 'Manrope, Arial, sans-serif',
         fontSize: '12px',
         fontStyle: 'bold',
-        backgroundColor: '#f8f1dcee',
-        padding: { x: 7, y: 3 },
+        backgroundColor: isHome ? '#f8f1dcee' : '#365b56',
+        padding: { x: 8, y: 4 },
       })
       .setOrigin(0.5)
       .setDepth(5);
@@ -407,6 +553,17 @@ export class AquariumScene extends Phaser.Scene {
     details.lineStyle(2, 0x51757a, 0.55);
     details.lineBetween(x + 29, y + 37, x + 29, y + 57);
     details.lineBetween(x + width - 29, y + 37, x + width - 29, y + 57);
+    details.lineBetween(x + 18, y + 47, x + 40, y + 47);
+    details.lineBetween(x + width - 40, y + 47, x + width - 18, y + 47);
+    details.fillStyle(0xffffff, 0.42).fillRect(x + 21, y + 40, 4, 7).fillRect(x + width - 37, y + 40, 4, 7);
+    details.fillStyle(0xeec878, 1).fillCircle(x + width / 2 + 5, y + height - 15, 1.5);
+    details.lineStyle(1, 0xf6baa0, 0.65);
+    for (let line = 0; line < 3; line += 1) {
+      details.lineBetween(x + 8 + line * 14, y + 13 - line * 6, x + width - 8 - line * 14, y + 13 - line * 6);
+    }
+    details.fillStyle(0x9a6e50, 1).fillRect(x + width - 21, y - 10, 10, 19);
+    details.fillStyle(0xead7b2, 1).fillRect(x + width / 2 - 13, y + height - 4, 26, 4);
+    details.fillStyle(0x8b6852, 1).fillRect(x + 16, y + 58, 26, 3).fillRect(x + width - 42, y + 58, 26, 3);
     const comfort = (location.housing_comfort ?? 50) / 100;
     details.fillStyle(0xf4d66f, 0.65 + comfort * 0.3).fillCircle(x + width - 12, y + 11, 3 + comfort * 2);
     if (comfort >= 0.55) {
@@ -428,8 +585,13 @@ export class AquariumScene extends Phaser.Scene {
     }
     for (let column = 0; column < 5; column += 1) {
       details.fillStyle(0xc8e1e4, 1).fillRoundedRect(x + 22 + column * 51, y + 30, 29, 27, 3);
+      details.fillStyle(0xffffff, 0.38).fillRect(x + 25 + column * 51, y + 33, 5, 18);
+      details.lineStyle(2, 0x67859b, 0.8).lineBetween(x + 36 + column * 51, y + 30, x + 36 + column * 51, y + 57);
+      details.fillStyle(0x627e94, 1).fillRect(x + 20 + column * 51, y + 58, 33, 3);
     }
     details.fillStyle(0x49606e, 1).fillRoundedRect(x + width / 2 - 16, y + 69, 32, 41, 3);
+    details.fillStyle(0xb8d6d9, 1).fillRect(x + width / 2 - 12, y + 74, 24, 18);
+    details.lineStyle(2, 0x49606e, 1).lineBetween(x + width / 2, y + 74, x + width / 2, y + 108);
   }
 
   private drawMarketDetails(location: Location): void {
@@ -443,6 +605,14 @@ export class AquariumScene extends Phaser.Scene {
     details.fillStyle(0x5a6e68, 1).fillRoundedRect(x + 52, y + 59, 28, 51, 3);
     details.fillStyle(0xbfe1df, 1).fillRoundedRect(x + 14, y + 52, 26, 24, 3);
     details.fillRoundedRect(x + 90, y + 52, 26, 24, 3);
+    details.lineStyle(2, 0xf7ecd5, 0.8).lineBetween(x + 15, y + 63, x + 39, y + 63);
+    details.fillStyle(0x89684c, 1).fillRoundedRect(x + 8, y + 86, 33, 16, 2);
+    for (let fruit = 0; fruit < 4; fruit += 1) {
+      details.fillStyle(fruit % 2 === 0 ? 0xe7b951 : 0xb76153, 1).fillCircle(x + 13 + fruit * 7, y + 86, 3);
+    }
+    details.fillStyle(0xf0dbaf, 1).fillRoundedRect(x + 92, y + 85, 22, 25, 2);
+    details.fillStyle(0x446957, 1).fillRect(x + 95, y + 88, 16, 17);
+    this.add.text(x + 103, y + 97, 'FEIRA', { fontFamily: 'Arial', fontSize: '5px', color: '#fff0cc' }).setOrigin(0.5).setDepth(4);
   }
 
   private drawBankDetails(location: Location): void {
@@ -452,6 +622,8 @@ export class AquariumScene extends Phaser.Scene {
     details.fillStyle(0xd7eeeb, 1);
     for (let column = 0; column < 4; column += 1) details.fillRoundedRect(x + 17 + column * 28, y + 29, 9, 55, 3);
     details.fillStyle(0x31565d, 1).fillRoundedRect(x + 51, y + 70, 28, 40, 3);
+    details.fillStyle(0xd3dfce, 1).fillRect(x + 39, y + 103, 52, 4).fillRect(x + 33, y + 107, 64, 3);
+    details.fillStyle(0xe9d78f, 1).fillCircle(x + width / 2, y + 13, 5);
   }
 
   private drawCafeDetails(location: Location): void {
@@ -467,6 +639,13 @@ export class AquariumScene extends Phaser.Scene {
     details.fillRoundedRect(x + width - 68, y + 51, 44, 27, 3);
     details.lineStyle(3, 0x70483b, 1).strokeCircle(x + width / 2, y + 54, 10);
     details.lineStyle(2, 0x70483b, 1).arc(x + width / 2 + 10, y + 54, 6, -1.2, 1.2);
+    for (const tableX of [x + 35, x + width - 35]) {
+      details.fillStyle(0x426652, 0.14).fillEllipse(tableX + 2, y + height + 21, 28, 9);
+      details.fillStyle(0x9c7656, 1).fillCircle(tableX, y + height + 18, 11);
+      details.fillStyle(0xf0d4a5, 1).fillCircle(tableX, y + height + 16, 10);
+      details.fillStyle(0x6a574b, 1).fillRoundedRect(tableX - 18, y + height + 13, 7, 10, 2).fillRoundedRect(tableX + 11, y + height + 13, 7, 10, 2);
+      details.fillStyle(0xfff1da, 1).fillCircle(tableX - 2, y + height + 15, 2.5);
+    }
   }
 
   private drawOfficeDetails(location: Location): void {
@@ -475,6 +654,8 @@ export class AquariumScene extends Phaser.Scene {
     for (let row = 0; row < 2; row += 1) {
       for (let column = 0; column < 5; column += 1) {
         details.fillStyle(0xcbe5ea, 1).fillRoundedRect(x + 19 + column * 38, y + 18 + row * 38, 25, 24, 3);
+        details.fillStyle(0xffffff, 0.34).fillRect(x + 22 + column * 38, y + 21 + row * 38, 5, 16);
+        details.lineStyle(1, 0x587c96, 0.7).lineBetween(x + 31 + column * 38, y + 18 + row * 38, x + 31 + column * 38, y + 42 + row * 38);
       }
     }
     details.fillStyle(0x435d72, 1).fillRoundedRect(x + width / 2 - 17, y + height - 44, 34, 44, 3);
@@ -494,6 +675,10 @@ export class AquariumScene extends Phaser.Scene {
     for (let line = 1; line < 4; line += 1) details.lineBetween(x + 22, y + 36 + line * 20, x + 114, y + 36 + line * 20);
     details.fillStyle(0xcce0de, 1).fillRoundedRect(x + 144, y + 43, 38, 29, 3);
     details.fillStyle(0x3c4f54, 1).fillRoundedRect(x + 151, y + height - 35, 25, 35, 3);
+    details.fillStyle(0xd8b577, 1).fillRoundedRect(x + 120, y + height - 15, 20, 15, 2);
+    details.lineStyle(1, 0x977651, 1).lineBetween(x + 120, y + height - 8, x + 140, y + height - 8);
+    details.fillStyle(0x4a5e61, 1).fillCircle(x + 132, y + 21, 8);
+    details.fillStyle(0xbdd3ce, 1).fillCircle(x + 132, y + 21, 3);
   }
 
   private drawPark(location: Location): void {
@@ -503,10 +688,28 @@ export class AquariumScene extends Phaser.Scene {
     details.lineStyle(3, 0x547d55, 0.35).strokeRoundedRect(x, y, width, height, 24);
     details.fillStyle(0x77bdd0, 0.92).fillEllipse(x + width / 2, y + 92, 180, 74);
     details.lineStyle(4, 0xd9eddb, 0.75).strokeEllipse(x + width / 2, y + 92, 190, 84);
+    details.lineStyle(2, 0xc0e5df, 0.7);
+    details.lineBetween(x + width / 2 - 47, y + 79, x + width / 2 - 12, y + 79);
+    details.lineBetween(x + width / 2 + 15, y + 100, x + width / 2 + 53, y + 100);
+    details.fillStyle(0x629e72, 1).fillEllipse(x + width / 2 + 60, y + 82, 13, 6);
+    details.fillStyle(0x4d8772, 1).fillEllipse(x + width / 2 - 64, y + 104, 11, 5);
+    details.fillStyle(0xeed3ac, 1).fillCircle(x + width / 2 + 61, y + 80, 2);
+    details.fillStyle(0xeacb9d, 1).fillRoundedRect(x + 16, y + height - 30, width - 32, 15, 6);
+    details.lineStyle(1, 0xc8ad82, 0.6);
+    for (let stone = 34; stone < width - 20; stone += 24) details.lineBetween(x + stone, y + height - 29, x + stone, y + height - 16);
     details.fillStyle(0xd8c49a, 1).fillRoundedRect(x + 24, y + 138, 68, 8, 3);
     details.fillStyle(0x7b6047, 1).fillRect(x + 29, y + 146, 5, 14).fillRect(x + 82, y + 146, 5, 14);
     details.fillStyle(0xd8c49a, 1).fillRoundedRect(x + width - 92, y + 138, 68, 8, 3);
     details.fillStyle(0x7b6047, 1).fillRect(x + width - 87, y + 146, 5, 14).fillRect(x + width - 34, y + 146, 5, 14);
+    details.lineStyle(1, 0x9d805a, 0.75);
+    for (const benchX of [x + 24, x + width - 92]) {
+      details.lineBetween(benchX + 3, y + 141, benchX + 65, y + 141);
+      details.fillStyle(0xd8c49a, 1).fillRoundedRect(benchX, y + 128, 68, 6, 2);
+    }
+    for (const hedgeX of [x + 18, x + width - 18]) {
+      details.fillStyle(0x477b55, 1).fillRoundedRect(hedgeX - 7, y + 50, 14, 50, 6);
+      details.fillStyle(0x76a46c, 1).fillCircle(hedgeX - 2, y + 58, 5).fillCircle(hedgeX - 2, y + 75, 5).fillCircle(hedgeX - 2, y + 91, 5);
+    }
     this.add.text(x + 18, y + 15, location.name, {
       color: '#214d3a', fontFamily: 'Manrope, Arial, sans-serif', fontSize: '13px', fontStyle: 'bold',
       backgroundColor: '#f3f0d9dd', padding: { x: 7, y: 3 },
@@ -558,7 +761,19 @@ export class AquariumScene extends Phaser.Scene {
       this.createHair(appearance),
       face,
       this.createAccessory(appearance),
+      this.createCharacterDetails(appearance),
     ]);
+    const spriteColumn = residentSpriteColumn(this.snapshot.seed, agent.id);
+    let sprite: Phaser.GameObjects.Sprite | undefined;
+    if (this.textures.get(RESIDENT_TEXTURE).has(`resident-${spriteColumn}-1`)) {
+      // Keep the original procedural character as a load-failure fallback only.
+      body.setAll('visible', false);
+      sprite = this.add.sprite(0, 15, RESIDENT_TEXTURE, `resident-${spriteColumn}-1`).setOrigin(0.5, 1);
+      sprite.setScale(48 / sprite.height);
+      body.add(sprite);
+    }
+    const actionProp = this.add.graphics();
+    body.add(actionProp);
     const name = this.add.text(0, 25, agent.name, {
       color: '#17343b', fontFamily: 'Manrope, Arial, sans-serif', fontSize: '11px', fontStyle: 'bold',
       backgroundColor: '#fffdf1e8', padding: { x: 5, y: 2 },
@@ -583,8 +798,20 @@ export class AquariumScene extends Phaser.Scene {
       container, body, leftLeg, rightLeg, activity, name, face, selection,
       targetX: agent.x, targetY: agent.y, state,
       phaseOffset: (stablePhase(agent.id) % 1000) / 1000 * Math.PI * 2,
+      sprite, spriteColumn, actionProp, previousState: state, animationStartedAt: this.time.now,
     };
     return view;
+  }
+
+  private createCharacterDetails(appearance: AgentAppearance): Phaser.GameObjects.Graphics {
+    const detail = this.add.graphics();
+    // Preserve the existing silhouette and its authoritative framing bounds.
+    detail.fillStyle(colorValue(appearance.skin), 1).fillCircle(-11, 3, 2.5).fillCircle(11, 3, 2.5);
+    detail.fillStyle(0x263b40, 1).fillRoundedRect(-7, 12, 6, 4, 1).fillRoundedRect(1, 12, 6, 4, 1);
+    detail.lineStyle(1, 0xffffff, 0.28).lineBetween(-7, -10, -7, -2);
+    detail.fillStyle(colorValue(appearance.accent), 0.75).fillCircle(0, 1, 1);
+    detail.lineStyle(1, 0xffffff, 0.18).lineBetween(-6, -26, -1, -28);
+    return detail;
   }
 
   private createHair(appearance: AgentAppearance): Phaser.GameObjects.Graphics {
@@ -623,6 +850,19 @@ export class AquariumScene extends Phaser.Scene {
   }
 
   private animateAgent(view: AgentView, time: number): void {
+    if (view.previousState !== view.state) {
+      view.previousState = view.state;
+      view.animationStartedAt = time;
+    }
+    if (view.sprite) {
+      const frame = residentAnimationFrame(view.state, time - view.animationStartedAt);
+      const key = `resident-${view.spriteColumn}-${frame}`;
+      if (view.sprite.frame.name !== key) {
+        view.sprite.setFrame(key);
+        view.sprite.setScale(48 / view.sprite.height);
+      }
+    }
+    view.actionProp.clear();
     const pulse = time / 250 + view.phaseOffset;
     view.body.setRotation(0).setScale(1).setY(0);
     view.leftLeg.y = 0;
@@ -637,9 +877,18 @@ export class AquariumScene extends Phaser.Scene {
     } else if (view.state === 'REST') {
       view.body.scaleY = 0.94 + Math.sin(pulse * 0.55) * 0.025;
       view.body.y = 3;
-    } else if (view.state === 'EAT') view.body.y = Math.abs(Math.sin(pulse * 1.5)) * 1.7;
+    } else if (view.state === 'EAT') {
+      view.body.y = Math.abs(Math.sin(pulse * 1.5)) * 1.7;
+      const handY = -5 - Math.max(0, Math.sin(pulse * 1.5)) * 7;
+      view.actionProp.fillStyle(0xdba55f, 1).fillRoundedRect(3, handY, 8, 5, 2);
+      view.actionProp.fillStyle(0xf4d79c, 1).fillRect(4, handY + 1, 6, 1);
+    }
     else if (view.state === 'WORK') view.body.rotation = Math.sin(pulse * 1.9) * 0.04;
-    else if (view.state === 'BUY_FOOD') view.body.rotation = Math.sin(pulse) * 0.045;
+    else if (view.state === 'BUY_FOOD') {
+      view.body.rotation = Math.sin(pulse) * 0.045;
+      view.actionProp.fillStyle(0xdcb77a, 1).fillRoundedRect(9, 1, 9, 10, 1);
+      view.actionProp.lineStyle(1, 0x866847, 1).strokeRoundedRect(11, -2, 5, 5, 2);
+    }
     else if (view.state === 'SOCIALIZE') view.body.y = Math.sin(pulse * 1.1) * 1.3;
     else view.body.scaleY = 1 + Math.sin(pulse * 0.45) * 0.015;
   }
