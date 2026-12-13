@@ -2,6 +2,15 @@
 
 > Uma sociedade artificial persistente que transforma comportamentos emergentes em histórias observáveis e Shorts verticais.
 
+![AI Aquarium em execução](docs/aquarium.png)
+
+**Em resumo**
+
+- Dez agentes autônomos decidem com Utility AI explicável em um mundo persistente e determinístico por seed.
+- Backend server-authoritative em Python/FastAPI com WebSocket; frontend em React, TypeScript e Phaser.
+- Eventos relevantes viram Shorts verticais gerados localmente com FFmpeg, sempre com curadoria manual.
+- Qualidade: 233 testes de backend, 54 de frontend, Ruff, mypy strict e ESLint aprovados.
+
 AI Aquarium é uma simulação social 2D executada no navegador. Dez moradores autônomos vivem em uma pequena cidade, cuidam de necessidades, trabalham, administram recursos, criam vínculos, desenvolvem objetivos e podem formar interesses e relacionamentos. Esses acontecimentos não são roteirizados: surgem da interação entre regras determinísticas, estado persistente e passagem do tempo simulado.
 
 O projeto também investiga uma segunda pergunta: **como transformar uma simulação autônoma em conteúdo que uma pessoa consiga acompanhar?** Para isso, o mundo produz eventos estruturados, identifica acontecimentos relevantes, dirige a câmera, comunica visualmente o que está acontecendo, captura a cena real e gera vídeos verticais locais prontos para curadoria e publicação manual.
